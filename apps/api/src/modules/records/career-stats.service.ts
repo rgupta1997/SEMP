@@ -165,6 +165,14 @@ export async function recomputeCareerStats(prisma: Prisma, userId: string, organ
     }
   };
 
+  // Which format each match was, from this person's own result for it - so a medal or
+  // award won in that match files under singles or doubles too, not only the sport.
+  const positionByFixture = new Map<string, string>();
+  for (const e of entries) {
+    const p = (e.detail as { position?: string } | null)?.position;
+    if (e.fixture_id && (p === 'singles' || p === 'doubles')) positionByFixture.set(e.fixture_id, p);
+  }
+
   for (const e of entries) {
     const detail = e.detail as { outcome?: string; position?: string } | null;
     const outcome = detail?.outcome;
@@ -185,7 +193,7 @@ export async function recomputeCareerStats(prisma: Prisma, userId: string, organ
       else if (a.medal === 'silver') b.silver += 1;
       else if (a.medal === 'bronze') b.bronze += 1;
       if (a.kind === 'award') b.awards += 1;
-    });
+    }, a.fixture_id ? positionByFixture.get(a.fixture_id) ?? null : null);
   }
 
   const rows = [...buckets.values()];

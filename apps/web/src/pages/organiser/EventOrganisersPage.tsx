@@ -265,8 +265,9 @@ export function EventOrganisersPage() {
         : r.sport_ids!.map((id) => {
           const sp = sportById.get(id);
           return (
-            <span key={id} className={cn(SPORT_TAG, 'gap-1 bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300')}>
-              {sp?.icon && <span aria-hidden>{sp.icon}</span>}{sp?.name ?? 'Removed sport'}
+            <span key={id} title={sp?.name} className={cn(SPORT_TAG, 'gap-1 bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300')}>
+              {sp?.icon && <span aria-hidden>{sp.icon}</span>}
+              <span className={cn(sp?.icon && 'max-sm:sr-only')}>{sp?.name ?? 'Removed sport'}</span>
             </span>
           );
         })}

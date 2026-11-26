@@ -308,7 +308,7 @@ function OrganisationInvites({ eventId, path, readOnly, intro = true }: { eventI
   const { data: invites = [], isLoading } = useApi<Invitation[]>(path);
   const [orgs, setOrgs] = useState<Org[]>([]);
   const [inviting, setInviting] = useState(false);
-  const [filter, setFilter] = useState<InviteFilter>(INVITE_BUCKET.PENDING);
+  const [filter, setFilter] = useState<InviteFilter>('all');
 
   const cancel = useApiMutation((id: string) => api('DELETE', `${path}/${id}`), [path]);
 

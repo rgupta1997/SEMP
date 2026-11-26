@@ -103,6 +103,28 @@ const ListSkeleton = () => (
   </div>
 );
 
+const PLAYS_FOR_SHOWN = 2;
+
+/** "Plays for A, B +3 more" - the extra names open on a tap, since a phone has no hover. */
+function PlaysFor({ orgs }: { orgs: string[] }) {
+  const [open, setOpen] = useState(false);
+  if (orgs.length === 0) return <span className="block text-xs text-slate-400">No organisation</span>;
+  const hidden = orgs.length - PLAYS_FOR_SHOWN;
+  const names = open || hidden <= 0 ? orgs : orgs.slice(0, PLAYS_FOR_SHOWN);
+  return (
+    <span className="mt-0.5 block text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+      <span className="font-semibold text-slate-400">Plays for </span>
+      <span className="text-slate-600 dark:text-slate-300">{names.join(', ')}</span>
+      {hidden > 0 && (
+        <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open}
+          className="ml-1.5 rounded-full bg-[var(--accent)]/15 px-2 py-px text-[11px] font-bold text-[var(--accent-deep)] hover:bg-[var(--accent)]/25 dark:text-[var(--accent)]">
+          {open ? 'Show less' : `+${hidden} more`}
+        </button>
+      )}
+    </span>
+  );
+}
+
 /** Sports, derived from the squads this person is actually in. */
 function SportsTab() {
   const { data, isLoading } = useApi<TeamRow[]>('/me/teams');
@@ -129,11 +151,11 @@ function SportsTab() {
       <p className="text-sm text-slate-500 dark:text-slate-400">Taken from the squads you belong to.</p>
       <div className="grid gap-3 sm:grid-cols-2">
         {shown.map(([sport, v]) => (
-          <div key={sport} className="flex min-w-0 items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <div key={sport} className="flex min-w-0 items-start gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
             <span className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-[#0a1630] text-2xl" aria-hidden>{v.icon || iconOf(sport)}</span>
             <span className="min-w-0 flex-1">
               <span className="block truncate text-base font-black text-slate-900 dark:text-slate-100">{sport}</span>
-              <span className="block truncate text-xs text-slate-500 dark:text-slate-400">{[...v.orgs].join(', ') || 'No organisation'}</span>
+              <PlaysFor orgs={[...v.orgs]} />
             </span>
             <span className="flex shrink-0 gap-3 text-center">
               {([['Teams', v.teams], ['Entries', v.events]] as const).map(([k, n]) => (

@@ -43,7 +43,7 @@ function TrophyCabinet({ groups }: { groups: AchievementGroup[] }) {
         {/* One line, no scroll: chips that would not fit wrap onto a hidden second line, so only whole ones show. "All" lists the rest. */}
         <span className="flex h-[42px] min-w-0 flex-1 flex-wrap content-start gap-x-2 gap-y-4 overflow-hidden pt-1">
           {groups.length === 0 ? (
-            <span className="truncate text-xs text-white/55">Your first honour lands here - player of the match, a medal, a title.</span>
+            <span className="flex h-full w-full items-center pb-1 text-xs text-white/55"><span className="truncate">Your first honour lands here - player of the match, a medal, a title.</span></span>
           ) : groups.map((g) => (
             <span key={g.award_name} title={`${g.award_name}\n${where(g)}`}
               className="flex shrink-0 cursor-help items-center gap-2 rounded-full bg-white/[0.07] py-1 pl-1 pr-3 ring-1 ring-amber-300/25">

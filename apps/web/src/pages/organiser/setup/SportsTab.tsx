@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CalendarRange, ChevronDown, ChevronsDownUp, ChevronsUpDown, Layers, MapPin, Medal, Pencil, Plus, Trash2, Users } from 'lucide-react';
+import { CalendarRange, ChevronDown, ChevronsDownUp, ChevronsUpDown, Layers, ListPlus, MapPin, Medal, Pencil, Plus, Trash2, Users } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../lib/api';
 import { useApi, useApiMutation } from '../../../lib/hooks';
@@ -783,7 +783,8 @@ function DisciplineRow({ d, sportName, format, overridden, venue, canEdit, onEdi
           <span className={cn(META, !venue && 'text-amber-600 dark:text-amber-400')}><MapPin size={12} aria-hidden />{venue ?? 'No venue yet'}</span>
         </span>
       </button>
-      <span className="flex flex-wrap items-center gap-1.5">
+      {/* Phone: chips drop under the name so the actions share its line. */}
+      <span className="flex flex-wrap items-center gap-1.5 max-sm:order-last max-sm:w-full">
         {d.entry_type && <span className={cn(CHIP, 'bg-sky-50 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300')}>{titleCase(d.entry_type)}</span>}
         {format && (
           <span title={overridden ? 'Its own format, not the sport\'s' : 'The sport\'s format'}
@@ -795,7 +796,8 @@ function DisciplineRow({ d, sportName, format, overridden, venue, canEdit, onEdi
       </span>
       {canEdit && (
         <span className="ml-auto flex shrink-0 items-center gap-0.5">
-          {onStages && <PillButton icon={Layers} onClick={onStages} title="Pools, groups and what follows them">Stages</PillButton>}
+          {onStages && <span className="max-sm:hidden"><PillButton icon={Layers} onClick={onStages} title="Pools, groups and what follows them">Stages</PillButton></span>}
+          {onStages && <span className="sm:hidden"><IconAction icon={Layers} label="Stages" onClick={onStages} title="Pools, groups and what follows them" /></span>}
           <IconAction icon={Pencil} label="Edit discipline" onClick={onEdit} />
           <IconAction icon={Trash2} danger label="Delete discipline" onClick={onDelete} disabled={deleting} title={deleting ? 'Deleting…' : 'Delete discipline'} />
         </span>
@@ -840,6 +842,10 @@ function SportRow({ ts, sportName, sportIcon, formatName, formats, venues, draws
         </button>
         {canEdit && (
           <span className="flex shrink-0 items-center gap-0.5">
+            <button type="button" onClick={() => setAdding(true)} aria-label={`Add a discipline to ${sportName}`} title="Add discipline"
+              className="mr-1 inline-flex h-6 items-center gap-1 rounded-full bg-brand-50 px-2 text-[11px] font-bold text-brand-700 ring-1 ring-brand-200 transition hover:bg-brand-600 hover:text-white hover:ring-brand-600 dark:bg-brand-500/15 dark:text-brand-200 dark:ring-brand-500/30 dark:hover:bg-brand-500 dark:hover:text-white">
+              <ListPlus size={13} strokeWidth={2.25} aria-hidden /><span className="max-sm:hidden">Discipline</span>
+            </button>
             <IconAction icon={Pencil} label={`Edit ${sportName}`} onClick={() => setEditingSport(true)} title="Edit sport" />
             <IconAction icon={Trash2} danger label={`Remove ${sportName}`} onClick={confirmRemoveSport} disabled={removeSport.isPending} title={removeSport.isPending ? 'Removing…' : 'Remove sport'} />
           </span>
@@ -847,6 +853,8 @@ function SportRow({ ts, sportName, sportIcon, formatName, formats, venues, draws
         <IconAction icon={ChevronDown} label={open ? 'Hide disciplines' : 'Show disciplines'} onClick={onToggle} />
       </header>
 
+      {/* Header + opens this whether the card is open or not. */}
+        {adding && <AddDisciplineModal tournamentSport={ts} sportName={sportName} existing={disciplines} venues={venues} formats={formats} drawsPath={drawsPath} eventId={eventId} onClose={() => setAdding(false)} />}
       {/* Collapsed: the disciplines at a glance. */}
       {!open && disciplines.length > 0 && (
         <button type="button" onClick={onToggle} className="flex w-full flex-wrap gap-1.5 px-4 pb-3 text-left sm:pl-[4.75rem]">
@@ -859,7 +867,7 @@ function SportRow({ ts, sportName, sportIcon, formatName, formats, venues, draws
       {open && (
         <>
           {disciplines.length === 0 ? (
-            <p className="border-t border-slate-100 px-4 py-3 text-sm text-slate-400 dark:border-slate-800">No disciplines yet. Add one for the whole sport, or one per category (Men's, Women's, Singles…).</p>
+            <p className="border-t border-slate-100 px-4 py-3 text-sm text-slate-400 dark:border-slate-800">No disciplines yet. Use + to add one for the whole sport, or one per category (Men's, Women's, Singles…).</p>
           ) : (
             <ul>
               {disciplines.map((d) => (
@@ -870,15 +878,6 @@ function SportRow({ ts, sportName, sportIcon, formatName, formats, venues, draws
               ))}
             </ul>
           )}
-          {canEdit && (
-            <div className="border-t border-slate-100 p-2 dark:border-slate-800">
-              <button type="button" onClick={() => setAdding(true)}
-                className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-slate-300 py-2 text-[13px] font-semibold text-slate-500 transition hover:border-brand-400 hover:bg-brand-50/50 hover:text-brand-700 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-brand-500/10 dark:hover:text-brand-300">
-                <Plus size={14} aria-hidden />Add discipline
-              </button>
-            </div>
-          )}
-          {adding && <AddDisciplineModal tournamentSport={ts} sportName={sportName} existing={disciplines} venues={venues} formats={formats} drawsPath={drawsPath} eventId={eventId} onClose={() => setAdding(false)} />}
           {editing && (
             <EditDisciplineModal
               discipline={editing} sportName={sportName} sportFormatId={ts.format_id} venues={venues} formats={formats}

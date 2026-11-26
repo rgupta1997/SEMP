@@ -368,13 +368,14 @@ export function SportChips({ sports, value, onChange, allLabel = 'All sports', a
     // A sport toggles in or out of the set; "All sports" empties it.
     const toggle = () => onChange(!id ? [] : active ? value.filter((v) => v !== id) : [...value, id]);
     return (
-      <button key={id || 'all'} type="button" aria-pressed={active} onClick={toggle}
+      <button key={id || 'all'} type="button" aria-pressed={active} onClick={toggle} title={label}
         className={cn('flex shrink-0 items-center gap-2 rounded-full border px-3 py-1.5 text-sm font-semibold shadow-sm transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400',
           active
             ? 'border-brand-600 bg-brand-600 text-white dark:border-brand-500 dark:bg-brand-500'
             : 'border-slate-200 bg-white text-slate-700 hover:border-brand-300 hover:text-brand-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-brand-500/50 dark:hover:text-brand-300')}>
         <span className="text-base leading-none" aria-hidden>{icon}</span>
-        {label}
+        {/* Phones: a sport is its icon; the name stays for screen readers and the tooltip. */}
+        <span className={cn(id && 'max-sm:sr-only')}>{label}</span>
         {live > 0
           ? <span className={cn('flex items-center gap-1 rounded-full px-1.5 text-[11px] font-bold', active ? 'bg-white/20 text-white' : 'bg-rose-50 text-rose-600 dark:bg-rose-500/15 dark:text-rose-300')}><LiveDot className="h-1.5 w-1.5" />{live}</span>
           : showCounts && <span className={cn('rounded-full px-1.5 text-[11px] font-bold', active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400')}>{total}</span>}
