@@ -520,7 +520,7 @@ export function PlayersPage() {
       <section className={cn(ORG_CARD, 'p-4 sm:p-5')}>
         <div className="flex flex-wrap items-center gap-3">
           <span className={cn(ORG_ICON_TILE, 'h-10 w-10')} aria-hidden><Users size={18} /></span>
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-1 basis-56">
             <h2 className="text-base font-black text-slate-900 dark:text-slate-100">People directory</h2>
             <p className="text-xs text-slate-500 dark:text-slate-400">Everyone who belongs to this organisation, and what they have played.</p>
           </div>

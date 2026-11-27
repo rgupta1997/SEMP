@@ -117,13 +117,15 @@ export function OrgDashboardPage() {
                 <p className="mt-0.5 text-sm text-brand-100/85">
                   {first ? `Welcome back, ${first}. ` : ''}
                   {!canManage ? "Here's what's happening across your organisation."
-                    : waiting > 0 ? `${waiting} ${waiting === 1 ? 'thing needs' : 'things need'} your attention today.`
-                    : 'Nothing is waiting on you today.'}
+                    : isLoading ? <span className="inline-block h-3 w-44 animate-pulse rounded bg-white/15 align-middle" aria-label="Loading" />
+                    : waiting > 0 ? <b className="font-bold text-amber-300">{waiting} {waiting === 1 ? 'thing needs' : 'things need'} your attention today.</b>
+                    : <span className="font-semibold text-emerald-300">Nothing is waiting on you today.</span>}
                 </p>
               </div>
             </div>
             {canManage && (
               <div className="mt-5 flex flex-wrap gap-2">
+                {ws.loading ? <span className="h-9 w-32 animate-pulse rounded-full bg-white/15" aria-hidden /> : (
                 <button type="button" onClick={() => canCreateEvent && navigate('/championships/new')} disabled={!canCreateEvent}
                   title={canCreateEvent ? undefined : archived ? 'This organisation is archived. Retrieve it first to create events.' : 'Creating events needs the Create event capability on your plan'}
                   className={cn('inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-[13px] font-bold shadow-lg transition',
@@ -131,6 +133,7 @@ export function OrgDashboardPage() {
                   {canCreateEvent ? <Plus size={15} strokeWidth={2.75} aria-hidden /> : <Lock size={13} aria-hidden />}
                   {archived ? 'Archived' : 'Create event'}
                 </button>
+                )}
                 <QuickAction to={`${base}/students/import`} icon={Upload}>Import players</QuickAction>
                 <QuickAction to={`${base}/teams`} icon={Shield}>Teams</QuickAction>
                 <QuickAction to={`${base}/members`} icon={UserPlus}>Members</QuickAction>
@@ -144,7 +147,7 @@ export function OrgDashboardPage() {
 
       {/* ---- modules: roster, competition, admin desk ---- */}
       <div className="grid gap-4 md:grid-cols-3">
-        {isLoading || !data ? [0, 1, 2].map((i) => <div key={i} className={cn(ORG_CARD, 'h-44 animate-pulse')} />) : (
+        {isLoading || !data ? ['bg-brand-600', 'bg-sky-500', 'bg-slate-300'].map((bar) => <ModuleSkeleton key={bar} bar={bar} />) : (
           <>
             <Module icon={Users} title="Roster" to={`${base}/students`} action="Manage" bar="bg-brand-600">
               <Stat value={data.kpis.players} label="Players" />
@@ -304,7 +307,15 @@ function QuickAction({ to, icon: Icon, children }: { to: string; icon: typeof Us
 /** Hero side panel: matches live now, else the next event coming up. */
 function HeroPulse({ data, loading, base }: { data?: Dash; loading: boolean; base: string }) {
   const panel = 'relative block rounded-2xl bg-white/[0.08] p-4 ring-1 ring-white/15 backdrop-blur-sm transition hover:bg-white/[0.12]';
-  if (loading || !data) return <div className={cn(panel, 'h-32 animate-pulse')} />;
+  if (loading || !data) {
+    return (
+      <div className={cn(panel, 'space-y-3')} aria-label="Loading">
+        <span className="block h-4 w-20 animate-pulse rounded-full bg-white/15" />
+        <span className="block h-10 w-24 animate-pulse rounded-lg bg-white/15" />
+        <span className="block h-3 w-40 animate-pulse rounded bg-white/10" />
+      </div>
+    );
+  }
   if (data.kpis.live_now > 0) {
     return (
       <Link to={`${base}/events`} className={panel}>
@@ -351,6 +362,29 @@ function Module({ icon: Icon, title, to, action, bar, children }: {
         {to && <Link to={to} className={ORG_LINK}>{action}<ChevronRight size={14} aria-hidden /></Link>}
       </div>
       <div className="relative mt-4 grid grid-cols-2 gap-3">{children}</div>
+    </section>
+  );
+}
+
+/** Loading stand-in shaped like a module: bar, header, two figures and a footnote. */
+function ModuleSkeleton({ bar }: { bar: string }) {
+  return (
+    <section className={cn(ORG_CARD, 'relative p-4 sm:p-5')} aria-label="Loading">
+      <span className={cn('absolute inset-x-0 top-0 h-1 opacity-40', bar)} aria-hidden />
+      <div className="flex items-center gap-2.5">
+        <span className="h-8 w-8 animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800" />
+        <span className="h-3 w-24 animate-pulse rounded bg-slate-100 dark:bg-slate-800" />
+        <span className="ml-auto h-3 w-12 animate-pulse rounded bg-slate-100 dark:bg-slate-800" />
+      </div>
+      <div className="mt-4 grid grid-cols-2 gap-3">
+        {[0, 1].map((i) => (
+          <span key={i} className="space-y-1.5">
+            <span className="block h-7 w-14 animate-pulse rounded-lg bg-slate-100 dark:bg-slate-800" />
+            <span className="block h-2.5 w-16 animate-pulse rounded bg-slate-50 dark:bg-slate-800/60" />
+          </span>
+        ))}
+        <span className="col-span-2 mt-1 border-t border-slate-100 pt-2.5 dark:border-slate-800"><span className="block h-2.5 w-36 animate-pulse rounded bg-slate-50 dark:bg-slate-800/60" /></span>
+      </div>
     </section>
   );
 }
