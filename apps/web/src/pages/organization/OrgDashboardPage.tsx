@@ -1,5 +1,8 @@
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Award, CalendarDays, ClipboardList, Mail, Radio, Shield, Users } from 'lucide-react';
+import {
+  Award, BadgeCheck, BarChart3, CalendarDays, CheckCircle2, ChevronRight, ClipboardList, Inbox, Lock, Mail, MapPin, Medal, Plus,
+  Shield, TrendingDown, TrendingUp, Trophy, Upload, UserPlus, Users,
+} from 'lucide-react';
 import { useAuth } from '../../lib/auth';
 import { usePageTitle } from '../../lib/pageTitle';
 import { useApi } from '../../lib/hooks';
@@ -7,9 +10,11 @@ import { ApiError } from '../../lib/api';
 import { usePermissions } from '../../lib/permissions';
 import { usePocOnboarding } from '../../lib/onboarding';
 import { useWorkspace } from '../../lib/useWorkspace';
+import { eventStatusLook } from '../../lib/eventStatus';
 import { GettingStarted } from '../../components/onboarding/GettingStarted';
-import { Badge, EmptyState, Spinner, StatusBadge } from '../../components/ui';
+import { EmptyState, cn } from '../../components/ui';
 import { titleCase } from '../../lib/format';
+import { ORG_CARD, ORG_ICON_TILE, ORG_LINK, ORG_PINSTRIPE, OrgCardHead, OrgCrest } from '../../features/organization/OrgParts';
 
 // The organisation dashboard (PG-20): what needs attention, and what is happening.
 //
@@ -17,19 +22,6 @@ import { titleCase } from '../../lib/format';
 // Scorecard locking, achievement validation and certificate issuance belong to the
 // event workspace, and putting them here would tell an administrator they own
 // decisions they cannot actually make.
-
-const POP = "'Poppins',ui-sans-serif,system-ui,sans-serif";
-const MONO = "'JetBrains Mono',ui-monospace,monospace";
-const C = {
-  ink: 'var(--ink)', line: 'var(--line)', fg4: 'var(--muted)', brand: 'var(--brand)',
-  // The dark hero band and the "live now" tile are BRAND SURFACES, not ink. They
-  // were painted with the neutral ink so they stayed navy while the rest of the
-  // workspace turned the institution's colour - which reads as the theme being
-  // half-applied. `deep` is the ramp's darkest step and `onDeep` is what reads on
-  // it, so both follow the tenant and their contrast holds by construction.
-  deep: 'var(--brand-deep)', onDeep: 'var(--on-brand)',
-  cyan: 'var(--accent)', amber: 'var(--amber-ink)', amberSoft: 'var(--amber-soft)', brandSoft: 'var(--brand-line)',
-};
 
 interface Dash {
   can_approve: boolean;
@@ -45,15 +37,19 @@ interface Dash {
   achievements: Array<{ id: string; name: string; title: string; tag: string; occurred_on: string }>;
 }
 
-const card: React.CSSProperties = {
-  background: 'var(--surface-1)', border: `1px solid ${C.line}`, borderRadius: 14, padding: 18,
+/** Honour discs: medal metals, everything else in the org's colour. */
+const HONOUR: Record<string, string> = {
+  GOLD: 'bg-gradient-to-br from-amber-300 to-amber-500 text-amber-950',
+  SILVER: 'bg-gradient-to-br from-slate-200 to-slate-400 text-slate-800',
+  BRONZE: 'bg-gradient-to-br from-orange-300 to-orange-600 text-orange-950',
+};
+const HONOUR_TAG: Record<string, string> = {
+  GOLD: 'bg-amber-50 text-amber-700 ring-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/30',
+  SILVER: 'bg-slate-100 text-slate-600 ring-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700',
+  BRONZE: 'bg-orange-50 text-orange-700 ring-orange-200 dark:bg-orange-500/15 dark:text-orange-300 dark:ring-orange-500/30',
 };
 
-function initials(name: string) {
-  // Letters and digits only - a team called "Carrom (Mixed)" must not initialise to "C(".
-  const words = name.split(/[^A-Za-z0-9]+/).filter(Boolean);
-  return words.slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '-';
-}
+const dayMonth = (iso: string) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 
 export function OrgDashboardPage() {
   const { ctx } = useAuth();
@@ -64,33 +60,24 @@ export function OrgDashboardPage() {
   const ws = useWorkspace();
   const onboarding = usePocOnboarding(orgId, canManage);
   const { data, isLoading, error } = useApi<Dash>(orgId ? `/organizations/${orgId}/dashboard` : null);
+  usePageTitle('Dashboard');
 
+  const org = ws.contexts.find((c) => c.id === orgId);
   // An archived organisation hosts nothing new - the server refuses it too.
-  const archived = !!ws.contexts.find((c) => c.id === orgId)?.archived;
+  const archived = !!org?.archived;
   const canCreateEvent = ws.granted.has('create_event') && !archived;
   const first = (ctx?.user?.name ?? '').split(' ')[0];
   const waiting = data?.kpis.awaiting_approval ?? 0;
-
-  const KPIS: Array<[string, number, React.ReactNode, boolean]> = data ? [
-    ['Players', data.kpis.players, <Users size={19} />, false],
-    ['Teams', data.kpis.teams, <Shield size={19} />, false],
-    // Running and not-yet-started are separate cards. They used to share one, so an
-    // institution with three championships in progress was told it had three
-    // "upcoming" - the opposite of the thing it most needed to see.
-    ['Championships running', data.kpis.ongoing_events ?? 0, <Radio size={19} />, false],
-    ['Upcoming events', data.kpis.upcoming_events, <CalendarDays size={19} />, false],
-    ['Awaiting approval', data.kpis.awaiting_approval, <ClipboardList size={19} />, false],
-    ['Certificates pending', data.kpis.certificates_pending, <Award size={19} />, false],
-    // The one card that means "look now" rather than "look sometime".
-    // Matches in progress, not championships - a different question, and the only
-    // card on this row that means "look at this right now".
-    ['Matches live now', data.kpis.live_now, <Radio size={19} />, true],
-  ] : [];
-
-  const peak = Math.max(1, ...(data?.trend ?? []).map((t) => t.participants));
-  usePageTitle('Dashboard');
-
-  if (isLoading) return <Spinner />;
+  const base = `/organizations/${orgId}`;
+  const onboardingCard = (
+    <GettingStarted
+      title="Get your organization match-ready"
+      subtitle="A few steps to go from sign-up to a locked roster."
+      state={onboarding}
+      storageKey={`onboarding-poc-${orgId}`}
+      completeNote="That covered one team. If your organization fields multiple teams, repeat these steps for each - create another team, enter it into a championship, then build and lock its roster."
+    />
+  );
 
   // Refused (removed, or never a member - an old bookmark or notification link): say so,
   // rather than drawing every card with its "nothing yet" text.
@@ -100,223 +87,340 @@ export function OrgDashboardPage() {
         icon={<Shield size={28} />}
         title="You're not a member of this organisation"
         description="Your own matches and awards from any time you played here are still in My Space."
-        action={(
-          <Link to="/organizations" className="text-sm font-semibold text-brand-600 hover:underline dark:text-brand-300">
-            ← Back to Organizations
-          </Link>
-        )}
+        action={<Link to="/organizations">Back to Organizations</Link>}
       />
     );
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16, paddingBottom: 60 }}>
-
-      {/* ---- hero ---- */}
-      {/* Admins only: "things need your attention" reads as "this is your org" to a
-          plain member, who can act on none of it. */}
-      {canManage && <div style={{
-        background: C.deep, borderRadius: 14, padding: 22, color: '#fff',
-        display: 'flex', flexWrap: 'wrap', gap: 14, alignItems: 'center', justifyContent: 'space-between',
-      }}>
-        <div style={{ minWidth: 240 }}>
-          <div style={{ fontFamily: MONO, fontSize: 10, letterSpacing: '.14em', textTransform: 'uppercase', color: C.onDeep }}>
-            System of record · live
+    <div className="space-y-5 pb-16">
+      {/* ---- the front office: who we are, what to do, what's on ---- */}
+      <section className="relative overflow-hidden rounded-3xl bg-brand-900 text-white shadow-lg shadow-brand-900/20">
+        <div className="absolute inset-0" style={ORG_PINSTRIPE} aria-hidden />
+        <div className="absolute -left-20 -bottom-32 h-80 w-80 rounded-full bg-brand-500/30 blur-3xl" aria-hidden />
+        <div className="absolute -right-16 -top-24 h-72 w-72 rounded-full bg-brand-300/20 blur-3xl" aria-hidden />
+        {/* Big faint crest mark: the institution's seal behind the page. */}
+        <Shield className="absolute -right-6 top-1/2 h-64 w-64 -translate-y-1/2 text-white/[0.04] max-lg:hidden" strokeWidth={1} aria-hidden />
+        <div className="relative grid gap-5 p-5 sm:p-7 lg:grid-cols-[minmax(0,1fr)_18rem] lg:items-center">
+          <div className="min-w-0">
+            <div className="flex items-center gap-4">
+              <OrgCrest name={org?.name ?? 'Organisation'} logo={org?.theme?.logo_url} className="h-16 w-16 text-xl sm:h-20 sm:w-20 sm:text-2xl" />
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-bold uppercase tracking-[0.16em] text-brand-200">
+                  <span>Organisation</span>
+                  {org?.verified && <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2 py-0.5 normal-case tracking-normal text-white"><BadgeCheck size={12} aria-hidden />Verified</span>}
+                  {archived && <span className="rounded-full bg-amber-400 px-2 py-0.5 normal-case tracking-normal text-amber-950">Archived</span>}
+                  {org?.sub && <span className="inline-flex items-center gap-1 normal-case tracking-normal text-brand-100/80"><MapPin size={11} aria-hidden />{org.sub}</span>}
+                </div>
+                <h1 className="mt-1 truncate text-2xl font-black tracking-tight sm:text-3xl">{org?.name ?? 'Organisation'}</h1>
+                {/* Admins see their desk; a plain member can act on none of it. */}
+                <p className="mt-0.5 text-sm text-brand-100/85">
+                  {first ? `Welcome back, ${first}. ` : ''}
+                  {!canManage ? "Here's what's happening across your organisation."
+                    : waiting > 0 ? `${waiting} ${waiting === 1 ? 'thing needs' : 'things need'} your attention today.`
+                    : 'Nothing is waiting on you today.'}
+                </p>
+              </div>
+            </div>
+            {canManage && (
+              <div className="mt-5 flex flex-wrap gap-2">
+                <button type="button" onClick={() => canCreateEvent && navigate('/championships/new')} disabled={!canCreateEvent}
+                  title={canCreateEvent ? undefined : archived ? 'This organisation is archived. Retrieve it first to create events.' : 'Creating events needs the Create event capability on your plan'}
+                  className={cn('inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-[13px] font-bold shadow-lg transition',
+                    canCreateEvent ? 'bg-white text-brand-800 shadow-black/20 hover:bg-brand-50' : 'cursor-not-allowed bg-white/10 text-white/50 shadow-none')}>
+                  {canCreateEvent ? <Plus size={15} strokeWidth={2.75} aria-hidden /> : <Lock size={13} aria-hidden />}
+                  {archived ? 'Archived' : 'Create event'}
+                </button>
+                <QuickAction to={`${base}/students/import`} icon={Upload}>Import players</QuickAction>
+                <QuickAction to={`${base}/teams`} icon={Shield}>Teams</QuickAction>
+                <QuickAction to={`${base}/members`} icon={UserPlus}>Members</QuickAction>
+                <QuickAction to={`${base}/reports`} icon={BarChart3}>Reports</QuickAction>
+              </div>
+            )}
           </div>
-          <div style={{ fontFamily: POP, fontWeight: 800, fontSize: 19, marginTop: 7 }}>
-            {first ? `Welcome back, ${first}. ` : ''}
-            {waiting > 0
-              ? `${waiting} ${waiting === 1 ? 'thing needs' : 'things need'} your attention today.`
-              : 'Nothing is waiting on you today.'}
-          </div>
+          <HeroPulse data={data} loading={isLoading} base={base} />
         </div>
-        <button
-          type="button"
-          onClick={() => canCreateEvent && navigate('/championships/new')}
-          disabled={!canCreateEvent}
-          title={canCreateEvent ? undefined : archived
-            ? 'This organisation is archived. Retrieve it first to create events.'
-            : 'Creating events needs the Create event capability on your plan'}
-          style={{
-            flex: 'none', padding: '11px 18px', border: 'none', borderRadius: 10,
-            fontFamily: POP, fontWeight: 700, fontSize: 13.5,
-            ...(canCreateEvent
-              ? { background: C.onDeep, color: C.deep, cursor: 'pointer' }
-              : { background: 'rgba(255,255,255,.12)', color: 'var(--faint)', cursor: 'not-allowed' }),
-          }}
-        >
-          {canCreateEvent ? '+ Create Event' : archived ? 'Create Event · archived' : 'Create Event · locked'}
-        </button>
-      </div>}
+      </section>
 
-      {/* ---- kpis ---- */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(150px,1fr))', gap: 12 }}>
-        {KPIS.map(([label, value, icon, brand]) => (
-          <div key={label} style={{
-            ...card, padding: 16,
-            ...(brand && value > 0 ? { background: C.deep, border: 'none' } : {}),
-          }}>
-            <span style={{
-              display: 'flex', width: 19, height: 19,
-              color: brand && value > 0 ? C.onDeep : C.brand,
-            }}>{icon}</span>
-            <div style={{
-              fontFamily: MONO, fontWeight: 700, fontSize: 26, marginTop: 11, letterSpacing: '-.02em',
-              color: brand && value > 0 ? '#fff' : C.ink,
-            }}>{value}</div>
-            <div style={{
-              fontSize: 12, marginTop: 2,
-              color: brand && value > 0 ? '#C2CEDF' : C.fg4,
-            }}>{label}</div>
+      {/* ---- modules: roster, competition, admin desk ---- */}
+      <div className="grid gap-4 md:grid-cols-3">
+        {isLoading || !data ? [0, 1, 2].map((i) => <div key={i} className={cn(ORG_CARD, 'h-44 animate-pulse')} />) : (
+          <>
+            <Module icon={Users} title="Roster" to={`${base}/students`} action="Manage" bar="bg-brand-600">
+              <Stat value={data.kpis.players} label="Players" />
+              <Stat value={data.kpis.teams} label="Teams" />
+              <ModuleFoot>{data.kpis.teams > 0 ? `About ${Math.round(data.kpis.players / data.kpis.teams)} players per team` : 'No teams yet'}</ModuleFoot>
+            </Module>
+            <Module icon={Trophy} title="Competition" to={`${base}/events`} action="Events" bar="bg-sky-500">
+              <Stat value={data.kpis.ongoing_events ?? 0} label="Running" />
+              <Stat value={data.kpis.upcoming_events} label="Upcoming" />
+              <ModuleFoot>
+                {data.kpis.live_now > 0
+                  ? <span className="inline-flex items-center gap-1.5 font-bold text-rose-600 dark:text-rose-400"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-rose-500" aria-hidden />{data.kpis.live_now} matches live now</span>
+                  : 'No matches live right now'}
+              </ModuleFoot>
+            </Module>
+            <Module icon={ClipboardList} title="Admin desk" to={canManage ? (data.queue[0]?.to ?? `${base}/members`) : undefined} action="Review" bar={waiting > 0 ? 'bg-amber-500' : 'bg-emerald-500'}>
+              <Stat value={waiting} label="Awaiting approval" tone={waiting > 0 ? 'warn' : undefined} />
+              <Stat value={data.kpis.certificates_pending} label="Certificates pending" />
+              <ModuleFoot>
+                {waiting > 0 && !canManage ? 'Handled by your organisation admins'
+                  : waiting > 0
+                  ? <span className="font-bold text-amber-700 dark:text-amber-300">{waiting === 1 ? '1 request is' : `${waiting} requests are`} waiting on you</span>
+                  : <span className="inline-flex items-center gap-1 font-bold text-emerald-700 dark:text-emerald-300"><CheckCircle2 size={13} aria-hidden />All clear</span>}
+              </ModuleFoot>
+            </Module>
+          </>
+        )}
+      </div>
+
+      {/* Onboarding leads while steps remain; once done its note sinks below the work.
+          It's never unmounted: complete, it collapses to a "Done" header with completeNote. */}
+      {canManage && !onboarding.complete && onboardingCard}
+
+      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
+        <div className="min-w-0 space-y-5">
+          {/* ---- events ---- */}
+          <section className={ORG_CARD}>
+            <OrgCardHead icon={CalendarDays} title="Upcoming & live events" sub="Championships your organisation is part of" to={`${base}/events`} action="All events" />
+            {isLoading ? <RowsSkeleton /> : (data?.upcoming ?? []).length === 0 ? (
+              <Quiet icon={CalendarDays} text="Nothing scheduled. Applications you make show up here once approved." />
+            ) : (
+              <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+                {data!.upcoming.map((e) => {
+                  const d = new Date(e.start_date);
+                  const look = eventStatusLook(e.status);
+                  const live = e.status === 'ongoing';
+                  return (
+                    <li key={e.id}>
+                      <Link to={`/championships/${e.id}`} className="group flex items-center gap-3 px-4 py-3 transition hover:bg-slate-50/80 sm:px-5 dark:hover:bg-slate-800/40">
+                        <span className="w-12 shrink-0 overflow-hidden rounded-xl text-center ring-1 ring-brand-100 dark:ring-brand-500/30" aria-hidden>
+                          <span className="block bg-brand-700 py-0.5 text-[9px] font-black uppercase tracking-wider text-white">{d.toLocaleString('en-GB', { month: 'short' })}</span>
+                          <span className="block bg-white py-1 text-lg font-black leading-none tabular-nums text-slate-900 dark:bg-slate-900 dark:text-slate-100">{d.getDate()}</span>
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-bold text-slate-800 group-hover:text-brand-700 dark:text-slate-100 dark:group-hover:text-brand-300">{e.name}</span>
+                          <span className="mt-0.5 flex flex-wrap items-center gap-x-2.5 text-xs text-slate-500 dark:text-slate-400">
+                            <span className="tabular-nums">{dayMonth(e.start_date)}{e.end_date && e.end_date !== e.start_date ? ` - ${dayMonth(e.end_date)}` : ''}</span>
+                            <span className="inline-flex min-w-0 items-center gap-1"><MapPin size={11} className="shrink-0" aria-hidden /><span className="truncate">{e.venue || 'Venue TBD'}</span></span>
+                          </span>
+                        </span>
+                        <span className={cn('inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-black shadow-sm', look.solid)}>
+                          {live && <span className={cn('h-1.5 w-1.5 animate-pulse rounded-full', look.dot)} aria-hidden />}{look.label}
+                        </span>
+                        <ChevronRight size={16} className="shrink-0 text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-brand-600 max-sm:hidden" aria-hidden />
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+
+          {/* ---- honours board ---- */}
+          <section className={ORG_CARD}>
+            <OrgCardHead icon={Medal} title="Honours board" sub="Latest medals and awards won for your organisation" to={`${base}/achievements`} action="All" />
+            {isLoading ? <RowsSkeleton /> : (data?.achievements ?? []).length === 0 ? (
+              <Quiet icon={Medal} text="Nothing yet. Honours are written when a scorecard locks - they are not entered by hand." />
+            ) : (
+              <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+                {data!.achievements.map((a) => (
+                  <li key={a.id} className="flex items-center gap-3 px-4 py-3 sm:px-5">
+                    <span className={cn('grid h-9 w-9 shrink-0 place-items-center rounded-full shadow-sm ring-2 ring-white dark:ring-slate-900', HONOUR[a.tag] ?? 'bg-brand-600 text-white')} aria-hidden>
+                      {HONOUR[a.tag] ? <Medal size={16} /> : <Trophy size={15} />}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-bold text-slate-800 dark:text-slate-100">{a.name}</span>
+                      <span className="block truncate text-xs text-slate-500 dark:text-slate-400" title={a.title}>{a.title}</span>
+                    </span>
+                    <span className="flex shrink-0 flex-col items-end gap-1">
+                      <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-black uppercase tracking-wider ring-1', HONOUR_TAG[a.tag] ?? 'bg-brand-50 text-brand-700 ring-brand-100 dark:bg-brand-500/15 dark:text-brand-200 dark:ring-brand-500/30')}>{titleCase(a.tag)}</span>
+                      <span className="text-[10px] tabular-nums text-slate-400">{dayMonth(a.occurred_on)}</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </div>
+
+        <aside className="min-w-0 space-y-5">
+          {/* ---- admin queue: every item is an admin approval ---- */}
+          {canManage && (
+            <section className={ORG_CARD}>
+              <OrgCardHead icon={Inbox} title="Needs attention" sub="Approvals for your desk" />
+              {isLoading ? <RowsSkeleton n={2} /> : (data?.queue ?? []).length === 0 ? (
+                <p className="flex items-center gap-2.5 px-4 py-4 text-sm font-semibold text-emerald-700 sm:px-5 dark:text-emerald-300"><CheckCircle2 size={18} aria-hidden />All clear - nothing is waiting.</p>
+              ) : (
+                <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {data!.queue.map((q) => {
+                    const Icon = q.key === 'people' ? Users : q.key === 'certificates' ? Award : q.key === 'invitations' ? Mail : ClipboardList;
+                    return (
+                      <li key={q.key}>
+                        <Link to={q.to} className="group flex items-center gap-3 px-4 py-3 transition hover:bg-slate-50/80 sm:px-5 dark:hover:bg-slate-800/40">
+                          <span className={cn('grid h-9 w-9 shrink-0 place-items-center rounded-xl', q.tone === 'amber' ? 'bg-amber-50 text-amber-600 dark:bg-amber-500/15 dark:text-amber-300' : 'bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-200')} aria-hidden><Icon size={16} /></span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block text-sm font-bold text-slate-800 dark:text-slate-100">{q.text}</span>
+                            <span className="block text-xs text-slate-500 dark:text-slate-400">{q.sub}</span>
+                          </span>
+                          <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-brand-600 px-2.5 py-1 text-[11px] font-bold text-white transition group-hover:bg-brand-700">{q.cta}<ChevronRight size={12} aria-hidden /></span>
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              <p className="border-t border-slate-100 px-4 py-2 text-[11px] leading-relaxed text-slate-400 sm:px-5 dark:border-slate-800">Scorecards, achievements and certificates are settled in each event's workspace.</p>
+            </section>
+          )}
+
+          {/* ---- participation trend ---- */}
+          <section className={ORG_CARD}>
+            <OrgCardHead icon={TrendingUp} title="Participation" sub="Unique participants per season" />
+            <div className="px-4 py-4 sm:px-5">
+              {isLoading ? <div className="h-32 animate-pulse rounded-xl bg-slate-50 dark:bg-slate-800/60" /> : (data?.trend ?? []).length === 0 ? (
+                <p className="text-sm text-slate-500 dark:text-slate-400">No seasons with participation yet.</p>
+              ) : (
+                <Trend trend={data!.trend} yoy={data!.yoy} />
+              )}
+            </div>
+          </section>
+        </aside>
+      </div>
+
+      {canManage && onboarding.complete && onboardingCard}
+    </div>
+  );
+}
+
+function QuickAction({ to, icon: Icon, children }: { to: string; icon: typeof Users; children: React.ReactNode }) {
+  return (
+    <Link to={to} className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3.5 py-2 text-[13px] font-semibold text-white ring-1 ring-white/15 backdrop-blur-sm transition hover:bg-white/20">
+      <Icon size={14} aria-hidden />{children}
+    </Link>
+  );
+}
+
+/** Hero side panel: matches live now, else the next event coming up. */
+function HeroPulse({ data, loading, base }: { data?: Dash; loading: boolean; base: string }) {
+  const panel = 'relative block rounded-2xl bg-white/[0.08] p-4 ring-1 ring-white/15 backdrop-blur-sm transition hover:bg-white/[0.12]';
+  if (loading || !data) return <div className={cn(panel, 'h-32 animate-pulse')} />;
+  if (data.kpis.live_now > 0) {
+    return (
+      <Link to={`${base}/events`} className={panel}>
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-500 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-white"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" aria-hidden />Live now</span>
+        <div className="mt-3 flex items-end gap-2">
+          <span className="text-5xl font-black leading-none tabular-nums">{data.kpis.live_now}</span>
+          <span className="pb-1 text-sm font-semibold text-brand-100/85">matches in play</span>
+        </div>
+        <div className="mt-3 flex items-center justify-between text-xs text-brand-100/80">
+          <span>across {data.kpis.ongoing_events ?? 0} running {(data.kpis.ongoing_events ?? 0) === 1 ? 'event' : 'events'}</span>
+          <span className="inline-flex items-center gap-0.5 font-bold text-white">Follow<ChevronRight size={13} aria-hidden /></span>
+        </div>
+      </Link>
+    );
+  }
+  const next = data.upcoming.find((e) => e.status !== 'ongoing') ?? data.upcoming[0];
+  return (
+    <Link to={next ? `/championships/${next.id}` : `${base}/events`} className={panel}>
+      <span className="text-[10px] font-black uppercase tracking-[0.16em] text-brand-200">{next ? 'Next up' : 'Calendar'}</span>
+      {next ? (
+        <>
+          <div className="mt-2 line-clamp-2 text-lg font-black leading-snug">{next.name}</div>
+          <div className="mt-2 flex items-center gap-3 text-xs text-brand-100/80">
+            <span className="inline-flex items-center gap-1"><CalendarDays size={12} aria-hidden />{dayMonth(next.start_date)}</span>
+            <span className="inline-flex min-w-0 items-center gap-1"><MapPin size={12} className="shrink-0" aria-hidden /><span className="truncate">{next.venue || 'Venue TBD'}</span></span>
+          </div>
+        </>
+      ) : <div className="mt-2 text-sm text-brand-100/85">Nothing on the calendar yet. Browse events to enter one.</div>}
+    </Link>
+  );
+}
+
+/** A module card: accent bar, faint watermark icon, two headline figures and a footnote. */
+function Module({ icon: Icon, title, to, action, bar, children }: {
+  icon: typeof Users; title: string; to?: string; action: string; bar: string; children: React.ReactNode;
+}) {
+  return (
+    <section className={cn(ORG_CARD, 'relative p-4 sm:p-5')}>
+      <span className={cn('absolute inset-x-0 top-0 h-1', bar)} aria-hidden />
+      <Icon className="pointer-events-none absolute -bottom-5 -right-4 h-28 w-28 text-slate-100 dark:text-slate-800/70" strokeWidth={1.25} aria-hidden />
+      <div className="relative flex items-center gap-2.5">
+        <span className={cn(ORG_ICON_TILE, 'h-8 w-8')} aria-hidden><Icon size={15} /></span>
+        <h2 className="flex-1 text-sm font-black uppercase tracking-wider text-slate-700 dark:text-slate-200">{title}</h2>
+        {to && <Link to={to} className={ORG_LINK}>{action}<ChevronRight size={14} aria-hidden /></Link>}
+      </div>
+      <div className="relative mt-4 grid grid-cols-2 gap-3">{children}</div>
+    </section>
+  );
+}
+
+function Stat({ value, label, tone }: { value: number; label: string; tone?: 'warn' }) {
+  return (
+    <div className="min-w-0">
+      <div className={cn('text-3xl font-black leading-none tabular-nums text-slate-900 dark:text-slate-100', tone === 'warn' && 'text-amber-600 dark:text-amber-400')}>{value}</div>
+      <div className="mt-1 truncate text-xs font-semibold text-slate-500 dark:text-slate-400">{label}</div>
+    </div>
+  );
+}
+
+function ModuleFoot({ children }: { children: React.ReactNode }) {
+  return <div className="col-span-2 mt-1 border-t border-slate-100 pt-2.5 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">{children}</div>;
+}
+
+function Trend({ trend, yoy }: { trend: Dash['trend']; yoy: number | null }) {
+  const peak = Math.max(1, ...trend.map((t) => t.participants));
+  const latest = trend[trend.length - 1];
+  return (
+    <div>
+      <div className="flex items-end justify-between gap-2">
+        <div>
+          <div className="text-3xl font-black leading-none tabular-nums text-slate-900 dark:text-slate-100">{latest.participants}</div>
+          <div className="mt-1 text-[11px] font-semibold text-slate-500 dark:text-slate-400">in {latest.label}</div>
+        </div>
+        {/* No fabricated comparison: the first season has no predecessor. */}
+        {yoy != null && (
+          <span className={cn('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-black',
+            yoy >= 0 ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300' : 'bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300')}>
+            {yoy >= 0 ? <TrendingUp size={12} aria-hidden /> : <TrendingDown size={12} aria-hidden />}{Math.abs(yoy)}% on last season
+          </span>
+        )}
+      </div>
+      {/* Bars stay slim, so one season reads as a bar, not a slab. */}
+      <div className="mt-4 flex h-28 items-end justify-center gap-3 border-b border-slate-100 dark:border-slate-800">
+        {trend.map((t, i) => (
+          <div key={t.season} className="flex h-full max-w-[3.25rem] flex-1 flex-col items-center justify-end" title={`${t.label}: ${t.participants}`}>
+            <span className="mb-1 text-[10px] font-bold tabular-nums text-slate-500">{t.participants}</span>
+            <span className={cn('w-full rounded-t-lg', i === trend.length - 1 ? 'bg-gradient-to-t from-brand-700 to-brand-500' : 'bg-brand-100 dark:bg-brand-500/25')}
+              style={{ height: `${Math.max(4, Math.round((t.participants / peak) * 80))}%` }} />
           </div>
         ))}
       </div>
-
-      {/* GettingStarted never dismisses itself to nothing - once complete it
-          collapses to a "Done 🎉" header holding completeNote. Gating on
-          !onboarding.complete here would unmount it before that state ever
-          renders, which is exactly the "card silently disappears" bug this
-          was built to avoid. */}
-      {canManage && (
-        <GettingStarted
-          title="Get your organization match-ready"
-          subtitle="A few steps to go from sign-up to a locked roster."
-          state={onboarding}
-          storageKey={`onboarding-poc-${orgId}`}
-          completeNote="That covered one team. If your organization fields multiple teams, repeat these steps for each - create another team, enter it into a championship, then build and lock its roster."
-        />
-      )}
-
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(330px,1fr))', gap: 16 }}>
-        {/* ---- queue ---- */}
-        {/* Admins only, same reason as the hero - every item is an admin approval. */}
-        {canManage && <div style={card}>
-          <div style={{ fontFamily: POP, fontWeight: 800, fontSize: 16 }}>Needs attention</div>
-          <p style={{ margin: '3px 0 12px', fontSize: 12.5, color: C.fg4, lineHeight: 1.55 }}>
-            Approvals only. Scorecard locking, achievement validation and certificate issuance
-            belong to the event workspace, not to organisation admin.
-          </p>
-          {(data?.queue ?? []).length === 0 ? (
-            <p style={{ margin: 0, fontSize: 13.5, color: C.fg4 }}>Nothing is waiting. Everything raised so far has been dealt with.</p>
-          ) : data!.queue.map((q) => (
-            <div key={q.key} style={{
-              display: 'flex', alignItems: 'center', gap: 12, padding: '11px 0', borderTop: '1px solid #EFF2F7',
-            }}>
-              <span aria-hidden style={{
-                width: 30, height: 30, flex: 'none', borderRadius: 9, display: 'grid', placeItems: 'center',
-                background: q.tone === 'amber' ? C.amberSoft : C.brandSoft,
-                color: q.tone === 'amber' ? C.amber : C.brand,
-              }}>
-                {q.key === 'people' ? <Users size={15} /> : q.key === 'certificates' ? <Award size={15} /> : q.key === 'invitations' ? <Mail size={15} /> : <ClipboardList size={15} />}
-              </span>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--ink-2)' }}>{q.text}</div>
-                <div style={{ fontSize: 12, color: C.fg4 }}>{q.sub}</div>
-              </div>
-              <Link to={q.to} style={{ fontFamily: POP, fontWeight: 700, fontSize: 13, color: C.brand, textDecoration: 'none' }}>
-                {q.cta} →
-              </Link>
-            </div>
-          ))}
-        </div>}
-
-        {/* ---- participation trend ---- */}
-        <div style={card}>
-          <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8 }}>
-            <div style={{ fontFamily: POP, fontWeight: 800, fontSize: 16 }}>Participation trend</div>
-            {/* No fabricated comparison: the first season has no predecessor. */}
-            {data?.yoy != null && (
-              <span style={{ fontFamily: MONO, fontSize: 11.5, color: data.yoy >= 0 ? 'var(--ok-ink)' : 'var(--bad-ink)' }}>
-                {data.yoy >= 0 ? '▲' : '▼'} {Math.abs(data.yoy)}% YoY
-              </span>
-            )}
-          </div>
-          <p style={{ margin: '3px 0 14px', fontSize: 12.5, color: C.fg4 }}>Unique participants per season.</p>
-          {(data?.trend ?? []).length === 0 ? (
-            <p style={{ margin: 0, fontSize: 13.5, color: C.fg4 }}>No seasons with participation yet.</p>
-          ) : (
-            <div style={{ display: 'flex', alignItems: 'flex-end', gap: 10, height: 130 }}>
-              {data!.trend.map((t) => (
-                <div key={t.season} style={{ flex: 1, textAlign: 'center' }}>
-                  <div style={{ fontFamily: MONO, fontSize: 11, color: C.ink, marginBottom: 5 }}>{t.participants}</div>
-                  <div style={{
-                    height: Math.max(4, Math.round((t.participants / peak) * 92)),
-                    background: C.brand, borderRadius: '5px 5px 0 0', opacity: 0.85,
-                  }} />
-                  <div style={{ fontFamily: MONO, fontSize: 9.5, color: C.fg4, marginTop: 6 }}>{t.label}</div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+      <div className="mt-1.5 flex justify-center gap-3">
+        {trend.map((t) => <span key={t.season} className="max-w-[3.25rem] flex-1 truncate text-center text-[10px] font-semibold text-slate-400">{t.label}</span>)}
       </div>
+    </div>
+  );
+}
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(330px,1fr))', gap: 16 }}>
-        {/* ---- upcoming & live ---- */}
-        <div style={card}>
-          <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
-            <div style={{ fontFamily: POP, fontWeight: 800, fontSize: 16 }}>Upcoming &amp; live events</div>
-            <Link to={`/organizations/${orgId}/events`} style={{ fontSize: 12.5, fontWeight: 700, color: C.brand, textDecoration: 'none' }}>
-              All events →
-            </Link>
-          </div>
-          {(data?.upcoming ?? []).length === 0 ? (
-            <p style={{ margin: '10px 0 0', fontSize: 13.5, color: C.fg4 }}>Nothing scheduled. Applications you make show up here once approved.</p>
-          ) : data!.upcoming.map((e) => {
-            const d = new Date(e.start_date);
-            return (
-              <Link key={e.id} to={`/championships/${e.id}`} style={{
-                display: 'flex', alignItems: 'center', gap: 12, padding: '11px 0',
-                borderTop: '1px solid #EFF2F7', textDecoration: 'none',
-              }}>
-                <span aria-hidden style={{
-                  width: 42, flex: 'none', textAlign: 'center', borderRadius: 9,
-                  background: 'var(--surface-2)', padding: '5px 0',
-                }}>
-                  <span style={{ display: 'block', fontFamily: MONO, fontWeight: 700, fontSize: 15, color: C.ink }}>
-                    {d.getDate()}
-                  </span>
-                  <span style={{ display: 'block', fontFamily: MONO, fontSize: 9, color: C.fg4, textTransform: 'uppercase' }}>
-                    {d.toLocaleString('en-GB', { month: 'short' })}
-                  </span>
-                </span>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--ink-2)' }}>{e.name}</div>
-                  <div style={{ fontSize: 12, color: C.fg4 }}>{e.venue || 'Venue TBD'}</div>
-                </div>
-                <StatusBadge status={e.status} />
-              </Link>
-            );
-          })}
-        </div>
+function Quiet({ icon: Icon, text }: { icon: typeof Users; text: string }) {
+  return (
+    <div className="flex items-center gap-3 px-4 py-6 text-sm text-slate-500 sm:px-5 dark:text-slate-400">
+      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-slate-100 text-slate-400 dark:bg-slate-800" aria-hidden><Icon size={16} /></span>
+      {text}
+    </div>
+  );
+}
 
-        {/* ---- recent achievements ---- */}
-        <div style={card}>
-          <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
-            <div style={{ fontFamily: POP, fontWeight: 800, fontSize: 16 }}>Recent achievements</div>
-            <Link to={`/organizations/${orgId}/achievements`} style={{ fontSize: 12.5, fontWeight: 700, color: C.brand, textDecoration: 'none' }}>
-              All →
-            </Link>
-          </div>
-          {(data?.achievements ?? []).length === 0 ? (
-            <p style={{ margin: '10px 0 0', fontSize: 13.5, color: C.fg4 }}>
-              Nothing yet. Achievements are written when a scorecard locks - they are not entered by hand.
-            </p>
-          ) : data!.achievements.map((a) => (
-            <div key={a.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '11px 0', borderTop: '1px solid #EFF2F7' }}>
-              <span aria-hidden style={{
-                width: 32, height: 32, flex: 'none', borderRadius: '50%', display: 'grid', placeItems: 'center',
-                background: C.brandSoft, color: C.brand, fontFamily: POP, fontWeight: 800, fontSize: 11.5,
-              }}>{initials(a.name)}</span>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--ink-2)' }}>{a.name}</div>
-                <div style={{ fontSize: 12, color: C.fg4 }}>{a.title}</div>
-              </div>
-              <Badge tone={a.tag === 'GOLD' ? 'amber' : a.tag === 'TEAM' ? 'slate' : 'brand'}>{titleCase(a.tag)}</Badge>
-            </div>
-          ))}
+function RowsSkeleton({ n = 3 }: { n?: number }) {
+  return (
+    <div className="divide-y divide-slate-100 dark:divide-slate-800">
+      {Array.from({ length: n }, (_, i) => (
+        <div key={i} className="flex items-center gap-3 px-4 py-3 sm:px-5">
+          <span className="h-11 w-11 animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800" />
+          <span className="flex-1 space-y-1.5"><span className="block h-3 w-1/2 animate-pulse rounded bg-slate-100 dark:bg-slate-800" /><span className="block h-2.5 w-1/3 animate-pulse rounded bg-slate-50 dark:bg-slate-800/60" /></span>
         </div>
-      </div>
+      ))}
     </div>
   );
 }
