@@ -139,7 +139,7 @@ export function OrgAchievementsPage() {
             )}
           </section>
 
-          <TopBoard scope={scope} top={top} />
+          <TopBoard scope={scope} top={top} orgId={orgId} />
         </div>
       )}
     </div>
@@ -176,7 +176,7 @@ function HonourRow({ r, icon }: { r: Row; icon: string }) {
 }
 
 /** The top five: an org-colour card, leader crowned. Phones get it above the list as a sideways strip. */
-function TopBoard({ scope, top }: { scope: string; top: Array<{ name: string; gold: number; silver: number; bronze: number; other: number; userId?: string }> }) {
+function TopBoard({ scope, top, orgId }: { scope: string; orgId?: string; top: Array<{ name: string; gold: number; silver: number; bronze: number; other: number; userId?: string }> }) {
   return (
     <section className="relative overflow-hidden rounded-2xl bg-brand-900 text-white shadow-sm max-lg:order-first lg:sticky lg:top-4">
       <div className="absolute inset-0" style={ORG_PINSTRIPE} aria-hidden />
@@ -193,7 +193,7 @@ function TopBoard({ scope, top }: { scope: string; top: Array<{ name: string; go
         <ol className="relative flex overflow-x-auto p-2.5 [scrollbar-width:none] lg:flex-col lg:gap-1.5">
           {top.map((e, i) => {
             const name = e.userId
-              ? <Link to={`/people/${e.userId}/record`} className="truncate font-bold hover:underline">{e.name}</Link>
+              ? <Link to={`/organizations/${orgId}/people/${e.userId}`} className="truncate font-bold hover:underline">{e.name}</Link>
               : <span className="truncate font-bold">{e.name}</span>;
             return (
               // Phones: a plain ranked strip split by thin rules, so the entries don't read as tappable chips.
