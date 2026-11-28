@@ -14,7 +14,7 @@ import { CapabilityLock } from '../../components/CapabilityLock';
 import { Button, EmptyState, Field, Input, Modal, Spinner, confirmDialog, toast, cn } from '../../components/ui';
 import { PickList } from '../../components/PickList';
 import { usePageTitle } from '../../lib/pageTitle';
-import { ORG_CARD, ORG_ICON_TILE, ORG_PINSTRIPE } from '../../features/organization/OrgParts';
+import { ORG_CARD, ORG_HERO_GHOST, ORG_HERO_PRIMARY, ORG_ICON_TILE, ORG_PINSTRIPE, OrgHero, OrgHeroStat } from '../../features/organization/OrgParts';
 
 // Campuses & Units - a first-class section of the organisation workspace.
 //
@@ -378,39 +378,34 @@ export function CampusesPage() {
 
   return (
     <div className="space-y-5 pb-12">
-      {/* ---- header: what this is, the actions, and how complete it is ---- */}
-      <section className={cn(ORG_CARD, 'p-4 sm:p-5')}>
-        <div className="flex flex-wrap items-center gap-3">
-          <span className={cn(ORG_ICON_TILE, 'h-11 w-11')} aria-hidden><Network size={20} /></span>
-          <div className="min-w-0 flex-1 basis-56">
-            <h1 className="text-lg font-black tracking-tight text-slate-900 dark:text-slate-100">{pluralise(labels.campus)} & {pluralise(labels.department)}</h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400">Who belongs where - and who competes for whom in championships run inside this organisation.</p>
+      {/* ---- hero: what this is, the actions, and how complete it is ---- */}
+      <OrgHero icon={Network} eyebrow="Structure" title={`${pluralise(labels.campus)} & ${pluralise(labels.department)}`}
+        subtitle="Who belongs where - and who competes for whom in championships run inside this organisation."
+        stats={(
+          <>
+            <OrgHeroStat icon={Building2} tone="glass" value={units.length} label={units.length === 1 ? labels.campus : pluralise(labels.campus)} />
+            <OrgHeroStat icon={Layers} tone="sky" value={unitCount} label={unitCount === 1 ? labels.department : pluralise(labels.department)} />
+            <OrgHeroStat icon={UserCheck} tone="green" value={peopleQ.isLoading ? null : placed} label="People placed" />
+            <OrgHeroStat icon={UserX} tone={!peopleQ.isLoading && unplaced > 0 ? 'amber' : 'glass'} value={peopleQ.isLoading ? null : unplaced} label="Not placed"
+              action={!peopleQ.isLoading && unplaced > 0 ? <Link to={`/organizations/${orgId}/students?placed=none`} className="inline-flex shrink-0 items-center gap-0.5 text-[11px] font-bold text-amber-200 hover:text-white">Assign<ArrowRight size={12} aria-hidden /></Link> : undefined} />
+          </>
+        )}>
+        {canShape && (
+          <div className="mt-4 flex gap-2 max-sm:[&>button]:flex-1 max-sm:[&>button]:justify-center">
+            <button type="button" className={ORG_HERO_PRIMARY} disabled={!canAddCampus || frozen}
+              title={frozenTitle ?? (canAddCampus ? undefined : 'Running more than one campus is a plan capability')}
+              onClick={() => setEditing({ type: 'campus' })}><Plus size={15} strokeWidth={2.75} aria-hidden />Add {campusWord}</button>
+            <button type="button" className={ORG_HERO_GHOST} disabled={frozen} title={frozenTitle} onClick={() => setRenaming(true)}><Tags size={14} aria-hidden />Rename levels</button>
           </div>
-          {canShape && (
-            <div className="flex shrink-0 items-center gap-2 max-sm:w-full max-sm:[&>button]:flex-1">
-              <button type="button" className={PILL_GHOST} disabled={frozen} title={frozenTitle} onClick={() => setRenaming(true)}><Tags size={14} aria-hidden />Rename levels</button>
-              <button type="button" className={PILL_PRIMARY} disabled={!canAddCampus || frozen}
-                title={frozenTitle ?? (canAddCampus ? undefined : 'Running more than one campus is a plan capability')}
-                onClick={() => setEditing({ type: 'campus' })}><Plus size={15} strokeWidth={2.5} aria-hidden />Add {campusWord}</button>
-            </div>
-          )}
-        </div>
-        {/* A read-only strip, not tiles: these are figures, not filters. */}
-        <div className="mt-4 grid grid-cols-2 gap-y-3 rounded-xl bg-slate-50 py-3 dark:bg-slate-800/40 lg:grid-cols-4 lg:divide-x lg:divide-slate-200 dark:lg:divide-slate-700">
-          <HeadStat icon={Building2} value={units.length} label={units.length === 1 ? labels.campus : pluralise(labels.campus)} />
-          <HeadStat icon={Layers} value={unitCount} label={unitCount === 1 ? labels.department : pluralise(labels.department)} />
-          <HeadStat icon={UserCheck} value={peopleQ.isLoading ? null : placed} label="People placed" />
-          <HeadStat icon={UserX} value={peopleQ.isLoading ? null : unplaced} label="Not placed yet" warn={!peopleQ.isLoading && unplaced > 0}
-            action={!peopleQ.isLoading && unplaced > 0 ? <Link to={`/organizations/${orgId}/students?placed=none`} className="inline-flex items-center gap-0.5 text-[11px] font-bold text-amber-700 hover:text-amber-900 dark:text-amber-300">Assign<ArrowRight size={12} aria-hidden /></Link> : undefined} />
-        </div>
+        )}
         {/* Says who can, so it reads as a boundary rather than a missing feature. */}
         {!canShape && (
-          <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">
+          <p className="mt-3 text-xs text-brand-100/80">
             You can see the structure and who is in it{allUnits.some(runsUnit) ? ', and edit the details of what you run' : ''}. Adding, renaming or removing a {campusWord} is an owner or administrator decision.
           </p>
         )}
-        {canShape && !canAddCampus && <div className="mt-3"><CapabilityLock capability="multi_campus" title={`More than one ${campusWord}`} /></div>}
-      </section>
+      </OrgHero>
+      {canShape && !canAddCampus && <CapabilityLock capability="multi_campus" title={`More than one ${campusWord}`} />}
 
       {units.length === 0 ? (
         <section className={ORG_CARD}>
@@ -649,10 +644,10 @@ function UnitDetail({ unit, parent, labels, orgId, people, peopleLoading, canEdi
         {/* The half the structure exists for: a unit with nobody in it cannot field a team. */}
         <div>
           <div className="mb-2 flex flex-wrap items-center gap-2">
-            <h3 className="flex-1 text-[10px] font-black uppercase tracking-[0.14em] text-slate-400">People in {unit.name} · {people.length}</h3>
+            <h3 className="min-w-0 flex-1 truncate text-[10px] font-black uppercase tracking-[0.14em] text-slate-400 max-sm:basis-full">People in {unit.name} · {people.length}</h3>
             {people.length > 6 && (
               <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find someone"
-                className="h-8 w-40 rounded-full border border-slate-200 bg-white px-3 text-xs placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-[3px] focus:ring-brand-500/20 dark:border-slate-700 dark:bg-slate-900" />
+                className="h-8 w-40 rounded-full border border-slate-200 bg-white px-3 text-xs max-sm:min-w-0 max-sm:flex-1 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-[3px] focus:ring-brand-500/20 dark:border-slate-700 dark:bg-slate-900" />
             )}
             <Link to={manageTo} className="inline-flex items-center gap-0.5 text-xs font-bold text-brand-700 hover:text-brand-900 dark:text-brand-300">Manage in People<ChevronRight size={14} aria-hidden /></Link>
           </div>
@@ -683,19 +678,6 @@ function UnitDetail({ unit, parent, labels, orgId, people, peopleLoading, canEdi
         </div>
       </div>
     </section>
-  );
-}
-
-function HeadStat({ icon: Icon, value, label, warn, action }: { icon: typeof Users; value: number | null; label: string; warn?: boolean; action?: React.ReactNode }) {
-  return (
-    <div className="flex min-w-0 items-center gap-2.5 px-3 sm:px-4">
-      <Icon size={18} className={cn('shrink-0', warn ? 'text-amber-500' : 'text-slate-400')} aria-hidden />
-      <span className="min-w-0 flex-1">
-        <span className={cn('block text-xl font-black leading-none tabular-nums', warn ? 'text-amber-600 dark:text-amber-400' : 'text-slate-900 dark:text-slate-100')}>{value ?? <span className="text-slate-300">-</span>}</span>
-        <span className="mt-1 block text-[11px] font-semibold leading-tight text-slate-500 dark:text-slate-400">{label}</span>
-      </span>
-      {action}
-    </div>
   );
 }
 

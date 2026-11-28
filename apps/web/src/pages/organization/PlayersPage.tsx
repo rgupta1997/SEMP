@@ -14,9 +14,9 @@ import { titleCase } from '../../lib/format';
 import {
   Button, Checkbox, EmptyState, Modal, PILL_PICK, PillPagination, SearchInput, cn, confirmDialog, toast,
 } from '../../components/ui';
-import { QueryState, SkeletonList, useUrlState } from '../../components/primitives';
+import { QueryState, useUrlState } from '../../components/primitives';
 import { PickList } from '../../components/PickList';
-import { ORG_CARD, ORG_ICON_TILE } from '../../features/organization/OrgParts';
+import { ORG_CARD, ORG_PINSTRIPE, OrgHeroStat } from '../../features/organization/OrgParts';
 import { usePageTitle } from '../../lib/pageTitle';
 
 // Where somebody is PLACED is now a competitive fact, not filing.
@@ -278,6 +278,18 @@ export function PlayersPage() {
     removed: scoped.filter((p) => matchesTab(p, 'removed')).length,
   }), [scoped]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Hero summary: across the whole roll, not the filtered view.
+  const rollStats = useMemo(() => {
+    const members = people.filter((p) => p.status === 'active');
+    const verified = members.filter((p) => p.verification === 'verified').length;
+    return {
+      members: members.length,
+      verifiedPct: members.length ? Math.round((verified / members.length) * 100) : 0,
+      unplaced: members.filter((p) => p.units.length === 0).length,
+      requests: people.filter((p) => p.status === 'pending').length,
+    };
+  }, [people]);
+
   const rows = useMemo(
     () => scoped.filter((p) => matchesTab(p, filter)),
     [scoped, filter], // eslint-disable-line react-hooks/exhaustive-deps
@@ -441,7 +453,7 @@ export function PlayersPage() {
     return (
       <div>
         <QueryState query={{ isLoading, isError, error, refetch }} errorTitle="Could not load the directory"
-          skeleton={<SkeletonList rows={8} />}>
+          skeleton={<PeopleSkeleton />}>
           <span />
         </QueryState>
       </div>
@@ -492,7 +504,13 @@ export function PlayersPage() {
     };
     return (
       <span className={cn('group/units flex min-w-0 items-center gap-1', (open || !folds) && 'flex-wrap')}>
-        {!firstUnit ? (!(canEditPeople && row.status === 'active') && <span className="text-xs font-semibold text-amber-600 dark:text-amber-400">Not placed</span>) : (
+        {!firstUnit ? (!withEdit ? (
+          // Cards: a placeholder so an unplaced person's card doesn't read as blank.
+          <span className="flex min-w-0 items-center gap-1.5 text-[11px] italic text-slate-400 dark:text-slate-500">
+            <MapPinOff size={12} className="shrink-0 text-amber-500/80" aria-hidden />
+            <span className="truncate">Not in any {unitLabels.campus.toLowerCase()} or {unitLabels.department.toLowerCase()} yet</span>
+          </span>
+        ) : !(canEditPeople && row.status === 'active') && <span className="text-xs font-semibold text-amber-600 dark:text-amber-400">Not placed</span>) : (
           <>
             {shown.map((u) => (
               <span key={u.id} className="inline-flex min-w-0 items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300" title={u.name ?? undefined}>
@@ -516,48 +534,27 @@ export function PlayersPage() {
   };
   return (
     <div className="space-y-4">
-      {/* ---- the roll: four ways to look at it, each a tab with its count ---- */}
-      <section className={cn(ORG_CARD, 'p-4 sm:p-5')}>
-        <div className="flex flex-wrap items-center gap-3">
-          <span className={cn(ORG_ICON_TILE, 'h-10 w-10')} aria-hidden><Users size={18} /></span>
-          <div className="min-w-0 flex-1 basis-56">
-            <h2 className="text-base font-black text-slate-900 dark:text-slate-100">People directory</h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">Everyone who belongs to this organisation, and what they have played.</p>
-          </div>
-          <div className="flex shrink-0 items-center gap-2">
-            {canImport && (
-              <button type="button" aria-label="Bulk upload" disabled={archived} title={archivedTitle} onClick={() => navigate(`/organizations/${orgId}/students/import`)}
-                className="inline-flex items-center gap-1.5 rounded-full px-3.5 py-2 text-[13px] font-bold text-slate-700 ring-1 ring-slate-200 transition duration-200 hover:-translate-y-0.5 hover:bg-white hover:text-brand-700 hover:shadow-md hover:ring-brand-300 disabled:opacity-50 disabled:hover:translate-y-0 dark:text-slate-200 dark:ring-slate-700 dark:hover:bg-slate-800 dark:hover:text-brand-200">
-                <Upload size={15} aria-hidden /><span className="max-sm:hidden">Bulk upload</span>
-              </button>
-            )}
+      {/* ---- hero: the actions, the four views of the roll, and how complete it is ---- */}
+      <PeopleHero
+        filter={filter} counts={counts} rollSize={rollStats.members} verifiedPct={rollStats.verifiedPct} unplaced={rollStats.unplaced} requests={rollStats.requests}
+        onFilter={(k) => { setFilter(k); setSelected(new Set()); }}
+        actions={(
+          <>
             {canEditPeople && (
               <button type="button" disabled={archived} title={archivedTitle} onClick={() => setAdding(true)}
-                className="inline-flex items-center gap-1.5 rounded-full bg-brand-600 px-4 py-2 text-[13px] font-bold text-white shadow-sm transition duration-200 hover:-translate-y-0.5 hover:bg-brand-700 hover:shadow-lg hover:shadow-brand-600/30 disabled:opacity-50 disabled:hover:translate-y-0">
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-white px-4 py-2 text-[13px] font-bold text-brand-800 shadow-lg shadow-black/20 transition hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-50">
                 <UserPlus size={15} aria-hidden />Add person
               </button>
             )}
-          </div>
-        </div>
-        <div className="mt-4 grid grid-cols-2 gap-2 lg:grid-cols-4" role="tablist" aria-label="Who to show">
-          {FILTERS.map((t) => {
-            const look = TAB_LOOK[t.key];
-            const active = filter === t.key;
-            const n = counts[t.key as keyof typeof counts];
-            return (
-              <button key={t.key} type="button" role="tab" aria-selected={active} onClick={() => { setFilter(t.key); setSelected(new Set()); }}
-                className={cn('group/tab flex items-center gap-3 rounded-xl px-3 py-2.5 text-left ring-1 transition-colors duration-150 hover:shadow-sm',
-                  active ? cn('ring-2 shadow-sm', look.active) : cn('bg-white ring-slate-200 dark:bg-slate-900 dark:ring-slate-700', look.hover))}>
-                <span className={cn('grid h-9 w-9 shrink-0 place-items-center rounded-lg', look.tile)} aria-hidden><look.icon size={16} /></span>
-                <span className="min-w-0">
-                  <span className={cn('block text-xl font-black leading-none tabular-nums', n > 0 && t.key === 'pending' ? 'text-amber-600 dark:text-amber-400' : 'text-slate-900 dark:text-slate-100')}>{n}</span>
-                  <span className={cn('mt-1 block truncate text-[11px] font-semibold', active ? look.label : 'text-slate-500 dark:text-slate-400')}>{t.label}</span>
-                </span>
+            {canImport && (
+              <button type="button" disabled={archived} title={archivedTitle} onClick={() => navigate(`/organizations/${orgId}/students/import`)}
+                className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-white/10 px-3.5 py-2 text-[13px] font-semibold text-white ring-1 ring-white/15 backdrop-blur-sm transition hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-50">
+                <Upload size={14} aria-hidden />Bulk upload
               </button>
-            );
-          })}
-        </div>
-      </section>
+            )}
+          </>
+        )}
+      />
 
       {people.length === 0 ? (
         <EmptyState
@@ -689,7 +686,7 @@ export function PlayersPage() {
               <span>Person</span><span>Status</span><span className="truncate">{unitLabels.campus} & {unitLabels.department}</span>
               <span>Record</span><span />
             </div>
-            <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+            <ul className="divide-y divide-slate-200 dark:divide-slate-700/70 [&>li:nth-child(even)]:bg-slate-50/50 dark:[&>li:nth-child(even)]:bg-slate-800/20">
               {tc.view.map((row) => {
                 const isSel = selected.has(row.id);
                 const selecting = canSelect && selected.size > 0;
@@ -705,7 +702,7 @@ export function PlayersPage() {
                     className={cn('group/row relative grid items-center gap-x-3 py-3.5 pl-5 pr-4 transition',
                       selecting && 'cursor-pointer select-none',
                       isSel ? 'bg-brand-50/70 dark:bg-brand-500/10' : 'hover:bg-slate-50/80 dark:hover:bg-slate-800/30')}>
-                    <span className={cn('absolute inset-y-0 left-0 w-[3px]', stripeOf(row))} aria-hidden />
+                    <span className={cn('absolute inset-y-2 left-0 w-[3px] rounded-r-full', stripeOf(row))} aria-hidden />
                     {canSelect && <Checkbox checked={isSel} onChange={() => toggle(row.id)} />}
                     <PersonCell row={row} to={`/organizations/${orgId}/people/${row.user_id}`} />
                     <span><StatusPill row={row} /></span>
@@ -830,8 +827,9 @@ function MemberCard({ row, to, selectable, selecting, selected, onSelect, units,
   const press = useRef<number | null>(null);
   const pressed = useRef(false);
   const startPress = () => {
-    if (!selectable || selecting) return;
+    // A fresh touch clears any leftover long-press, so the next tap always counts.
     pressed.current = false;
+    if (!selectable || selecting) return;
     press.current = window.setTimeout(() => { pressed.current = true; navigator.vibrate?.(15); onSelect(); }, 450);
   };
   const cancelPress = () => { if (press.current) window.clearTimeout(press.current); press.current = null; };
@@ -840,11 +838,14 @@ function MemberCard({ row, to, selectable, selecting, selected, onSelect, units,
     // stray click on a name never leaves the page mid-selection. Row actions still work.
     <li onTouchStart={startPress} onTouchEnd={cancelPress} onTouchMove={cancelPress} onTouchCancel={cancelPress}
       onContextMenu={(e) => { if (pressed.current) e.preventDefault(); }}
-      onClickCapture={pressed.current ? (e) => { e.preventDefault(); e.stopPropagation(); pressed.current = false; } : selecting ? (e) => {
-      const el = e.target as HTMLElement;
-      if (el.closest('[data-row-action]') || el.closest('input,[role=checkbox]')) return;
-      e.preventDefault(); e.stopPropagation(); onSelect();
-    } : undefined}
+      // Read the refs at tap time: a handler chosen at render kept swallowing taps after a long-press.
+      onClickCapture={(e) => {
+        if (pressed.current) { e.preventDefault(); e.stopPropagation(); pressed.current = false; return; }
+        if (!selecting) return;
+        const el = e.target as HTMLElement;
+        if (el.closest('[data-row-action]') || el.closest('input,[role=checkbox]')) return;
+        e.preventDefault(); e.stopPropagation(); onSelect();
+      }}
       className={cn(ORG_CARD, 'group relative flex flex-col transition hover:shadow-md', selecting && 'cursor-pointer select-none', selecting && !selected && 'hover:border-brand-200', selected && '!border-brand-300 !bg-brand-50/70 shadow-md shadow-brand-900/5 dark:!border-brand-500/40 dark:!bg-brand-500/10')}>
       <span className={cn('absolute inset-y-0 left-0 transition-all', selected ? 'w-1.5 bg-brand-600' : cn('w-1', stripeOf(row)))} aria-hidden />
       <div className="flex flex-1 gap-3 p-3 pl-4">
@@ -897,3 +898,93 @@ function RowBtn({ primary, children, ...rest }: { primary?: boolean; children: R
 /** Selection bar buttons: solid pills for actions; ghost for the narrowing options. */
 const BAR_BTN = 'inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-bold transition disabled:opacity-50';
 const BAR_GHOST = 'inline-flex h-8 items-center rounded-full px-3 text-xs font-bold text-brand-700 transition hover:bg-white dark:text-brand-200 dark:hover:bg-slate-800';
+
+/** The People hero: org-colour band with the actions, the four views as a switch, and a summary. */
+function PeopleHero({ filter, counts, rollSize, verifiedPct, unplaced, requests, onFilter, actions }: {
+  filter: string; counts: Record<string, number>; rollSize: number; verifiedPct: number; unplaced: number; requests: number;
+  onFilter: (k: string) => void; actions: React.ReactNode;
+}) {
+  return (
+    <section className="relative overflow-hidden rounded-3xl bg-brand-900 text-white shadow-lg shadow-brand-900/20">
+      <div className="absolute inset-0" style={ORG_PINSTRIPE} aria-hidden />
+      <div className="absolute -left-16 -bottom-28 h-72 w-72 rounded-full bg-brand-500/30 blur-3xl" aria-hidden />
+      <Users className="absolute -right-10 -top-6 h-40 w-40 text-white/[0.05] lg:-right-8 lg:top-1/2 lg:h-60 lg:w-60 lg:-translate-y-1/2" strokeWidth={1} aria-hidden />
+      <div className="relative grid gap-3.5 p-4 sm:gap-5 sm:p-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-center">
+        <div className="min-w-0">
+          <div className="flex items-center gap-3">
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-white/10 ring-1 ring-white/20 backdrop-blur-sm sm:hidden" aria-hidden><Users size={20} /></span>
+            <div className="min-w-0">
+              <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-brand-200 sm:text-[11px]">People</div>
+              <h1 className="text-2xl font-black tracking-tight sm:mt-1 sm:text-3xl">Directory</h1>
+              <p className="mt-0.5 text-[13px] text-brand-100/85 max-sm:line-clamp-1 sm:text-sm">Everyone who belongs to this organisation, and what they have played.</p>
+            </div>
+          </div>
+          {/* The four views of the roll; phones get two rows of two. */}
+          <div className="mt-3.5 grid grid-cols-2 gap-1.5 rounded-2xl bg-white/10 p-1 sm:mt-4 ring-1 ring-white/15 backdrop-blur-sm sm:inline-grid sm:auto-cols-max sm:grid-flow-col sm:grid-cols-none" role="tablist" aria-label="Who to show">
+            {FILTERS.map((t) => {
+              const on = filter === t.key;
+              const Icon = TAB_LOOK[t.key].icon;
+              const n = counts[t.key] ?? 0;
+              return (
+                <button key={t.key} type="button" role="tab" aria-selected={on} onClick={() => onFilter(t.key)}
+                  className={cn('inline-flex min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 py-2 text-[12px] font-bold transition sm:gap-2 sm:px-3 sm:text-[13px]',
+                    on ? 'bg-white text-brand-900 shadow-sm' : 'text-white/80 hover:bg-white/10 hover:text-white')}>
+                  <Icon size={14} className="shrink-0" aria-hidden /><span className="min-w-0 truncate">{t.key === 'pending' ? 'Awaiting' : t.label}</span>
+                  <span className={cn('shrink-0 rounded-full px-1.5 text-[11px] font-black tabular-nums',
+                    on ? 'bg-brand-100 text-brand-800' : t.key === 'pending' && n > 0 ? 'bg-amber-400 text-amber-950' : 'bg-white/15 text-white')}>{n}</span>
+                </button>
+              );
+            })}
+          </div>
+          <div className="mt-3.5 flex gap-2 sm:mt-4 max-sm:[&>button]:flex-1 max-sm:[&>button]:justify-center">{actions}</div>
+        </div>
+
+        {/* How complete the roll is. */}
+        <div className="grid grid-cols-2 gap-2 sm:gap-2.5">
+          <OrgHeroStat icon={Users} tone="glass" value={String(rollSize)} label="Members" />
+          <OrgHeroStat icon={BadgeCheck} tone="green" value={`${verifiedPct}%`} label="Verified" />
+          <OrgHeroStat icon={MapPinOff} tone={unplaced > 0 ? 'amber' : 'glass'} value={String(unplaced)} label="Not placed" />
+          <OrgHeroStat icon={Clock} tone={requests > 0 ? 'sky' : 'glass'} value={String(requests)} label="Join requests" />
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** Loading stand-in shaped like the page: hero band, filter row and a grid of member cards. */
+function PeopleSkeleton() {
+  const bar = 'animate-pulse rounded bg-slate-100 dark:bg-slate-800';
+  return (
+    <div className="space-y-4" aria-label="Loading the directory">
+      <div className="relative overflow-hidden rounded-3xl bg-brand-900 p-5 sm:p-6">
+        <div className="absolute inset-0" style={ORG_PINSTRIPE} aria-hidden />
+        <div className="relative grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-center">
+          <div className="space-y-3">
+            <span className="block h-3 w-16 animate-pulse rounded bg-white/15" />
+            <span className="block h-8 w-44 animate-pulse rounded-lg bg-white/15" />
+            <span className="block h-3 w-72 max-w-full animate-pulse rounded bg-white/10" />
+            <span className="block h-11 w-full max-w-md animate-pulse rounded-2xl bg-white/10" />
+            <div className="flex gap-2"><span className="h-9 w-32 animate-pulse rounded-full bg-white/20" /><span className="h-9 w-28 animate-pulse rounded-full bg-white/10" /></div>
+          </div>
+          <div className="grid grid-cols-2 gap-2.5">{[0, 1, 2, 3].map((i) => <span key={i} className="h-[74px] animate-pulse rounded-2xl bg-white/10" />)}</div>
+        </div>
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <span className="h-9 min-w-0 flex-1 basis-64 animate-pulse rounded-full bg-white ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800" />
+        <span className="h-9 w-48 animate-pulse rounded-full bg-white ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800" />
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+        {Array.from({ length: 9 }, (_, i) => (
+          <div key={i} className={cn(ORG_CARD, 'relative')}>
+            <span className="absolute inset-y-0 left-0 w-1 bg-slate-200 dark:bg-slate-700" />
+            <div className="flex gap-3 p-3 pl-4">
+              <span className="h-10 w-10 shrink-0 animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800" />
+              <span className="flex-1 space-y-2"><span className={cn('block h-3.5 w-2/3', bar)} /><span className={cn('block h-2.5 w-1/2', bar)} /><span className={cn('block h-5 w-28 rounded-full', bar)} /></span>
+            </div>
+            <div className="border-t border-slate-100 bg-slate-50/60 px-4 py-2.5 dark:border-slate-800 dark:bg-slate-800/30"><span className={cn('block h-2.5 w-2/5', bar)} /></div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
