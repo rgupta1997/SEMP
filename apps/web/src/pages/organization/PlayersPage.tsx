@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { BadgeCheck, Building2, ChevronDown, ChevronRight, ChevronUp, Clock, Layers, LayoutGrid, List, MapPinOff, Pencil, Upload, UserMinus, UserPlus, Users, X } from 'lucide-react';
+import { ArrowRight, BadgeCheck, Building2, ChevronDown, ChevronRight, ChevronUp, Clock, Layers, LayoutGrid, List, MapPinOff, Pencil, Upload, UserMinus, UserPlus, Users, X } from 'lucide-react';
 import { ViewTabs } from '../../features/schedule/ScheduleParts';
 import { useAuth } from '../../lib/auth';
 import { useApi, useTableControls } from '../../lib/hooks';
@@ -268,9 +268,15 @@ export function PlayersPage() {
   const clearFilters = () => { setCampusId(''); setDeptId(''); setPlaced(''); setSelected(new Set()); };
 
   // Everyone / Awaiting / Verified describe the roll; Removed is its own list.
-  const matchesTab = (p: Person, tab: string) => (tab === 'removed'
-    ? isRemoved(p)
-    : isOnRoll(p) && (tab === 'all' || p.verification === tab));
+  // A join request is awaiting even when its verification already reads "verified"
+  // (verified by default), so it counts under Awaiting and never under Verified.
+  const matchesTab = (p: Person, tab: string) => {
+    if (tab === 'removed') return isRemoved(p);
+    if (!isOnRoll(p)) return false;
+    if (tab === 'pending') return p.status === 'pending' || p.verification === 'pending';
+    if (tab === 'verified') return p.status === 'active' && p.verification === 'verified';
+    return true;
+  };
   const counts = useMemo(() => ({
     all: scoped.filter((p) => matchesTab(p, 'all')).length,
     pending: scoped.filter((p) => matchesTab(p, 'pending')).length,
@@ -574,7 +580,7 @@ export function PlayersPage() {
         <>
           {/* Search and the org's own nouns ("Batch" for a college, "Department" for a
               company), each offered only when the structure has that level. */}
-          <div className="flex flex-wrap items-center gap-2">
+          <div id="people-list" className="flex scroll-mt-4 flex-wrap items-center gap-2">
             <div className="min-w-0 flex-1 basis-64"><SearchInput pill value={tc.query} onChange={tc.setQuery} placeholder="Search name, ID, email, sport..." className="w-full" /></div>
             {campuses.length > 0 && (
               <PickList className={cn(PILL_PICK, "min-w-0 flex-1 basis-[calc(50%-0.25rem)] sm:w-48 sm:flex-none sm:basis-auto")} ariaLabel={`Filter by ${unitLabels.campus.toLowerCase()}`} value={campusId}
@@ -944,7 +950,12 @@ function PeopleHero({ filter, counts, rollSize, verifiedPct, unplaced, requests,
           <OrgHeroStat icon={Users} tone="glass" value={String(rollSize)} label="Members" />
           <OrgHeroStat icon={BadgeCheck} tone="green" value={`${verifiedPct}%`} label="Verified" />
           <OrgHeroStat icon={MapPinOff} tone={unplaced > 0 ? 'amber' : 'glass'} value={String(unplaced)} label="Not placed" />
-          <OrgHeroStat icon={Clock} tone={requests > 0 ? 'sky' : 'glass'} value={String(requests)} label="Join requests" />
+          <OrgHeroStat icon={Clock} tone={requests > 0 ? 'sky' : 'glass'} value={String(requests)} label="Join requests"
+            action={requests > 0 ? (
+              // Opens the Awaiting view, where each request can be approved or declined.
+              <button type="button" onClick={() => { onFilter('pending'); requestAnimationFrame(() => document.getElementById('people-list')?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }} title="Review join requests"
+                className="inline-flex shrink-0 items-center gap-0.5 text-[11px] font-bold text-sky-200 hover:text-white">Review<ArrowRight size={12} aria-hidden /></button>
+            ) : undefined} />
         </div>
       </div>
     </section>

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowRight, Building2, ChevronRight, Layers, Loader2, X, Network, Pencil, Plus, ShieldCheck, Tags, Trash2, Trophy, UserCheck, UserCog, UserX, Users } from 'lucide-react';
+import { ArrowRight, Building2, ChevronRight, Layers, Loader2, X, Network, Pencil, Plus, ShieldCheck, Tags, Trash2, Trophy, UserCheck, UserCog, UserX, Users, Search } from 'lucide-react';
 import { UNIT_LABEL_PRESETS, pluralise, type UnitLabels } from '@semp/shared';
 import { api } from '../../lib/api';
 import { Link, useParams } from 'react-router-dom';
@@ -498,8 +498,8 @@ export function CampusesPage() {
                 <ChevronRight size={12} className="shrink-0 text-brand-400" aria-hidden />
                 <span className="min-w-0 flex-1 truncate font-bold text-slate-900 dark:text-slate-100">{selected.name}</span>
                 <button type="button" onClick={() => setSelectedId(parentOf(selected)!.id)} aria-label={`Back to ${parentOf(selected)!.name}`} title={`Back to ${parentOf(selected)!.name}`}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white px-2.5 py-1 text-[11px] font-bold text-slate-600 shadow-sm ring-1 ring-slate-200 transition hover:text-slate-900 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-700">
-                  <X size={12} aria-hidden />Clear
+                  className="inline-flex shrink-0 items-center gap-1 rounded-full bg-brand-600 px-2.5 py-1 text-[11px] font-bold text-white shadow-sm shadow-brand-900/20 transition hover:bg-brand-700 active:scale-95 dark:bg-brand-500 dark:hover:bg-brand-400">
+                  <X size={12} strokeWidth={2.75} aria-hidden />Clear
                 </button>
               </div>
             )}
@@ -646,8 +646,11 @@ function UnitDetail({ unit, parent, labels, orgId, people, peopleLoading, canEdi
           <div className="mb-2 flex flex-wrap items-center gap-2">
             <h3 className="min-w-0 flex-1 truncate text-[10px] font-black uppercase tracking-[0.14em] text-slate-400 max-sm:basis-full">People in {unit.name} · {people.length}</h3>
             {people.length > 6 && (
-              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find someone"
-                className="h-8 w-40 rounded-full border border-slate-200 bg-white px-3 text-xs max-sm:min-w-0 max-sm:flex-1 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-[3px] focus:ring-brand-500/20 dark:border-slate-700 dark:bg-slate-900" />
+              <label className="relative w-44 max-sm:min-w-0 max-sm:flex-1">
+                <Search size={13} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden />
+                <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find someone" aria-label="Find someone"
+                  className="h-8 w-full rounded-full border border-slate-300 bg-white pl-8 pr-3 text-xs shadow-sm placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-[3px] focus:ring-brand-500/20 dark:border-slate-600 dark:bg-slate-900" />
+              </label>
             )}
             <Link to={manageTo} className="inline-flex items-center gap-0.5 text-xs font-bold text-brand-700 hover:text-brand-900 dark:text-brand-300">Manage in People<ChevronRight size={14} aria-hidden /></Link>
           </div>

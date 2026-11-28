@@ -10,7 +10,7 @@ import { eventStatusLook } from '../../lib/eventStatus';
 import { usePageTitle } from '../../lib/pageTitle';
 import { InvitationsInbox } from '../../components/InvitationsInbox';
 import { EmptyState, PillPagination, SearchInput, cn, toast } from '../../components/ui';
-import { ORG_CARD, ORG_HERO_GHOST, ORG_HERO_PRIMARY, OrgHero, OrgHeroStat } from '../../features/organization/OrgParts';
+import { ORG_CARD, ORG_HERO_GHOST, ORG_HERO_PRIMARY, OrgHero, OrgHeroFilter } from '../../features/organization/OrgParts';
 
 // Organisation > Events (F-068).
 //
@@ -41,16 +41,8 @@ const REL: Record<string, { label: string; icon: typeof Flag; cls: string }> = {
 };
 const relOf = (r: string) => REL[r] ?? REL.withdrawn;
 
-// Invitations sit here: an invitation is an event relationship not yet accepted, so
-// it belongs beside the ones that have been. It is also the only way in.
-const TABS = [
-  { key: 'all', label: 'All', icon: LayoutGrid },
-  { key: 'hosting', label: 'Hosting', icon: Flag },
-  { key: 'participating', label: 'Participating', icon: Users },
-  { key: 'pending', label: 'Awaiting', icon: Clock },
-  { key: 'invitations', label: 'Invitations', icon: Mail },
-  { key: 'archived', label: 'Archived', icon: Archive },
-] as const;
+// The time tiles split whatever the banner filter picked; the first one says what that is.
+const ALL_HINT: Record<string, string> = { all: 'Past, live and upcoming', hosting: 'Every event you host', participating: 'Every event you play in', pending: 'Every request awaiting approval' };
 
 /** When an event sits relative to today: the list is grouped this way. */
 const PHASES = [
@@ -60,7 +52,7 @@ const PHASES = [
 ] as const;
 /** The When filter beside the search; same buckets as the sections. */
 const PHASE_FILTERS = [
-  { key: 'all', label: 'All events', hint: 'Every event in this view', Icon: LayoutGrid,
+  { key: 'all', label: 'All dates', hint: 'Past, live and upcoming', Icon: LayoutGrid,
     on: 'border-brand-300 bg-brand-50/60 shadow-sm dark:border-brand-500/40 dark:bg-brand-500/10', bar: 'bg-brand-600', icon: 'bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-200', iconOn: 'bg-brand-600 text-white', text: 'text-brand-800 dark:text-brand-200' },
   { key: 'now', label: 'Happening now', hint: 'Live on the field', Icon: Radio,
     on: 'border-rose-300 bg-rose-50/60 shadow-sm dark:border-rose-500/40 dark:bg-rose-500/10', bar: 'bg-rose-500', icon: 'bg-rose-50 text-rose-600 dark:bg-rose-500/15 dark:text-rose-300', iconOn: 'bg-rose-500 text-white', text: 'text-rose-700 dark:text-rose-300' },
@@ -97,16 +89,18 @@ export function OrgEventsPage() {
   const allRows = data?.rows ?? [];
   const rows = allRows.filter((r) => !r.archived_at);
   const archived = allRows.filter((r) => !!r.archived_at);
-  const counts = useMemo(() => ({
-    all: rows.length,
-    hosting: rows.filter((r) => r.relationship === 'hosting').length,
-    participating: rows.filter((r) => r.relationship === 'participating').length,
-    pending: rows.filter((r) => r.relationship === 'pending').length,
-    invitations: invites.length,
-    archived: archived.length,
-  }), [rows, archived.length, invites.length]); // eslint-disable-line react-hooks/exhaustive-deps
-  const live = rows.filter((r) => r.status === 'ongoing').length;
-  const ourTeams = rows.reduce((n, r) => n + (r.our_teams ?? 0), 0);
+  // Banner counts follow the time tile picked below, so the two filters read as one.
+  const counts = useMemo(() => {
+    const inPhase = phase === 'all' ? rows : rows.filter((r) => phaseOf(r) === phase);
+    return {
+      all: inPhase.length,
+      hosting: inPhase.filter((r) => r.relationship === 'hosting').length,
+      participating: inPhase.filter((r) => r.relationship === 'participating').length,
+      pending: inPhase.filter((r) => r.relationship === 'pending').length,
+      invitations: invites.length,
+      archived: archived.length,
+    };
+  }, [rows, phase, archived.length, invites.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const filtered = useMemo(
     () => (tab === 'archived' ? archived : rows.filter((r) => tab === 'all' || r.relationship === tab)),
@@ -139,60 +133,33 @@ export function OrgEventsPage() {
   const iOrganise = useMemo(() => new Set(ws.contexts
     .filter((c) => (c.kind === 'event' || c.kind === 'eventDraft') && c.roleCodes.includes('organiser'))
     .map((c) => c.id)), [ws.contexts]);
-  // The four relationship views share the switch; Invitations and Archived are rarer, so they
-  // sit with the actions (and only for those who can act on them).
-  const mainTabs = TABS.filter((t) => t.key !== 'invitations' && t.key !== 'archived');
-  const sideTabs = canManage ? TABS.filter((t) => t.key === 'invitations' || t.key === 'archived') : [];
+  // The summary cards double as the filters; a second click goes back to all.
+  const pick = (t: string) => setTab(tab === t ? 'all' : t);
 
   return (
     <div className="space-y-4 pb-16">
       <OrgHero icon={Trophy} eyebrow="Competition" title="Events"
-        subtitle="Everything this organisation is entered in, hosting, or waiting on."
-        stats={(
-          <>
-            <OrgHeroStat icon={Flag} tone="glass" value={isLoading ? null : counts.hosting} label="Hosting" />
-            <OrgHeroStat icon={Users} tone="green" value={isLoading ? null : counts.participating} label="Participating" />
-            <OrgHeroStat icon={Radio} tone={live > 0 ? 'amber' : 'glass'} value={isLoading ? null : live} label="Live now" />
-            <OrgHeroStat icon={Shield} tone="sky" value={isLoading ? null : ourTeams} label="Our teams in" />
-          </>
-        )}>
-        <div className="mt-4 grid max-w-full grid-cols-2 gap-1.5 rounded-2xl bg-white/10 p-1 ring-1 ring-white/15 backdrop-blur-sm sm:inline-flex sm:w-fit" role="tablist" aria-label="Which events">
-          {mainTabs.map((t) => {
-            const on = tab === t.key;
-            const n = counts[t.key as keyof typeof counts];
-            const warn = t.key === 'pending' && n > 0;
-            return (
-              <button key={t.key} type="button" role="tab" aria-selected={on} onClick={() => setTab(t.key)}
-                className={cn('inline-flex min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-2 py-2 text-[12px] font-bold transition sm:px-3 sm:text-[13px]',
-                  on ? 'bg-white text-brand-900 shadow-sm' : 'text-white/80 hover:bg-white/10 hover:text-white')}>
-                <t.icon size={14} className="shrink-0" aria-hidden /><span className="min-w-0 truncate">{t.label}</span>
-                <span className={cn('shrink-0 rounded-full px-1.5 text-[11px] font-black tabular-nums',
-                  on ? 'bg-brand-100 text-brand-800' : warn ? 'bg-amber-400 text-amber-950' : 'bg-white/15 text-white')}>{n}</span>
-              </button>
-            );
-          })}
-        </div>
-        <div className="mt-4 flex gap-2 max-sm:[&>*]:flex-1 max-sm:[&>*]:justify-center">
-          {canCreate && <button type="button" className={ORG_HERO_PRIMARY} onClick={() => navigate('/championships/new')}><Plus size={15} strokeWidth={2.75} aria-hidden />Create event</button>}
-          <Link to="/discover" className={ORG_HERO_GHOST}><Compass size={14} aria-hidden />Browse events</Link>
-        </div>
-        {sideTabs.length > 0 && (
-          <div className="mt-2.5 flex flex-wrap gap-2">
-            {sideTabs.map((t) => {
-              const on = tab === t.key;
-              const n = counts[t.key as keyof typeof counts];
-              return (
-                <button key={t.key} type="button" aria-pressed={on} onClick={() => setTab(on ? 'all' : t.key)}
-                  className={cn('inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold transition',
-                    on ? 'bg-white text-brand-900 shadow-sm' : 'bg-white/[0.06] text-white/75 ring-1 ring-white/10 hover:bg-white/15 hover:text-white')}>
-                  <t.icon size={13} aria-hidden />{t.label}
-                  <span className={cn('rounded-full px-1.5 text-[10px] font-black tabular-nums',
-                    on ? 'bg-brand-100 text-brand-800' : t.key === 'invitations' && n > 0 ? 'bg-amber-400 text-amber-950' : 'bg-white/15 text-white')}>{n}</span>
-                </button>
-              );
-            })}
+        subtitle="Everything this organisation is entered in, hosting, or waiting on.">
+        {/* One line on desktop: filter pills (styled apart from other pages' summary boxes), then the actions. */}
+        <div className="mt-4 flex flex-col gap-3 lg:flex-row lg:flex-wrap lg:items-center lg:justify-between">
+          <div className="grid grid-cols-2 gap-1.5 sm:flex sm:flex-wrap" role="group" aria-label="Which events">
+            <OrgHeroFilter icon={Flag} tone="glass" value={isLoading ? null : counts.hosting} label="Hosting" onClick={() => pick('hosting')} active={tab === 'hosting'} />
+            <OrgHeroFilter icon={Users} tone="green" value={isLoading ? null : counts.participating} label="Participating" onClick={() => pick('participating')} active={tab === 'participating'} />
+            <OrgHeroFilter icon={Clock} tone={counts.pending > 0 ? 'amber' : 'glass'} value={isLoading ? null : counts.pending} label="Awaiting approval" short="Awaiting" onClick={() => pick('pending')} active={tab === 'pending'} />
+            {canManage && <OrgHeroFilter icon={Mail} tone={counts.invitations > 0 ? 'sky' : 'glass'} value={isLoading ? null : counts.invitations} label="Invitations" onClick={() => pick('invitations')} active={tab === 'invitations'} />}
           </div>
-        )}
+          <div className="flex gap-2 max-sm:[&>*]:flex-1 max-sm:[&>*]:justify-center">
+            {canCreate && <button type="button" className={ORG_HERO_PRIMARY} onClick={() => navigate('/championships/new')}><Plus size={15} strokeWidth={2.75} aria-hidden />Create event</button>}
+            <Link to="/discover" className={ORG_HERO_GHOST}><Compass size={14} aria-hidden />Browse</Link>
+            {canManage && (
+              <button type="button" aria-pressed={tab === 'archived'} onClick={() => pick('archived')} title="Archived events"
+                className={cn(ORG_HERO_GHOST, 'max-sm:!flex-none', tab === 'archived' && '!bg-white !text-brand-900')}>
+                <Archive size={14} aria-hidden /><span className="max-sm:sr-only">Archived</span>
+                <span className={cn('rounded-full px-1.5 text-[10px] font-black tabular-nums', tab === 'archived' ? 'bg-brand-100 text-brand-800' : 'bg-white/15')}>{counts.archived}</span>
+              </button>
+            )}
+          </div>
+        </div>
       </OrgHero>
 
       {isLoading ? <EventsSkeleton /> : tab === 'invitations' ? (
@@ -229,7 +196,7 @@ export function OrgEventsPage() {
                         <span className="text-xl font-black leading-none tabular-nums text-slate-900 dark:text-slate-100">{n}</span>
                         <span className={cn('truncate text-[13px] font-bold', on ? ph.text : 'text-slate-700 dark:text-slate-200')}>{ph.label}</span>
                       </span>
-                      <span className="mt-0.5 block truncate text-[11px] text-slate-500 dark:text-slate-400">{ph.hint}</span>
+                      <span className="mt-0.5 block truncate text-[11px] text-slate-500 dark:text-slate-400">{ph.key === 'all' ? ALL_HINT[tab] ?? ph.hint : ph.hint}</span>
                     </span>
                   </button>
                 );
@@ -279,8 +246,8 @@ function EventCard({ row: r, organiser, onOpen, onRetrieve, retrieving }: { row:
   return (
     <li className={cn(ORG_CARD, 'group flex flex-col transition hover:-translate-y-0.5 hover:shadow-md', live && 'ring-1 ring-rose-200 dark:ring-rose-500/30')}>
       <Link to={`/championships/${r.id}`} onClick={(e) => { e.preventDefault(); onOpen(); }} className="flex flex-1 items-start gap-3.5 p-4">
-        <span className="w-14 shrink-0 overflow-hidden rounded-xl text-center ring-1 ring-brand-100 dark:ring-brand-500/30" aria-hidden>
-          <span className={cn('block py-0.5 text-[10px] font-black uppercase tracking-wider text-white', live ? 'bg-rose-500' : 'bg-brand-700')}>{d.toLocaleString('en-GB', { month: 'short' })}</span>
+        <span className={cn('w-14 shrink-0 overflow-hidden rounded-xl text-center ring-1', phaseOf(r) === 'done' ? 'ring-emerald-100 dark:ring-emerald-500/30' : 'ring-brand-100 dark:ring-brand-500/30')} aria-hidden>
+          <span className={cn('block py-0.5 text-[10px] font-black uppercase tracking-wider text-white', live ? 'bg-rose-500' : phaseOf(r) === 'done' ? 'bg-emerald-600' : 'bg-brand-700')}>{d.toLocaleString('en-GB', { month: 'short' })}</span>
           <span className="block bg-white py-1.5 text-xl font-black leading-none tabular-nums text-slate-900 dark:bg-slate-900 dark:text-slate-100">{d.getDate()}</span>
         </span>
         <span className="min-w-0 flex-1">

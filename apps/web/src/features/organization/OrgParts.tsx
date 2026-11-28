@@ -81,9 +81,10 @@ export const ORG_HERO_TONE = {
   green: { box: 'bg-emerald-400/15 ring-emerald-300/30', icon: 'bg-emerald-400/25 text-emerald-200', value: 'text-emerald-100' },
   amber: { box: 'bg-amber-400/15 ring-amber-300/35', icon: 'bg-amber-400/25 text-amber-200', value: 'text-amber-200' },
   sky: { box: 'bg-sky-400/15 ring-sky-300/30', icon: 'bg-sky-400/25 text-sky-200', value: 'text-sky-100' },
+  bronze: { box: 'bg-orange-400/15 ring-orange-300/30', icon: 'bg-orange-400/25 text-orange-200', value: 'text-orange-100' },
 } as const;
 
-/** One figure in an org hero's summary grid. `value` null shows a loading bar. */
+/** One figure in an org hero's summary grid (display only). `value` null shows a loading bar. */
 export function OrgHeroStat({ icon: Icon, tone, value, label, action }: {
   icon: LucideIcon; tone: keyof typeof ORG_HERO_TONE; value: ReactNode | null; label: string; action?: ReactNode;
 }) {
@@ -101,6 +102,30 @@ export function OrgHeroStat({ icon: Icon, tone, value, label, action }: {
         {action}
       </div>
     </div>
+  );
+}
+
+/**
+ * A hero filter pill: reads as a button (icon, label, count chip) so it isn't
+ * mistaken for the display-only OrgHeroStat. Picked fills white.
+ */
+export function OrgHeroFilter({ icon: Icon, tone, value, label, short, active, onClick }: {
+  icon: LucideIcon; tone: keyof typeof ORG_HERO_TONE; value: number | null; label: string; short?: string; active: boolean; onClick: () => void;
+}) {
+  const t = ORG_HERO_TONE[tone];
+  return (
+    <button type="button" aria-pressed={active} onClick={onClick}
+      className={cn('flex min-w-0 items-center gap-2 rounded-full py-1 pl-1 pr-1.5 text-left ring-1 transition',
+        active ? 'bg-white text-brand-900 shadow-md shadow-black/20 ring-white' : 'bg-white/[0.06] text-white ring-white/15 hover:bg-white/15 hover:ring-white/30')}>
+      <span className={cn('grid h-6 w-6 shrink-0 place-items-center rounded-full', active ? 'bg-brand-600 text-white' : t.icon)} aria-hidden><Icon size={13} /></span>
+      <span className="min-w-0 flex-1 truncate text-[13px] font-bold">
+        {short ? <><span className="sm:hidden">{short}</span><span className="max-sm:hidden">{label}</span></> : label}
+      </span>
+      {value === null
+        ? <span className="h-5 w-6 shrink-0 animate-pulse rounded-full bg-white/15" />
+        : <span className={cn('shrink-0 rounded-full px-2 py-0.5 text-[11px] font-black tabular-nums',
+            active ? 'bg-brand-100 text-brand-800' : tone === 'glass' ? 'bg-white/15' : cn(t.icon))}>{value}</span>}
+    </button>
   );
 }
 
