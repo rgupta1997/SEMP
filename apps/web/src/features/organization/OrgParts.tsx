@@ -54,15 +54,15 @@ export function OrgSportFilter({ sports, value, onChange, label = 'Filter by spo
     const toggle = () => onChange(!id ? [] : on ? value.filter((v) => v !== id) : [...value, id]);
     return (
       <button key={id || 'all'} type="button" aria-pressed={on} onClick={toggle} title={name}
-        className="group relative flex w-[4.75rem] shrink-0 flex-col items-center gap-1.5 rounded-xl px-1 pb-2.5 pt-2 transition hover:bg-slate-50 dark:hover:bg-slate-800/50">
+        className={cn('group relative flex w-[4.75rem] shrink-0 flex-col items-center gap-1.5 rounded-xl px-1 pb-2.5 pt-2 transition hover:bg-slate-50 dark:hover:bg-slate-800/50', on && 'dark:bg-white/[0.06]')}>
         <span className={cn('relative grid h-10 w-10 place-items-center rounded-full text-lg transition',
-          on ? 'bg-brand-900 text-white shadow-md shadow-brand-900/20' : 'bg-slate-100 group-hover:bg-white group-hover:ring-1 group-hover:ring-slate-200 dark:bg-slate-800')} aria-hidden>
+          on ? 'bg-brand-900 text-white shadow-md shadow-brand-900/20 dark:bg-white dark:text-brand-900 dark:shadow-white/10' : 'bg-slate-100 group-hover:bg-white group-hover:ring-1 group-hover:ring-slate-200 dark:bg-slate-800')} aria-hidden>
           {icon}
           <span className={cn('absolute -right-1 -top-1 grid h-[18px] min-w-[18px] place-items-center rounded-full px-1 text-[10px] font-black tabular-nums ring-2 ring-white dark:ring-slate-900',
             on ? 'bg-amber-400 text-amber-950' : 'bg-white text-slate-600 shadow-sm dark:bg-slate-700 dark:text-slate-200')}>{count}</span>
         </span>
-        <span className={cn('w-full truncate text-center text-[11px]', on ? 'font-black text-brand-800 dark:text-brand-200' : 'font-semibold text-slate-500 dark:text-slate-400')}>{name}</span>
-        <span className={cn('absolute inset-x-4 bottom-0 h-[3px] rounded-full transition', on ? 'bg-brand-600' : 'bg-transparent')} aria-hidden />
+        <span className={cn('w-full truncate text-center text-[11px]', on ? 'font-black text-brand-800 dark:text-white' : 'font-semibold text-slate-500 dark:text-slate-400')}>{name}</span>
+        <span className={cn('absolute inset-x-4 bottom-0 h-[3px] rounded-full transition', on ? 'bg-brand-600 dark:bg-white' : 'bg-transparent')} aria-hidden />
       </button>
     );
   };

@@ -28,7 +28,7 @@ interface Dash {
   kpis: {
     players: number; teams: number;
     ongoing_events: number; upcoming_events: number;
-    awaiting_approval: number; certificates_pending: number; live_now: number;
+    awaiting_approval: number; live_now: number;
   };
   queue: Array<{ key: string; text: string; sub: string; cta: string; to: string; tone: 'amber' | 'brand' }>;
   trend: Array<{ season: number; label: string; participants: number }>;
@@ -60,6 +60,9 @@ export function OrgDashboardPage() {
   const ws = useWorkspace();
   const onboarding = usePocOnboarding(orgId, canManage);
   const { data, isLoading, error } = useApi<Dash>(orgId ? `/organizations/${orgId}/dashboard` : null);
+  // Same figure as the Certificates page; slow, so it loads on its own and fills in.
+  const certs = useApi<{ pending: number }>(orgId ? `/organizations/${orgId}/dashboard/certificates-pending` : null);
+  const certsPending = certs.data?.pending ?? null;
   usePageTitle('Dashboard');
 
   const org = ws.contexts.find((c) => c.id === orgId);
@@ -69,6 +72,14 @@ export function OrgDashboardPage() {
   const first = (ctx?.user?.name ?? '').split(' ')[0];
   const waiting = data?.kpis.awaiting_approval ?? 0;
   const base = `/organizations/${orgId}`;
+  const queue = [
+    ...(data?.queue ?? []),
+    ...(certsPending ? [{
+      key: 'certificates', tone: 'brand' as const, cta: 'Generate', to: `${base}/certificates`,
+      text: `${certsPending} ${certsPending === 1 ? 'certificate is' : 'certificates are'} ready to generate`,
+      sub: 'From locked results that have no certificate yet',
+    }] : []),
+  ];
   const onboardingCard = (
     <GettingStarted
       title="Get your organization match-ready"
@@ -118,7 +129,8 @@ export function OrgDashboardPage() {
                   {first ? `Welcome back, ${first}. ` : ''}
                   {!canManage ? "Here's what's happening across your organisation."
                     : isLoading ? <span className="inline-block h-3 w-44 animate-pulse rounded bg-white/15 align-middle" aria-label="Loading" />
-                    : waiting > 0 ? <b className="font-bold text-amber-300">{waiting} {waiting === 1 ? 'thing needs' : 'things need'} your attention today.</b>
+                    // Counts the Needs attention rows, so the two never disagree.
+                    : queue.length > 0 ? <b className="font-bold text-amber-300">{queue.length} {queue.length === 1 ? 'thing needs' : 'things need'} your attention today.</b>
                     : <span className="font-semibold text-emerald-300">Nothing is waiting on you today.</span>}
                 </p>
               </div>
@@ -163,9 +175,9 @@ export function OrgDashboardPage() {
                   : 'No matches live right now'}
               </ModuleFoot>
             </Module>
-            <Module icon={ClipboardList} title="Admin desk" to={canManage ? (data.queue[0]?.to ?? `${base}/members`) : undefined} action="Review" bar={waiting > 0 ? 'bg-amber-500' : 'bg-emerald-500'}>
+            <Module icon={ClipboardList} title="Admin desk" to={canManage ? (queue[0]?.to ?? `${base}/members`) : undefined} action="Review" bar={waiting > 0 ? 'bg-amber-500' : 'bg-emerald-500'}>
               <Stat value={waiting} label="Awaiting approval" tone={waiting > 0 ? 'warn' : undefined} />
-              <Stat value={data.kpis.certificates_pending} label="Certificates pending" />
+              <Stat value={certsPending} label="Certificates pending" />
               <ModuleFoot>
                 {waiting > 0 && !canManage ? 'Handled by your organisation admins'
                   : waiting > 0
@@ -252,11 +264,11 @@ export function OrgDashboardPage() {
           {canManage && (
             <section className={ORG_CARD}>
               <OrgCardHead icon={Inbox} title="Needs attention" sub="Approvals for your desk" />
-              {isLoading ? <RowsSkeleton n={2} /> : (data?.queue ?? []).length === 0 ? (
+              {isLoading ? <RowsSkeleton n={2} /> : queue.length === 0 ? (
                 <p className="flex items-center gap-2.5 px-4 py-4 text-sm font-semibold text-emerald-700 sm:px-5 dark:text-emerald-300"><CheckCircle2 size={18} aria-hidden />All clear - nothing is waiting.</p>
               ) : (
                 <ul className="divide-y divide-slate-100 dark:divide-slate-800">
-                  {data!.queue.map((q) => {
+                  {queue.map((q) => {
                     const Icon = q.key === 'people' ? Users : q.key === 'certificates' ? Award : q.key === 'invitations' ? Mail : ClipboardList;
                     return (
                       <li key={q.key}>
@@ -389,10 +401,12 @@ function ModuleSkeleton({ bar }: { bar: string }) {
   );
 }
 
-function Stat({ value, label, tone }: { value: number; label: string; tone?: 'warn' }) {
+function Stat({ value, label, tone }: { value: number | null; label: string; tone?: 'warn' }) {
   return (
     <div className="min-w-0">
-      <div className={cn('text-3xl font-black leading-none tabular-nums text-slate-900 dark:text-slate-100', tone === 'warn' && 'text-amber-600 dark:text-amber-400')}>{value}</div>
+      {value === null
+        ? <div className="h-[30px] w-12 animate-pulse rounded-md bg-slate-100 dark:bg-slate-800" aria-label="Loading" />
+        : <div className={cn('text-3xl font-black leading-none tabular-nums text-slate-900 dark:text-slate-100', tone === 'warn' && 'text-amber-600 dark:text-amber-400')}>{value}</div>}
       <div className="mt-1 truncate text-xs font-semibold text-slate-500 dark:text-slate-400">{label}</div>
     </div>
   );

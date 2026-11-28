@@ -5,6 +5,7 @@ import { asyncHandler } from '../../http/middleware/error.js';
 import { makeGuards } from '../../http/middleware/permissions.js';
 import { ForbiddenError } from '../../shared/errors.js';
 import { orgScope, participantsIn } from '../reports/participation.service.js';
+import { certificatePendingByEvent } from '../certificates/overview.js';
 
 // The organisation dashboard (PG-20).
 //
@@ -38,7 +39,7 @@ export function makeOrgDashboardRouter(prisma: Prisma): Router {
 
     const [
       players, pendingPeople, pendingVerification, teams, upcoming, live,
-      pendingEntries, pendingInvitations, certsPending, achievements, scope,
+      pendingEntries, pendingInvitations, achievements, scope,
     ] = await Promise.all([
       prisma.organization_members.count({ where: { organization_id: orgId, status: 'active' } }),
       prisma.organization_members.count({ where: { organization_id: orgId, status: 'pending' } }),
@@ -108,9 +109,6 @@ export function makeOrgDashboardRouter(prisma: Prisma): Router {
       // open the specific championship's Setup → Invite tab - there was no signal
       // anywhere an admin would actually look first.
       prisma.championship_invitations.count({ where: { organization_id: orgId, org_unit_id: null, status: 'pending' } }),
-
-      // Certificates generated but not yet issued to anybody.
-      prisma.certificates.count({ where: { organization_id: orgId, revoked_at: null, user_id: null } }),
 
       prisma.achievements.findMany({
         where: { organization_id: orgId, superseded_at: null },
@@ -185,12 +183,6 @@ export function makeOrgDashboardRouter(prisma: Prisma): Router {
         sub: 'Accept to join and start entering teams, or decline',
         cta: 'Review', to: `/organizations/${orgId}/events?tab=invitations`, tone: 'amber' as const,
       },
-      certsPending > 0 && {
-        key: 'certificates',
-        text: `${certsPending} ${certsPending === 1 ? 'certificate is' : 'certificates are'} generated but unissued`,
-        sub: 'Ready to send to their recipients',
-        cta: 'Issue', to: `/organizations/${orgId}/certificates`, tone: 'brand' as const,
-      },
     ].filter(Boolean);
 
     res.json({
@@ -208,7 +200,6 @@ export function makeOrgDashboardRouter(prisma: Prisma): Router {
         // awaiting verification, entries this organisation is waiting on, and
         // invitations sitting unanswered.
         awaiting_approval: pendingPeople + pendingVerification + pendingEntries + pendingInvitations,
-        certificates_pending: certsPending,
         // Matches in progress right now, which is a different question from how many
         // championships are running.
         live_now: live,
@@ -227,6 +218,19 @@ export function makeOrgDashboardRouter(prisma: Prisma): Router {
         occurred_on: a.occurred_on,
       })),
     });
+  }));
+
+  // The Certificates page's "pending" figure (locked-result recipients with no certificate
+  // yet), on its own: it fans out per event and takes seconds, so the dashboard loads first
+  // and this one figure fills in after.
+  router.get('/:id/dashboard/certificates-pending', asyncHandler(async (req, res) => {
+    const orgId = req.params.id;
+    const u = req.user!;
+    if (!u.isSuperAdmin && !await guards.orgRole(u.id, orgId, ['owner', 'admin', 'member', 'viewer'])) {
+      throw new ForbiddenError('You are not a member of this organisation');
+    }
+    const pending = (await certificatePendingByEvent(prisma, orgId)).reduce((n, e) => n + e.pending, 0);
+    res.json({ pending });
   }));
 
   return router;

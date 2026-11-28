@@ -1,7 +1,7 @@
 import { useMemo, useState, useEffect } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Building2, CheckCircle2, ChevronDown, Clock, Layers, Plus, Shield, Trophy, Users } from 'lucide-react';
+import { AlertTriangle, Building2, CheckCircle2, ChevronDown, Clock, Layers, Plus, Shield, Trophy, Users, X } from 'lucide-react';
 import { useAuth } from '../../lib/auth';
 import { suggestShort, titleCase } from '../../lib/format';
 import { usePermissions } from '../../lib/permissions';
@@ -497,105 +497,100 @@ function InlineCreateTeam({ institutionId, kind, onClose }: {
     }, { onError: (e: any) => setError(e.message) });
   };
 
+  const KindIcon = kind === 'organization' ? Shield : kind === 'campus' ? Building2 : Layers;
+  const sport = sports.find((x) => x.id === sportId);
+  const unitName = units.find((u) => u.id === playsFor)?.name;
+  const unitOptions = kind === 'campus'
+    ? units.map((u) => ({ value: u.id, label: u.name }))
+    : campusTree.flatMap((c) => (c.children ?? []).map((d) => ({ value: d.id, label: d.name, group: c.name })));
+  const LBL = 'mb-1 block text-[11px] font-bold text-slate-500 dark:text-slate-400';
+  // Pill fields, matching the pickers beside them.
+  const FIELD = '!h-9 !rounded-full !px-4 shadow-sm';
+  const scope = kind === 'organization' ? 'Whole institution' : unitName ?? `One ${noun.toLowerCase()}`;
+  const badgeShort = shortName || suggestShort(name) || 'ABC';
+  const hasUnit = kind !== 'organization' && units.length > 1;
+
   return (
-    <Card className="mb-4 p-5 ring-1 ring-brand-200 dark:ring-brand-500/30">
-      <div className="mb-1 flex items-center justify-between">
-        <h3 className="font-semibold text-slate-900 dark:text-slate-100">
-          {kind === 'organization' ? 'Create a team' : `Create a ${noun.toLowerCase()} squad`}
-        </h3>
-        <button onClick={onClose} className="text-sm text-slate-500 hover:underline dark:text-slate-400">Cancel</button>
+    <section className={cn(ORG_CARD, 'mb-4 grid grid-cols-[minmax(0,1fr)] ring-1 ring-brand-200 md:grid-cols-[11rem_minmax(0,1fr)] dark:ring-brand-500/30')}>
+      {/* Live badge: bright org colour with dots, so it reads apart from the dark striped page hero. */}
+      <div className="relative flex items-center gap-3 overflow-hidden bg-gradient-to-br from-brand-500 to-brand-700 p-3 text-white md:flex-col md:justify-center md:gap-1.5 md:text-center">
+        <div className="pointer-events-none absolute inset-0 opacity-25 [background-image:radial-gradient(rgba(255,255,255,.55)_1px,transparent_1px)] [background-size:12px_12px]" aria-hidden />
+        <span className="relative grid h-11 w-11 shrink-0 place-items-center rounded-xl rounded-b-[1.1rem] bg-white text-2xl text-brand-700 shadow-md shadow-brand-900/30" aria-hidden>
+          {sport?.icon ?? <KindIcon size={20} />}
+        </span>
+        <span className="relative min-w-0 max-md:flex-1">
+          <span className="block truncate font-mono text-lg font-black tracking-wider">{badgeShort}</span>
+          <span className="block truncate text-[11px] text-white/80">{name || 'Your team name'}</span>
+        </span>
+        <span className="relative inline-flex max-w-full items-center gap-1 truncate rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-bold ring-1 ring-white/25"><KindIcon size={10} className="shrink-0" aria-hidden />{scope}</span>
       </div>
-      <p className="mb-4 text-sm text-slate-500 dark:text-slate-400">
-        {kind === 'organization'
-          ? 'Add a team for your organization, then enter it into a championship & pick a discipline when you’re ready.'
-          : `Add a ${noun.toLowerCase()} squad, then enter it into one of this organisation's internal championships when you’re ready.`}
-      </p>
-      {/* Top-aligned, not bottom-aligned: the Short name column carries an extra hint
-          line under its input that the other columns don't have, and `items-end`
-          would push everyone's INPUT down to keep BOTTOMS level - which is what was
-          making Team name and Sport visibly sag below Short name. Top-aligning keeps
-          every label (and so every input) on the same line regardless of what any
-          one column has underneath it. */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start">
-        <label className="block min-w-[12rem] flex-1">
-          <span className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-slate-300">Team name</span>
-          <Input
-            value={name}
-            autoFocus
-            onChange={(e) => {
-              setName(e.target.value);
-              // A head start, not an answer: it tracks the name until somebody
-              // types their own, then stops.
-              if (!shortTouched) setShortName(suggestShort(e.target.value));
-            }}
-            placeholder="e.g. VJTI Titans"
-            onKeyDown={(e) => { if (e.key === 'Enter') submit(); }}
-          />
-        </label>
-        <label className="block sm:w-40">
-          <span className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-slate-300">
-            Short name <span className="text-rose-500">*</span>
-          </span>
-          <Input
-            value={shortName}
-            onChange={(e) => { setShortTouched(true); setShortName(e.target.value.toUpperCase().slice(0, 12)); }}
-            placeholder="VJTI"
-            maxLength={12}
-            className="font-mono uppercase tracking-wide"
-            aria-describedby="short-name-hint"
-            onKeyDown={(e) => { if (e.key === 'Enter') submit(); }}
-          />
-          <span id="short-name-hint" className="mt-1 block text-xs text-slate-400 dark:text-slate-500">
-            Shown on scoreboards and phones
-          </span>
-        </label>
-        <label className="block sm:w-56">
-          <span className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-slate-300">Sport</span>
-          <SearchableSelect
-            value={sportId}
-            onChange={setSportId}
-            options={sports.map((s) => ({ id: s.id, label: s.name, icon: s.icon }))}
-            placeholder="- select a sport -"
-            searchPlaceholder="Search sports…"
-            emptyLabel="No sports match"
-            className="w-full"
-          />
-        </label>
-        {/* Which one - never which KIND. The tab answered that, and a picker with a
-            single option is a question not worth putting on the screen, so it is
-            preselected above. Batches are grouped by campus because two campuses can
-            each have a "2026". */}
-        {kind !== 'organization' && units.length > 1 && (
-          <label className="block min-w-0 sm:w-60">
-            <span className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-slate-300">{noun}</span>
-            {/* w-full: fills its 15rem slot. Sized to its longest option, a long
-                department name pushed the Create team button off the row. */}
-            <Select className="w-full truncate" value={playsFor} onChange={(e) => setPlaysFor(e.target.value)}>
-              <option value="">- select a {noun.toLowerCase()} -</option>
-              {kind === 'campus'
-                ? units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)
-                : campusTree.map((c) => (
-                  <optgroup key={c.id} label={c.name}>
-                    {(c.children ?? []).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-                  </optgroup>
-                ))}
-            </Select>
+
+      <div className="min-w-0">
+        <div className="flex items-center gap-3 px-4 pt-3 sm:px-5">
+          <div className="min-w-0 flex-1">
+            <h3 className="text-[15px] font-black leading-tight text-slate-900 dark:text-slate-100">
+              {kind === 'organization' ? 'Create a team' : `Create a ${noun.toLowerCase()} squad`}
+            </h3>
+            <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+              {kind === 'organization'
+                ? `Plays other institutions, so it cannot enter a championship between your own ${pluralise(labels.campus).toLowerCase()}.`
+                : `Plays championships between ${pluralise(noun).toLowerCase()}; only its own people can be picked.`}
+            </p>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Close"
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200">
+            <X size={16} aria-hidden />
+          </button>
+        </div>
+
+        {/* One row on desktop; on phones the name takes a line, then short name + sport share one. */}
+        <div className={cn('grid grid-cols-[7.5rem_minmax(0,1fr)] gap-x-3 gap-y-2.5 px-4 pt-3 sm:px-5',
+          hasUnit ? 'lg:grid-cols-[minmax(0,1fr)_7.5rem_12rem_12rem]' : 'lg:grid-cols-[minmax(0,1fr)_7.5rem_13rem]')}>
+          <label className="col-span-2 block min-w-0 lg:col-span-1">
+            <span className={LBL}>Team name</span>
+            <Input value={name} autoFocus placeholder="e.g. VJTI Titans" className={FIELD} onKeyDown={(e) => { if (e.key === 'Enter') submit(); }}
+              onChange={(e) => {
+                setName(e.target.value);
+                // A head start, not an answer: it tracks the name until somebody types their own.
+                if (!shortTouched) setShortName(suggestShort(e.target.value));
+              }} />
           </label>
-        )}
-        <div className="block shrink-0">
-          {/* Matches the real labels' height so the button lines up with the inputs,
-              not with the labels above them. */}
-          <span aria-hidden="true" className="invisible mb-1.5 block text-xs font-semibold">Create</span>
-          <Button disabled={!name.trim() || !sportId || create.isPending} onClick={submit}>{create.isPending ? 'Creating…' : 'Create team'}</Button>
+          <label className="block" title="Shown on scoreboards and phones">
+            <span className={LBL}>Short name <span className="text-rose-500">*</span></span>
+            <Input value={shortName} placeholder="VJTI" maxLength={12} className={cn(FIELD, 'font-mono uppercase tracking-wide')}
+              onChange={(e) => { setShortTouched(true); setShortName(e.target.value.toUpperCase().slice(0, 12)); }}
+              onKeyDown={(e) => { if (e.key === 'Enter') submit(); }} />
+          </label>
+          <div className="min-w-0">
+            <span className={LBL}>Sport</span>
+            {/* Portalled list: a card's clipped overflow can't cut it off. */}
+            <PickList className={cn(PILL_PICK, 'w-full')} ariaLabel="Sport" value={sportId} onChange={setSportId}
+              placeholder="Select a sport" searchPlaceholder="Search sports..."
+              options={sports.map((x) => ({ value: x.id, label: x.name, icon: <span aria-hidden>{x.icon}</span> }))} />
+          </div>
+          {/* Which one - never which KIND: the tab answered that, and a lone option is preselected. */}
+          {hasUnit && (
+            <div className="col-span-2 min-w-0 lg:col-span-1">
+              <span className={LBL}>Plays for</span>
+              <PickList className={cn(PILL_PICK, 'w-full')} ariaLabel={`Which ${noun.toLowerCase()}`} value={playsFor} onChange={setPlaysFor}
+                options={[{ value: '', label: `Select a ${noun.toLowerCase()}` }, ...unitOptions]} />
+            </div>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 px-4 pb-3 pt-3 sm:px-5">
+          {error
+            ? <p className="min-w-0 flex-1 text-xs font-semibold text-rose-600 dark:text-rose-400" role="alert">{error}</p>
+            : <p className="min-w-0 flex-1 text-[11px] text-slate-400 max-sm:basis-full">The short name is what scoreboards show.</p>}
+          <button type="button" onClick={onClose}
+            className="inline-flex h-9 items-center rounded-full px-4 text-[13px] font-bold text-slate-600 ring-1 ring-slate-200 transition hover:bg-slate-50 max-sm:flex-1 max-sm:justify-center dark:text-slate-300 dark:ring-slate-700 dark:hover:bg-slate-800">Cancel</button>
+          <button type="button" onClick={submit} disabled={!name.trim() || !sportId || create.isPending}
+            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-brand-600 px-4 text-[13px] font-bold text-white shadow-sm shadow-brand-900/20 transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50 max-sm:flex-1 max-sm:justify-center">
+            <Plus size={14} strokeWidth={2.75} aria-hidden />{create.isPending ? 'Creating...' : kind === 'organization' ? 'Create team' : 'Create squad'}
+          </button>
         </div>
       </div>
-      <p className="mt-2.5 text-xs text-slate-500 dark:text-slate-400">
-        {kind === 'organization'
-          ? `This squad represents the whole institution and plays other institutions. It cannot enter a championship contested between your own ${pluralise(labels.campus).toLowerCase()}.`
-          : `This squad represents one ${noun.toLowerCase()}${playsFor ? ` - ${units.find((u) => u.id === playsFor)?.name ?? ''}` : ''}. It plays championships contested between ${pluralise(noun).toLowerCase()}, and only people who belong to it can be picked.`}
-      </p>
-      {error && <p className="mt-3 text-sm text-rose-600 dark:text-rose-400">{error}</p>}
-    </Card>
+    </section>
   );
 }
 
