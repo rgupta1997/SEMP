@@ -13,6 +13,7 @@ import {
 } from '../../../components/ui';
 import { titleCase } from '../../../lib/format';
 import { ORG_CARD, OrgCardHead } from '../../../features/organization/OrgParts';
+import { MODAL_FIELD, MODAL_HINT, MODAL_LABEL, ModalFooter, ModalPreview } from '../../../features/organization/ModalParts';
 
 // Admin > Organization Profile (PG-28a).
 //
@@ -138,61 +139,59 @@ function VerificationRequestModal({ orgId, orgName, onClose, onDone }: {
     }
   }
 
+  // One labelled field: uppercase label, pill input, optional hint.
+  const field = (label: string, k: keyof typeof form, opts: { placeholder?: string; hint?: string; type?: string; required?: boolean; wide?: boolean } = {}) => (
+    <label className={cn('block min-w-0', opts.wide && 'sm:col-span-2')}>
+      <span className={MODAL_LABEL}>{label}{opts.required && <span className="text-rose-500"> *</span>}</span>
+      <Input className={MODAL_FIELD} type={opts.type} value={form[k]} onChange={set(k)} placeholder={opts.placeholder} />
+      {opts.hint && <p className={MODAL_HINT}>{opts.hint}</p>}
+    </label>
+  );
+  const SECTION = 'rounded-2xl p-3.5 ring-1 ring-slate-200 dark:ring-slate-700';
+  const SECTION_HEAD = 'mb-3 flex items-center gap-2 text-[13px] font-black text-slate-900 dark:text-slate-100';
+
   return (
     <Modal
       title="Request verification"
       onClose={onClose}
       wide
-      footer={(
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-xs text-slate-500 dark:text-slate-400">
-            Sportagon reviews this by hand. Nothing about your workspace changes while you wait.
-          </span>
-          <div className="flex gap-2">
-            <Button variant="outline" onClick={onClose}>Cancel</Button>
-            <Button onClick={submit} disabled={!ready || saving}>{saving ? 'Sending…' : 'Send request'}</Button>
-          </div>
-        </div>
-      )}
+      footer={<ModalFooter onCancel={onClose} onConfirm={submit} disabled={!ready} busy={saving} busyLabel="Sending..." confirmLabel="Send request"
+        icon={<ShieldCheck size={14} aria-hidden />} note="Reviewed by hand. Nothing in your workspace changes while you wait." />}
     >
-      <p className="mb-4 text-sm text-slate-500 dark:text-slate-400">
-        We are checking one thing: that {orgName} is the institution it says it is. The
-        two contact fields are required; the rest just make that quicker to confirm.
-      </p>
+      <ModalPreview badge={<ShieldCheck size={20} aria-hidden />} title={`Verifying ${orgName}`}
+        sub="We check one thing: that it is the institution it says it is." />
 
-      <div className="grid gap-x-4 sm:grid-cols-2">
-        <Field label="Authorised contact *">
-          <Input value={form.contact_name} onChange={set('contact_name')} placeholder="Full name" />
-        </Field>
-        <Field label="Their designation">
-          <Input value={form.contact_role} onChange={set('contact_role')} placeholder="Sports Director, Registrar…" />
-        </Field>
-        <Field label="Contact email *" hint="Ideally on the institution's own domain.">
-          <Input type="email" value={form.contact_email} onChange={set('contact_email')} />
-        </Field>
-        <Field label="Contact phone">
-          <Input value={form.contact_phone} onChange={set('contact_phone')} />
-        </Field>
-        <Field label="Registered name" hint="As it appears on the registration, if different from the workspace name.">
-          <Input value={form.registered_name} onChange={set('registered_name')} />
-        </Field>
-        <Field label="Registration / affiliation number">
-          <Input value={form.registration_id} onChange={set('registration_id')} placeholder="UDISE, AICTE, society reg. no.…" />
-        </Field>
-        <Field label="Website">
-          <Input value={form.website} onChange={set('website')} placeholder="https://" />
-        </Field>
-        <Field label="Link to a document" hint="Anything public we can look at. We do not store uploads.">
-          <Input value={form.document_url} onChange={set('document_url')} placeholder="https://" />
-        </Field>
+      <div className="grid gap-3">
+        {/* Required: someone to reach. */}
+        <section className={SECTION}>
+          <div className={SECTION_HEAD}><Mail size={14} className="text-brand-600 dark:text-brand-300" aria-hidden />Who we can contact <span className="rounded-full bg-rose-50 px-1.5 text-[10px] font-black uppercase text-rose-600 dark:bg-rose-500/15 dark:text-rose-300">Required</span></div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {field('Authorised contact', 'contact_name', { placeholder: 'Full name', required: true })}
+            {field('Their designation', 'contact_role', { placeholder: 'Sports Director, Registrar...' })}
+            {field('Contact email', 'contact_email', { type: 'email', required: true, hint: "Ideally on the institution's own domain." })}
+            {field('Contact phone', 'contact_phone')}
+          </div>
+        </section>
+
+        {/* Optional: anything that makes confirming quicker. */}
+        <section className={SECTION}>
+          <div className={SECTION_HEAD}><Building2 size={14} className="text-brand-600 dark:text-brand-300" aria-hidden />Help us confirm it <span className="rounded-full bg-slate-100 px-1.5 text-[10px] font-black uppercase text-slate-500 dark:bg-slate-800 dark:text-slate-400">Optional</span></div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {field('Registered name', 'registered_name', { hint: 'If different from the workspace name.' })}
+            {field('Registration / affiliation no.', 'registration_id', { placeholder: 'UDISE, AICTE, society reg. no.' })}
+            {field('Website', 'website', { placeholder: 'https://' })}
+            {field('Link to a document', 'document_url', { placeholder: 'https://', hint: 'Anything public. We do not store uploads.' })}
+            <label className="block sm:col-span-2">
+              <span className={MODAL_LABEL}>Address</span>
+              <Textarea rows={2} className="!rounded-2xl" value={form.address} onChange={set('address')} />
+            </label>
+            <label className="block sm:col-span-2">
+              <span className={MODAL_LABEL}>Anything else we should know</span>
+              <Textarea rows={2} className="!rounded-2xl" value={form.note} onChange={set('note')} />
+            </label>
+          </div>
+        </section>
       </div>
-
-      <Field label="Address">
-        <Textarea rows={2} value={form.address} onChange={set('address')} />
-      </Field>
-      <Field label="Anything else we should know">
-        <Textarea rows={3} value={form.note} onChange={set('note')} />
-      </Field>
     </Modal>
   );
 }

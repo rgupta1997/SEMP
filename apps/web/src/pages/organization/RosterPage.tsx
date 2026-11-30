@@ -564,6 +564,8 @@ export function RosterPage() {
   const { can } = usePermissions();
   const path = `/teams/${teamId}`;
   const { data: team, isLoading } = useApi<any>(path);
+  // The org's own names for its levels (Campus / Batch, Office / Department ...), not fixed words.
+  const { labels: unitLabels } = useOrgUnits(orgId);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState(false);
   const [entering, setEntering] = useState(false);
@@ -638,7 +640,7 @@ export function RosterPage() {
     });
   };
 
-  const kind = team.org_units?.type === 'campus' ? 'Campus squad' : team.org_units?.type === 'department' ? 'Department squad' : 'Organisation team';
+  const kind = team.org_units?.type === 'campus' ? `${unitLabels.campus} squad` : team.org_units?.type === 'department' ? `${unitLabels.department} squad` : 'Organisation team';
   const fillPct = Math.min(100, Math.round((activeCount / Math.max(1, rules.squad_max)) * 100));
   const minPct = Math.min(100, Math.round((rules.squad_min / Math.max(1, rules.squad_max)) * 100));
   const needsDiscipline = entries.some((e) => !e.tournament_discipline_id);
@@ -656,7 +658,7 @@ export function RosterPage() {
           <div className="min-w-0 flex-1 basis-48">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="truncate text-xl font-black tracking-tight text-slate-900 sm:text-2xl dark:text-slate-100">{team.name}</h1>
-              {allLocked && <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-black uppercase tracking-wide text-slate-600 dark:bg-slate-800 dark:text-slate-300"><Lock size={10} aria-hidden />Locked</span>}
+              {allLocked && <span title="The roster is locked for every championship it is entered in" className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 py-1 pl-1 pr-2.5 text-[11px] font-bold text-amber-800 ring-1 ring-amber-200 dark:bg-amber-500/15 dark:text-amber-200 dark:ring-amber-500/30"><span className="grid h-5 w-5 place-items-center rounded-full bg-amber-500 text-white" aria-hidden><Lock size={11} strokeWidth={2.5} /></span>Roster locked</span>}
             </div>
             {/* The unit replaces the organisation here: on a campus squad it is the only part that differs. */}
             <div className="mt-1 flex flex-wrap gap-1.5">

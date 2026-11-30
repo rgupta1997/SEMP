@@ -1,7 +1,7 @@
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   Award, BadgeCheck, BarChart3, CalendarDays, CheckCircle2, ChevronRight, ClipboardList, Inbox, Lock, Mail, MapPin, Medal, Plus,
-  Shield, TrendingDown, TrendingUp, Trophy, Upload, UserPlus, Users,
+  Shield, TrendingDown, TrendingUp, Trophy, Upload, UserPlus, Users, Radio,
 } from 'lucide-react';
 import { useAuth } from '../../lib/auth';
 import { usePageTitle } from '../../lib/pageTitle';
@@ -157,22 +157,19 @@ export function OrgDashboardPage() {
         </div>
       </section>
 
-      {/* ---- modules: roster, competition, admin desk ---- */}
-      <div className={cn(ORG_CARD, 'grid divide-y divide-slate-100 md:grid-cols-3 md:divide-x md:divide-y-0 dark:divide-slate-800')}>
-        {isLoading || !data ? ['bg-brand-600', 'bg-sky-500', 'bg-slate-300'].map((bar) => <ModuleSkeleton key={bar} bar={bar} />) : (
+      {/* ---- the organisation at a glance: one compact tile per figure, each a way in ---- */}
+      <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-6">
+        {isLoading || !data ? Array.from({ length: 6 }, (_, i) => <div key={i} className={cn(ORG_CARD, 'h-[104px] animate-pulse')} />) : (
           <>
-            <Module icon={Users} title="Roster" to={`${base}/students`} action="Manage" bar="bg-brand-600">
-              <RosterBody players={data.kpis.players} teams={data.kpis.teams} trend={data.trend} yoy={data.yoy} />
-            </Module>
-            <Module icon={Trophy} title="Competition" to={`${base}/events`} action="Events" bar="bg-sky-500">
-              <CompetitionBody running={data.kpis.ongoing_events ?? 0} upcoming={data.kpis.upcoming_events} live={data.kpis.live_now} liveTo={`${base}/events?when=now`} />
-            </Module>
-            <Module icon={ClipboardList} title="Admin desk" to={canManage ? (queue[0]?.to ?? `${base}/members`) : undefined} action="Review" bar={waiting > 0 ? 'bg-amber-500' : 'bg-emerald-500'}>
-              <DeskBody canManage={canManage} items={[
-                { key: 'approvals', icon: Users, n: waiting, label: waiting === 1 ? 'request awaiting approval' : 'requests awaiting approval', cta: 'Review', to: queue.find((q) => q.key !== 'certificates')?.to ?? `${base}/members`, tone: 'amber' },
-                { key: 'certificates', icon: Award, n: certsPending, label: certsPending === 1 ? 'certificate ready to generate' : 'certificates ready to generate', cta: 'Generate', to: `${base}/certificates`, tone: 'brand' },
-              ]} />
-            </Module>
+            <KpiTile icon={Users} tone="bg-brand-600" value={data.kpis.players} label="Players" to={`${base}/students`} cta="People" />
+            <KpiTile icon={Shield} tone="bg-violet-500" value={data.kpis.teams} label="Teams" to={`${base}/teams`} cta="Teams"
+              note={data.kpis.teams > 0 ? `~${Math.round(data.kpis.players / data.kpis.teams)} per team` : undefined} />
+            <KpiTile icon={Trophy} tone="bg-sky-500" value={data.kpis.ongoing_events ?? 0} label="Events running" to={`${base}/events`} cta="Events"
+              note={data.kpis.upcoming_events ? `${data.kpis.upcoming_events} upcoming` : 'None upcoming'} />
+            <KpiTile icon={Radio} tone={data.kpis.live_now > 0 ? 'bg-rose-500' : 'bg-slate-400'} value={data.kpis.live_now} label="Matches live" to={`${base}/events?when=now`} cta="Follow" live={data.kpis.live_now > 0} />
+            <KpiTile icon={ClipboardList} tone={waiting > 0 ? 'bg-amber-500' : 'bg-emerald-500'} value={waiting} label={waiting === 1 ? 'Awaiting approval' : 'Awaiting approval'}
+              to={canManage ? (queue.find((q) => q.key !== 'certificates')?.to ?? `${base}/members`) : undefined} cta="Review" warn={waiting > 0} />
+            <KpiTile icon={Award} tone="bg-amber-400" value={certsPending} label="Certificates to issue" to={`${base}/certificates`} cta="Generate" />
           </>
         )}
       </div>
@@ -247,10 +244,10 @@ export function OrgDashboardPage() {
           </section>
         </div>
 
-        <aside className="min-w-0 space-y-5">
+        <aside className="min-w-0 space-y-5 max-lg:contents">
           {/* ---- admin queue: every item is an admin approval ---- */}
           {canManage && (
-            <section className={ORG_CARD}>
+            <section className={cn(ORG_CARD, 'max-lg:order-first')}>
               <OrgCardHead icon={Inbox} title="Needs attention" sub="Approvals for your desk" />
               {isLoading ? <RowsSkeleton n={2} /> : queue.length === 0 ? (
                 <p className="flex items-center gap-2.5 px-4 py-4 text-sm font-semibold text-emerald-700 sm:px-5 dark:text-emerald-300"><CheckCircle2 size={18} aria-hidden />All clear - nothing is waiting.</p>
@@ -362,6 +359,32 @@ function Module({ icon: Icon, title, to, action, bar, children }: {
       <div className="relative mt-3">{children}</div>
     </section>
   );
+}
+
+/** One figure: coloured icon, the number, what it counts, and a link to act on it. `value` null shows a loading bar. */
+function KpiTile({ icon: Icon, tone, value, label, note, to, cta, live, warn }: {
+  icon: typeof Users; tone: string; value: number | null; label: string; note?: string; to?: string; cta: string; live?: boolean; warn?: boolean;
+}) {
+  const body = (
+    <>
+      {/* Top strip in the tile's own colour, like the other dashboard cards. */}
+      <span className={cn('absolute inset-x-0 top-0 h-1', tone)} aria-hidden />
+      <div className="flex items-start justify-between gap-2">
+        <span className={cn('relative grid h-9 w-9 place-items-center rounded-xl text-white shadow-sm', tone)} aria-hidden>
+          <Icon size={17} />
+          {live && <span className="absolute -right-0.5 -top-0.5 flex h-2.5 w-2.5"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-rose-400 opacity-70" /><span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-rose-500 ring-2 ring-white dark:ring-slate-900" /></span>}
+        </span>
+        {to && <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-brand-700 opacity-0 transition group-hover:opacity-100 max-sm:opacity-100 dark:text-brand-300">{cta}<ChevronRight size={12} aria-hidden /></span>}
+      </div>
+      {value === null
+        ? <span className="mt-2.5 block h-7 w-14 animate-pulse rounded-md bg-slate-100 dark:bg-slate-800" />
+        : <div className={cn('mt-2.5 text-[26px] font-black leading-none tabular-nums', warn ? 'text-amber-600 dark:text-amber-400' : 'text-slate-900 dark:text-slate-100')}>{value}</div>}
+      <div className="mt-1 truncate text-[12px] font-bold text-slate-600 dark:text-slate-300">{label}</div>
+      {note && <div className="truncate text-[11px] text-slate-400">{note}</div>}
+    </>
+  );
+  const cls = cn(ORG_CARD, 'group relative block p-3.5 pt-4 transition', to && 'hover:-translate-y-0.5 hover:border-brand-200 hover:shadow-md');
+  return to ? <Link to={to} className={cls}>{body}</Link> : <div className={cls}>{body}</div>;
 }
 
 /** Roster: the head count, teams beside it, and players per season as small bars. */

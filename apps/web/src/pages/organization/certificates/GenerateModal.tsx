@@ -232,16 +232,6 @@ function RecipientsStep({ orgId, championship, filters, setFilter, enabled, onTo
         </div>
       </Section>
 
-      {enabled.awards && (
-        <Section title="Special award level">
-          <div data-qa="award-level-filter">
-            <ChoiceCards<Filters['awardLevel']> label="Special award level" value={filters.awardLevel}
-              onChange={(v) => setFilter({ awardLevel: v })}
-              options={[{ value: '', label: 'All levels' }, ...AWARD_LEVEL.map((l) => ({ value: l, label: AWARD_LEVEL_LABEL[l] }))]} />
-          </div>
-        </Section>
-      )}
-
       <Section title="Who gets certified" action={
         <button type="button" onClick={onSelectAll} className="rounded-full px-2 py-0.5 text-xs font-bold text-brand-600 hover:bg-brand-50 hover:text-brand-700 dark:text-brand-400 dark:hover:bg-brand-500/10">
           {allSelected ? 'Clear all' : 'Select all'}
@@ -267,6 +257,17 @@ function RecipientsStep({ orgId, championship, filters, setFilter, enabled, onTo
                 </div>
                 <p className="pl-6 text-[13px] text-slate-500 dark:text-slate-400">{meta.desc}</p>
                 <p className="pl-6 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">{meta.source}</p>
+                {/* The level filter belongs to Special awards alone, so it lives in that card, shown once it is ticked. */}
+                {c === 'awards' && enabled.awards && (
+                  <div data-qa="award-level-filter" className="mt-1.5 flex items-center gap-2 pl-6" onClick={(e) => e.preventDefault()}>
+                    <span className="text-[12px] font-bold text-slate-500 dark:text-slate-400">Include</span>
+                    <span className="w-48">
+                      <PickList className={cn(PILL_PICK, 'w-full !h-8 text-[13px]')} ariaLabel="Which special awards" value={filters.awardLevel}
+                        onChange={(v) => setFilter({ awardLevel: v as Filters['awardLevel'] })}
+                        options={[{ value: '', label: 'All levels' }, ...AWARD_LEVEL.map((l) => ({ value: l, label: AWARD_LEVEL_LABEL[l] }))]} />
+                    </span>
+                  </div>
+                )}
               </label>
             );
           })}

@@ -255,7 +255,7 @@ function EventCard({ row: r, organiser, onOpen, onRetrieve, retrieving }: { row:
           <span className="block bg-white py-1.5 text-xl font-black leading-none tabular-nums text-slate-900 dark:bg-slate-900 dark:text-slate-100">{d.getDate()}</span>
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[15px] font-black text-slate-900 group-hover:text-brand-700 dark:text-slate-100 dark:group-hover:text-brand-300" title={r.name}>{r.name}</span>
+          <span className={cn('block truncate text-[15px] font-black text-slate-900 group-hover:text-brand-700 dark:text-slate-100 dark:group-hover:text-brand-300')} title={r.name}>{r.name}</span>
           <span className="mt-0.5 flex min-w-0 items-center gap-1 text-xs text-slate-500 dark:text-slate-400">
             <MapPin size={12} className="shrink-0" aria-hidden /><span className="truncate">{r.venue || 'Venue TBD'}</span>
           </span>

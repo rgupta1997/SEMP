@@ -7,6 +7,7 @@ import { Button, Field, Input, Modal, Toggle, cn } from './ui';
 import { TeamAvatar } from '../features/schedule/ScheduleParts';
 import { PERSONAL_NAVY, PILL_BRAND, PILL_TEAL } from '../features/personal/styles';
 import { CredentialsPanel, PhoneLookupNotice, useUserLookup, type Credentials } from './userProvisioning';
+import { MODAL_LABEL, ModalFooter, ModalPreview } from '../features/organization/ModalParts';
 
 export interface InstitutionFormBody {
   name: string;
@@ -124,9 +125,9 @@ export function InstitutionFormModal({ mode = 'create', initial, onClose, onSubm
   const teal = accent === 'teal';
   const PRIMARY = teal ? PILL_TEAL : PILL_BRAND;
   const GHOST = 'inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-[13px] font-bold text-slate-600 ring-1 ring-slate-200 transition hover:text-slate-900 dark:text-slate-300 dark:ring-slate-700';
-  const FIELD = cn('w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-[3px] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100',
+  const FIELD = cn('w-full border border-slate-200 bg-white text-sm', teal ? 'rounded-xl px-3 py-2.5' : 'h-10 rounded-full px-4', ' text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-[3px] dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100',
     teal ? 'focus:border-[var(--accent-deep)] focus:ring-[var(--accent)]/25' : 'focus:border-brand-500 focus:ring-brand-500/20');
-  const LABEL = 'mb-1.5 block text-xs font-bold text-slate-600 dark:text-slate-300';
+  const LABEL = teal ? 'mb-1.5 block text-xs font-bold text-slate-600 dark:text-slate-300' : MODAL_LABEL;
   const previewShort = (shortName.trim() || suggestShort(name) || 'ORG').toUpperCase();
 
   return (
@@ -135,7 +136,8 @@ export function InstitutionFormModal({ mode = 'create', initial, onClose, onSubm
       onClose={onClose}
       wide
       bannerTone={teal ? PERSONAL_NAVY : undefined}
-      banner={(
+      // Only the personal workspace gets the banner; undefined (not false) keeps the plain title and close button.
+      banner={teal ? (
         <span className="flex min-w-0 items-center gap-3 text-white">
           <span className={cn('grid h-9 w-9 shrink-0 place-items-center rounded-xl', teal ? 'bg-[var(--accent)] text-slate-950' : 'bg-white/15 text-white')}><Landmark size={17} aria-hidden /></span>
           <span className="min-w-0">
@@ -143,8 +145,10 @@ export function InstitutionFormModal({ mode = 'create', initial, onClose, onSubm
             <span className="block text-xs text-white/60">{isEdit ? 'Name, short name and where it is.' : 'Enter teams and run events under it. You become its owner.'}</span>
           </span>
         </span>
-      )}
-      footer={(
+      ) : undefined}
+      footer={!teal ? (
+        <ModalFooter onCancel={onClose} onConfirm={submit} busy={busy} confirmLabel={isEdit ? 'Save changes' : 'Create organization'} icon={<Check size={14} aria-hidden />} />
+      ) : (
         <div className="flex w-full justify-end gap-2">
           <button type="button" onClick={onClose} className={GHOST}>Cancel</button>
           <button type="button" disabled={busy} onClick={submit} className={cn(PRIMARY, 'disabled:opacity-60')}>
@@ -155,6 +159,10 @@ export function InstitutionFormModal({ mode = 'create', initial, onClose, onSubm
     >
       <div className="space-y-4">
         {/* How it will show on standings, certificates and phone screens, as it is typed. */}
+        {!teal ? (
+          <ModalPreview badge={previewShort} title={name.trim() || 'Your organization'}
+            sub={<span className="inline-flex items-center gap-1"><MapPin size={11} aria-hidden />{[city.trim(), country.trim()].filter(Boolean).join(', ') || 'City, Country'}</span>} />
+        ) : (
         <div className="flex items-center gap-3 rounded-2xl bg-slate-50 px-3 py-3 dark:bg-slate-800/50">
           <TeamAvatar name={name || 'Organization'} short={previewShort} />
           <span className="min-w-0 flex-1">
@@ -163,6 +171,7 @@ export function InstitutionFormModal({ mode = 'create', initial, onClose, onSubm
           </span>
           <span className="shrink-0 text-[10px] font-black uppercase tracking-[0.14em] text-slate-400">Preview</span>
         </div>
+        )}
 
         <label className="block">
           <span className={LABEL}>Name</span>

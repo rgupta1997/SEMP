@@ -387,7 +387,8 @@ export function RolesPage({ embedded, orgId: orgIdProp }: { embedded?: boolean; 
                   />
                 </div>
 
-                <fieldset disabled={archived} title={archivedTitle} className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0">
+                {/* The permission list scrolls inside the card so the page (and At a glance) stays reachable. */}
+                <fieldset disabled={archived} title={archivedTitle} className="m-0 flex max-h-[34rem] min-w-0 flex-col gap-4 overflow-y-auto overscroll-contain border-0 p-0 pr-1 [scrollbar-width:thin] lg:max-h-[30rem]">
                   {visibleAreas.length === 0 ? (
                     <p className="rounded-xl border border-dashed border-slate-200 px-4 py-6 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
                       No permissions match these filters.
