@@ -1,3 +1,4 @@
+import { SportsLoader, PUBLIC_EVENT_LINES } from '../../components/SportsLoader';
 import { memo, startTransition, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useApi, fmtDate } from '../../lib/hooks';
@@ -13,7 +14,7 @@ import { ThemeToggle } from '../../components/ThemeToggle';
 import { EventPhotoCarousel } from '../../components/public/EventPhotoCarousel';
 import { EventPhotoManager } from '../../components/public/EventPhotoManager';
 import type { EventPhoto } from '@semp/shared';
-import { Activity, CalendarDays, ImagePlus, Info, LayoutGrid, ListOrdered, MapPin, Swords, Trophy, type LucideIcon } from 'lucide-react';
+import { Activity, CalendarDays, ImagePlus, Info, LayoutGrid, ListOrdered, MapPin, Swords, type LucideIcon } from 'lucide-react';
 
 interface PublicOverview {
   championship: {
@@ -97,18 +98,7 @@ export function PublicChampionshipPage({ token }: { token: string }) {
   const [allSports, setAllSports] = useState(false);
   const superAdmin = !!ctx?.user.is_super_admin;
 
-  if (isLoading) {
-    return (
-      <div className="min-h-screen bg-slate-50 dark:bg-slate-950">
-        <div className="h-14 bg-slate-900" />
-        <div className="mx-auto max-w-5xl space-y-4 p-4" aria-label="Loading event">
-          <div className="h-56 animate-pulse rounded-2xl bg-gradient-to-br from-brand-600/80 via-brand-700/80 to-brand-900/80" />
-          <div className="h-11 w-96 max-w-full animate-pulse rounded-full bg-white ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800" />
-          <div className="grid gap-4 md:grid-cols-2"><div className="h-40 animate-pulse rounded-2xl bg-white ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800" /><div className="h-40 animate-pulse rounded-2xl bg-white ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800" /></div>
-        </div>
-      </div>
-    );
-  }
+  if (isLoading) return <SportsLoader lines={PUBLIC_EVENT_LINES} />;
   if (!data) {
     return (
       <div className="grid min-h-screen place-items-center bg-slate-50 p-4 dark:bg-slate-950">

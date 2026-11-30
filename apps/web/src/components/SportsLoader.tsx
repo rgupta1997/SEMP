@@ -13,10 +13,16 @@ const LINES = [
   'Setting up your dashboard…',
   'Almost there…',
 ];
+// Lines for the public pages, which have no dashboard.
+export const PUBLIC_EVENT_LINES = ['Opening the event…', 'Loading fixtures and results…', 'Updating the standings…', 'Almost there…'] as const;
+export const PUBLIC_PROFILE_LINES = ['Opening the profile…', 'Loading the record…', 'Almost there…'] as const;
+export const VERIFY_LINES = ['Checking the certificate…', 'Almost there…'] as const;
 const ICON_MS = 900;
 const LINE_MS = 2500;
 
-export function SportsLoader({ notice }: {
+export function SportsLoader({ notice, lines = LINES }: {
+  /** Page-specific lines, e.g. the public share pages. */
+  lines?: readonly string[];
   /** A status note (e.g. "can't reach the server"), pinned to the bottom of the screen. */
   notice?: ReactNode;
 }) {
@@ -27,9 +33,9 @@ export function SportsLoader({ notice }: {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     const a = setInterval(() => setIcon((i) => (i + 1) % SPORT_ICON_KINDS.length), ICON_MS);
     // Stops on the last line rather than looping back to the first.
-    const b = setInterval(() => setLine((l) => Math.min(l + 1, LINES.length - 1)), LINE_MS);
+    const b = setInterval(() => setLine((l) => Math.min(l + 1, lines.length - 1)), LINE_MS);
     return () => { clearInterval(a); clearInterval(b); };
-  }, []);
+  }, [lines.length]);
 
   return (
     <div role="status" aria-label="Loading Sportagon" className="grid h-screen h-dvh place-items-center bg-[var(--canvas)] px-6 dark:bg-slate-950">
@@ -47,7 +53,7 @@ export function SportsLoader({ notice }: {
           <span className="sl-anim block h-full w-2/5 rounded-full bg-brand-600 dark:bg-brand-400" style={{ animation: 'sl-bar 1.1s ease-in-out infinite' }} />
         </div>
         <p key={`line-${line}`} className="sl-anim mt-5 text-[13px] font-medium text-slate-500 dark:text-slate-400" style={{ animation: 'sl-in .4s ease-out both' }}>
-          {LINES[line]}
+          {lines[line]}
         </p>
         <div className="mt-8 opacity-60"><BrandMark height={16} /></div>
       </div>

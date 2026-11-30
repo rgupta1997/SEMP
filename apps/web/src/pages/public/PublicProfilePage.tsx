@@ -1,3 +1,4 @@
+import { SportsLoader, PUBLIC_PROFILE_LINES } from '../../components/SportsLoader';
 import { useEffect, useState } from 'react';
 import { Award, BadgeCheck, CalendarCheck, Lock, Medal, ShieldCheck, Swords, Trophy } from 'lucide-react';
 import { api } from '../../lib/api';
@@ -38,12 +39,6 @@ interface PublicProfile {
   achievements?: Array<{ title: string; medal: 'gold' | 'silver' | 'bronze' | null; date: string; sport: string | null }>;
 }
 
-const MEDAL_RING = {
-  gold: 'bg-amber-100 text-amber-600 dark:bg-amber-500/15 dark:text-amber-400',
-  silver: 'bg-slate-200 text-slate-600 dark:bg-slate-500/15 dark:text-slate-300',
-  bronze: 'bg-orange-100 text-orange-600 dark:bg-orange-500/15 dark:text-orange-400',
-} as const;
-
 const MEDAL_DISC = {
   gold: 'bg-gradient-to-br from-amber-300 to-amber-500 text-amber-950',
   silver: 'bg-gradient-to-br from-slate-200 to-slate-400 text-slate-800',
@@ -79,8 +74,6 @@ function RecordTile({ icon: Icon, tone, value, label, children }: { icon: typeof
     </div>
   );
 }
-
-const initials = (s: string) => s.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
 
 // The handle arrives as a PROP, not from useParams: this page renders outside the
 // <Route> tree (ahead of every auth check), so there is no route context to read
@@ -145,17 +138,7 @@ export function PublicProfilePage({ handle }: { handle?: string }) {
     );
   }
 
-  if (!profile) {
-    return (
-      <Shell>
-        <main className="mx-auto w-full max-w-3xl space-y-4 px-4 py-8 sm:px-6" aria-label="Loading profile">
-          <div className="h-64 animate-pulse rounded-3xl bg-[#0a1630]/90" />
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">{[0, 1, 2, 3].map((i) => <div key={i} className="h-24 animate-pulse rounded-2xl bg-white ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800" />)}</div>
-          <div className="h-72 animate-pulse rounded-2xl bg-white ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-800" />
-        </main>
-      </Shell>
-    );
-  }
+  if (!profile) return <SportsLoader lines={PUBLIC_PROFILE_LINES} />;
 
   const p = profile;
 

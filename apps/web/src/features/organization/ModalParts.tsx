@@ -11,10 +11,11 @@ export const MODAL_FIELD = '!h-10 !rounded-full !px-4';
 export const MODAL_HINT = 'mt-1.5 px-1 text-[12px] text-slate-500 dark:text-slate-400';
 
 /** The "what you are editing" card at the top of a modal. */
-export function ModalPreview({ badge, title, sub }: { badge: ReactNode; title: ReactNode; sub?: ReactNode }) {
+// `lightBadge`: a white tile, for a badge that is already coloured (e.g. the brand mark).
+export function ModalPreview({ badge, title, sub, lightBadge }: { badge: ReactNode; title: ReactNode; sub?: ReactNode; lightBadge?: boolean }) {
   return (
     <div className="mb-4 flex items-center gap-3 rounded-2xl bg-gradient-to-br from-brand-50 to-white p-3 ring-1 ring-brand-100 dark:from-brand-500/10 dark:to-slate-900 dark:ring-brand-500/20">
-      <span className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-xl bg-brand-900 text-[11px] font-black text-white">{badge}</span>
+      <span className={cn('grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded-xl text-[11px] font-black', lightBadge ? 'bg-white ring-1 ring-slate-200 dark:ring-slate-700' : 'bg-brand-900 text-white')}>{badge}</span>
       <div className="min-w-0 flex-1">
         <div className="truncate text-sm font-black text-slate-900 dark:text-slate-100">{title}</div>
         {sub && <div className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">{sub}</div>}

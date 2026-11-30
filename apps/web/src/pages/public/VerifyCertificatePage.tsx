@@ -1,3 +1,4 @@
+import { SportsLoader, VERIFY_LINES } from '../../components/SportsLoader';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, BadgeCheck, Check, HelpCircle, ShieldOff } from 'lucide-react';
@@ -116,7 +117,7 @@ export function VerifyCertificatePage({ token }: { token?: string }) {
     );
   }
   if (!result) {
-    return <main className="mx-auto max-w-lg px-6 py-20 text-center text-sm text-slate-500">Checking…</main>;
+    return <SportsLoader lines={VERIFY_LINES} />;
   }
 
   const look = LOOK[result.verdict] ?? LOOK.unknown;

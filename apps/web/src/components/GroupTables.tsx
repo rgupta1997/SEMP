@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowDown, ArrowRight, ArrowUp, Check, ChevronDown, Scale } from 'lucide-react';
+import { ArrowDown, ArrowRight, ArrowUp, Check, ChevronRight, Scale } from 'lucide-react';
 import { formatPoints, type GroupRanking, type TieResolution } from '@semp/shared';
 import { api } from '../lib/api';
 import { useApi, useApiMutation } from '../lib/hooks';
@@ -205,7 +205,8 @@ function MoreInfo({ open, onToggle }: { open: boolean; onToggle: () => void }) {
   return (
     <button type="button" onClick={onToggle} aria-expanded={open}
       className="inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold text-slate-600 ring-1 ring-slate-200 transition hover:text-slate-900 dark:text-slate-300 dark:ring-slate-700">
-      {open ? 'Less info' : 'More info'}<ChevronDown size={12} className={cn('transition', open && 'rotate-180')} aria-hidden />
+      {/* Opens extra columns sideways, so the chevron points right and flips back. */}
+      {open ? 'Less info' : 'More info'}<ChevronRight size={12} className={cn('transition', open && 'rotate-180')} aria-hidden />
     </button>
   );
 }
