@@ -356,7 +356,8 @@ export function PlayersPage() {
   const scoped = useMemo(() => people.filter((p) => {
     if (campusId && !p.units.some((u) => campusOf.get(u.id) === campusId)) return false;
     if (deptId && !p.units.some((u) => u.id === deptId)) return false;
-    if (unplacedOnly && p.units.length > 0) return false;
+    // Members only, matching the banner count: a pending join request is not a member yet.
+    if (unplacedOnly && (p.units.length > 0 || p.status !== 'active')) return false;
     return true;
   }), [people, campusId, deptId, campusOf, unplacedOnly]);
 
@@ -708,7 +709,11 @@ export function PlayersPage() {
               <p className="min-w-0 flex-1 text-sm text-amber-900 dark:text-amber-200">
                 <b>{unplacedCount} {unplacedCount === 1 ? 'member is' : 'members are'} not placed</b> in a {unitLabels.campus.toLowerCase()} yet, so they can't be picked for internal squads.
               </p>
-              <button type="button" onClick={() => { setPlaced(unplacedOnly ? '' : 'none'); setSelected(new Set()); }}
+              <button type="button" onClick={() => {
+                // The count covers everyone, so showing them leaves whichever tab was open.
+                if (!unplacedOnly) setFilter('all');
+                setPlaced(unplacedOnly ? '' : 'none'); setSelected(new Set());
+              }}
                 className="shrink-0 rounded-full bg-amber-500 px-3 py-1.5 text-xs font-bold text-white transition hover:bg-amber-600">
                 {unplacedOnly ? 'Show everyone' : 'Show them'}
               </button>
