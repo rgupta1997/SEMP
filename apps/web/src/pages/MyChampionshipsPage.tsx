@@ -8,7 +8,7 @@ import { titleCase } from '../lib/format';
 import { usePageTitle } from '../lib/pageTitle';
 import { useWorkspace } from '../lib/useWorkspace';
 import { eventStatusLook } from '../lib/eventStatus';
-import { EmptyState, PillPagination, SearchInput, cn, toast } from '../components/ui';
+import { EmptyState, PillPagination, SearchInput, cn, confirmDialog, toast } from '../components/ui';
 import { InvitationsInbox } from '../components/InvitationsInbox';
 import { ViewTabs } from '../features/schedule/ScheduleParts';
 import { SportFilterButton, SportFilterPanel, useSportIcon, useSportOptions } from '../features/personal/SportFilter';
@@ -233,10 +233,14 @@ export function MyChampionshipsPage() {
           <div className="grid gap-4 lg:grid-cols-2">
             {tc.view.map((c) => (
               <EventTicket key={c.id} c={c} iconOf={iconOf} onOpen={() => open(c)} retrieving={retrieve.isPending}
-                onRetrieve={() => retrieve.mutate(c.id, {
-                  onSuccess: () => toast.success(`${c.name} retrieved`),
-                  onError: (err: any) => toast.error(err.message),
-                })} />
+                onRetrieve={async () => {
+                  // Retrieving brings it back for everyone, so ask first.
+                  const ok = await confirmDialog({ title: `Retrieve ${c.name}?`, message: 'It comes back out of the archive with its results, entries and teams, and shows up in event lists again.', confirmLabel: 'Retrieve' });
+                  if (ok) retrieve.mutate(c.id, {
+                    onSuccess: () => toast.success(`${c.name} retrieved`),
+                    onError: (err: any) => toast.error(err.message),
+                  });
+                }} />
             ))}
           </div>
           <PillPagination page={tc.page} pageCount={tc.pageCount} total={tc.total} pageSize={tc.pageSize} onPage={tc.setPage} noun="event" />

@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Check, Clock, ShieldCheck, XCircle } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import { AlertTriangle, Archive, ArchiveRestore, Award, BadgeCheck, Building2, Check, Clock, Compass, Hash, ListChecks, Mail, MapPin, Pencil, ShieldCheck, Sparkles, Tags, Trash2, XCircle } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import type { OrgVerificationStatus } from '@semp/shared';
 import { fmtDate, useApi } from '../../../lib/hooks';
@@ -9,8 +9,10 @@ import { api } from '../../../lib/api';
 import { InstitutionFormModal, type InstitutionFormBody } from '../../../components/InstitutionFormModal';
 import { useOrgArchived } from '../../../lib/useOrgArchived';
 import {
-  Badge, Button, Card, CardBody, Field, Input, Modal, Spinner, Textarea, confirmDialog, toast,
+  Button, Field, Input, Modal, Textarea, cn, confirmDialog, toast,
 } from '../../../components/ui';
+import { titleCase } from '../../../lib/format';
+import { ORG_CARD, OrgCardHead } from '../../../features/organization/OrgParts';
 
 // Admin > Organization Profile (PG-28a).
 //
@@ -24,8 +26,9 @@ import {
 // an organisation is the single most destructive thing in this workspace, and a
 // button for it does not belong on the screen somebody opens to check a fixture.
 
-const POP = "'Poppins',ui-sans-serif,system-ui,sans-serif";
-const MONO = "'JetBrains Mono',ui-monospace,monospace";
+const PILL_PRIMARY = 'inline-flex h-9 items-center gap-1.5 rounded-full bg-brand-600 px-4 text-[13px] font-bold text-white shadow-sm shadow-brand-900/20 transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50';
+const PILL_GHOST = 'inline-flex h-9 items-center gap-1.5 rounded-full bg-white px-4 text-[13px] font-bold text-slate-700 shadow-sm ring-1 ring-slate-200 transition hover:text-brand-700 hover:ring-brand-300 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-700';
+const PILL_DANGER = 'inline-flex h-9 items-center gap-1.5 rounded-full bg-white px-4 text-[13px] font-bold text-rose-600 shadow-sm ring-1 ring-rose-200 transition hover:bg-rose-600 hover:text-white hover:ring-rose-600 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-slate-900 dark:text-rose-300 dark:ring-rose-500/30';
 
 interface Org {
   id: string; name: string; kind: string; verified: boolean;
@@ -50,6 +53,8 @@ const STEPS = [
   ['Sportagon review', 'Our team confirms the organisation is what it says it is.'],
 ] as const;
 
+/** One icon per benefit, in the same order. */
+const BENEFIT_ICONS = [BadgeCheck, Compass, Mail, Award];
 const BENEFITS = [
   'A verification tick beside your name everywhere it appears',
   'Priority in Discover listings',
@@ -248,7 +253,7 @@ export function OrgProfilePanel({ orgId }: { orgId: string }) {
     }
   }
 
-  if (isLoading) return <Spinner />;
+  if (isLoading) return <ProfileSkeleton />;
   if (!org) return null;
 
   // The organisation row is the authority on whether the tick is held; the request
@@ -258,134 +263,135 @@ export function OrgProfilePanel({ orgId }: { orgId: string }) {
   const request = verification.data?.request ?? null;
   const pending = request?.status === 'pending';
   const refused = request?.status === 'rejected';
+  // Step states for the checklist: details on file, a contact sent, review under way.
+  const stepDone = [!!(org.name && org.kind && org.city), !!request, false, verified];
+  const stepNow = pending ? 3 : !request ? (stepDone[0] ? 1 : 0) : -1;
+  const done = verified ? STEPS.length : stepDone.filter(Boolean).length;
+  const tone = verified ? 'ok' : pending ? 'wait' : 'idle';
 
   return (
     <>
-      <div style={{
-        borderRadius: 14, padding: '22px 24px',
-        background: verified ? 'var(--ok-soft)' : 'var(--brand-tint)',
-        border: `1px solid ${verified ? '#C7E9D5' : 'var(--brand-line)'}`,
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <span aria-hidden style={{
-            width: 38, height: 38, borderRadius: 10, display: 'grid', placeItems: 'center',
-            background: verified ? 'var(--ok-ink)' : 'var(--brand)', color: '#fff',
-          }}>{verified ? <Check size={18} /> : pending ? <Clock size={18} /> : <ShieldCheck size={18} />}</span>
-          <div>
-            <div style={{ fontFamily: POP, fontWeight: 800, fontSize: 18 }}>
+      {/* ---- where verification stands, with the one action that moves it ---- */}
+      <section className={cn('relative overflow-hidden rounded-2xl border p-4 sm:p-5',
+        tone === 'ok' ? 'border-emerald-200 bg-gradient-to-br from-emerald-50 to-white dark:border-emerald-500/30 dark:from-emerald-500/10 dark:to-slate-900'
+          : tone === 'wait' ? 'border-amber-200 bg-gradient-to-br from-amber-50 to-white dark:border-amber-500/30 dark:from-amber-500/10 dark:to-slate-900'
+            : 'border-brand-200 bg-gradient-to-br from-brand-50 to-white dark:border-brand-500/30 dark:from-brand-500/10 dark:to-slate-900')}>
+        <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-3 sm:flex sm:flex-wrap sm:gap-4">
+          <span className={cn('grid h-10 w-10 shrink-0 place-items-center rounded-xl text-white shadow-sm sm:h-12 sm:w-12 sm:rounded-2xl',
+            tone === 'ok' ? 'bg-emerald-500' : tone === 'wait' ? 'bg-amber-500' : 'bg-brand-600')} aria-hidden>
+            {verified ? <BadgeCheck size={22} /> : pending ? <Clock size={22} /> : <ShieldCheck size={22} />}
+          </span>
+          <div className="min-w-0 sm:flex-1">
+            <h3 className="text-base font-black tracking-tight text-slate-900 sm:text-lg dark:text-slate-100">
               {verified ? 'Verified organisation' : pending ? 'Verification under review' : 'Not yet verified'}
-            </div>
-            <div style={{ fontSize: 13.5, color: 'var(--ink-4)', marginTop: 2 }}>
+            </h3>
+            <p className="text-[13px] text-slate-600 dark:text-slate-300">
               {verified
                 ? 'Your organisation carries the tick wherever it appears.'
                 : pending
-                  ? 'Your request is with Sportagon. Everything keeps working while it is reviewed.'
+                  ? `Sent ${fmtDate(request!.created_at)}. Everything keeps working while Sportagon reviews it.`
                   : 'Everything still works. Verification adds trust signals, it does not unlock features.'}
-            </div>
+            </p>
           </div>
+          {/* The action lives on the banner, so the status and what to do about it sit together. */}
+          {!verified && canManage && (
+            pending
+              ? <button type="button" disabled={archived} title={archivedTitle} onClick={withdrawRequest} className={cn(PILL_GHOST, 'justify-center max-sm:col-span-2')}>Withdraw request</button>
+              : <button type="button" disabled={archived} title={archivedTitle} onClick={() => setRequesting(true)} className={cn(PILL_PRIMARY, 'justify-center max-sm:col-span-2')}><ShieldCheck size={14} aria-hidden />{refused ? 'Send a new request' : 'Request verification'}</button>
+          )}
         </div>
-      </div>
-
-      <Card>
-        <CardBody>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-            <h3 style={{ fontFamily: POP, fontWeight: 800, fontSize: 16, margin: 0 }}>Organisation</h3>
-            {canManage && <Button size="sm" variant="outline" disabled={archived} title={archivedTitle} onClick={() => setEditing(true)}>Edit details</Button>}
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))', gap: 14, marginTop: 14 }}>
-            {([['Name', org.name], ['Kind', org.kind], ['City', org.city ?? '-'], ['Code', org.code ?? '-']] as const).map(([k, v]) => (
-              <div key={k}>
-                <div style={{ fontFamily: MONO, fontSize: 9.5, letterSpacing: '.12em', textTransform: 'uppercase', color: 'var(--muted)' }}>{k}</div>
-                <div style={{ fontSize: 14, color: 'var(--ink-2)', marginTop: 4 }}>{v}</div>
-              </div>
-            ))}
-          </div>
-        </CardBody>
-      </Card>
-
-      {!verified && (
-        <Card>
-          <CardBody>
-            <h3 style={{ fontFamily: POP, fontWeight: 800, fontSize: 16, margin: '0 0 12px' }}>What verification asks for</h3>
-            {STEPS.map(([title, note], i) => (
-              <div key={title} style={{ display: 'flex', gap: 12, padding: '11px 0', borderTop: i ? '1px solid #EFF2F7' : 'none' }}>
-                <span aria-hidden style={{
-                  flex: '0 0 auto', width: 24, height: 24, borderRadius: 999, background: 'var(--surface-3)',
-                  color: 'var(--ink-4)', display: 'grid', placeItems: 'center', fontFamily: MONO, fontSize: 11, fontWeight: 700,
-                }}>{i + 1}</span>
-                <div>
-                  <div style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--ink-2)' }}>{title}</div>
-                  <div style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 2 }}>{note}</div>
-                </div>
-              </div>
-            ))}
-            {/* There is now something behind the button: the request goes to a
-                platform queue (org_verification_requests) that a super admin
-                approves, and approving is what sets the tick. The sentence this
-                replaces - "contact play@sportagon.in" - was the honest thing to say
-                while nothing routed such a request to anyone. */}
-            {refused && request?.review_note && (
-              <div className="mt-3 flex gap-2.5 rounded-xl border border-rose-200 bg-rose-50 p-3 dark:border-rose-900/50 dark:bg-rose-950/30">
-                <XCircle size={16} className="mt-0.5 shrink-0 text-rose-500" />
-                <div>
-                  <div className="text-[13px] font-semibold text-rose-700 dark:text-rose-300">
-                    Your last request was not approved
-                  </div>
-                  {/* The reason is shown rather than summarised. A refusal with no
-                      reason on the screen is a support ticket by construction. */}
-                  <p className="mt-0.5 text-[12.5px] leading-relaxed text-rose-700/90 dark:text-rose-300/90">
-                    {request.review_note}
-                  </p>
-                </div>
-              </div>
-            )}
-
-            <div className="mt-3.5 flex flex-wrap items-center gap-3">
-              {pending ? (
-                <>
-                  <Badge tone="amber">Submitted {fmtDate(request!.created_at)}</Badge>
-                  <span className="text-[13px] text-slate-500 dark:text-slate-400">
-                    We will let your administrators know either way.
-                  </span>
-                  {canManage && (
-                    <Button size="sm" variant="ghost" disabled={archived} title={archivedTitle} onClick={withdrawRequest}>Withdraw</Button>
-                  )}
-                </>
-              ) : canManage ? (
-                <>
-                  <Button size="sm" disabled={archived} title={archivedTitle} onClick={() => setRequesting(true)}>
-                    {refused ? 'Send a new request' : 'Request verification'}
-                  </Button>
-                  <span className="text-[13px] text-slate-500 dark:text-slate-400">
-                    Reviewed by hand. Nothing changes about your workspace while you wait.
-                  </span>
-                </>
-              ) : (
-                <span className="text-[13px] text-slate-500 dark:text-slate-400">
-                  An owner or administrator of this organisation can request verification.
-                </span>
-              )}
+        {!verified && (
+          <div className="mt-4">
+            <div className="flex items-center justify-between text-[11px] font-bold text-slate-500 dark:text-slate-400"><span>Progress</span><span className="tabular-nums">{done} of {STEPS.length}</span></div>
+            <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-white ring-1 ring-slate-200 dark:bg-slate-800 dark:ring-slate-700">
+              <span className={cn('block h-full rounded-full', tone === 'wait' ? 'bg-amber-500' : 'bg-brand-600')} style={{ width: `${(done / STEPS.length) * 100}%` }} />
             </div>
-          </CardBody>
-        </Card>
-      )}
-
-      <Card>
-        <CardBody>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-            <h3 style={{ fontFamily: POP, fontWeight: 800, fontSize: 16, margin: 0 }}>What the tick gets you</h3>
-            <Badge tone={verified ? 'green' : 'slate'}>{verified ? 'Active' : 'Not yet'}</Badge>
           </div>
-          <ul style={{ margin: '12px 0 0', padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 8 }}>
-            {BENEFITS.map((b) => (
-              <li key={b} style={{ display: 'flex', gap: 9, fontSize: 13.5, color: 'var(--ink-4)' }}>
-                <Check size={15} style={{ flex: '0 0 auto', marginTop: 2, color: verified ? 'var(--ok-ink)' : 'var(--faint)' }} />
-                {b}
-              </li>
-            ))}
+        )}
+        {!canManage && !verified && <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">An owner or administrator of this organisation can request verification.</p>}
+        {/* The reason is shown rather than summarised: a refusal with no reason is a support ticket. */}
+        {refused && request?.review_note && (
+          <div className="mt-3 flex gap-2.5 rounded-xl border border-rose-200 bg-rose-50 p-3 dark:border-rose-900/50 dark:bg-rose-950/30">
+            <XCircle size={16} className="mt-0.5 shrink-0 text-rose-500" aria-hidden />
+            <div>
+              <div className="text-[13px] font-semibold text-rose-700 dark:text-rose-300">Your last request was not approved</div>
+              <p className="mt-0.5 text-[12.5px] leading-relaxed text-rose-700/90 dark:text-rose-300/90">{request.review_note}</p>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* ---- the organisation itself ---- */}
+      <section className={ORG_CARD}>
+        <div className="flex items-center gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-5 dark:border-slate-800">
+          <span className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-2xl rounded-b-[1.2rem] bg-brand-900 text-sm font-black text-white" aria-hidden>
+            {org.logo_url ? <img src={org.logo_url} alt="" className="h-full w-full bg-white object-contain p-1" /> : org.name.split(/[^A-Za-z0-9]+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('')}
+          </span>
+          <div className="min-w-0 flex-1">
+            <h3 className="truncate text-[15px] font-black text-slate-900 dark:text-slate-100">{org.name}</h3>
+            <p className="truncate text-xs text-slate-500 dark:text-slate-400">{[org.short_name, org.city, org.country].filter(Boolean).join(' · ') || 'Organisation details'}</p>
+          </div>
+          {canManage && <button type="button" disabled={archived} title={archivedTitle} onClick={() => setEditing(true)} className={PILL_GHOST}><Pencil size={13} aria-hidden />Edit details</button>}
+        </div>
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-4 p-4 sm:grid-cols-4 sm:p-5">
+          {([
+            [Building2, 'Name', org.name],
+            [Tags, 'Kind', org.kind ? titleCase(org.kind) : null],
+            [MapPin, 'City', org.city],
+            [Hash, 'Code', org.code],
+          ] as const).map(([Icon, k, v]) => (
+            <div key={k} className="flex min-w-0 items-center gap-2.5">
+              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400" aria-hidden><Icon size={14} /></span>
+              <div className="min-w-0">
+                <dt className="text-[10px] font-black uppercase tracking-[0.12em] text-slate-400">{k}</dt>
+                <dd className={cn('truncate text-[13px] font-semibold', v ? 'text-slate-800 dark:text-slate-100' : 'text-slate-400')}>{v || 'Not set'}</dd>
+              </div>
+            </div>
+          ))}
+        </dl>
+      </section>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        {/* ---- what verification asks for, as a checklist ---- */}
+        <section className={ORG_CARD}>
+          <OrgCardHead icon={ListChecks} title="What verification asks for" sub="Four steps, reviewed by hand" />
+          <ol className="relative space-y-1 p-3 sm:px-4">
+            <span className="absolute bottom-7 left-[1.85rem] top-7 w-px bg-slate-200 sm:left-[2.1rem] dark:bg-slate-700" aria-hidden />
+            {STEPS.map(([title, note], i) => {
+              const ok = verified || stepDone[i];
+              const now = !verified && i === stepNow;
+              return (
+                <li key={title} className={cn('relative flex gap-3 rounded-xl px-2 py-2', now && 'bg-brand-50/70 dark:bg-brand-500/10')}>
+                  <span className={cn('relative grid h-7 w-7 shrink-0 place-items-center rounded-full text-[11px] font-black ring-4 ring-white dark:ring-slate-900',
+                    ok ? 'bg-emerald-500 text-white' : now ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400')} aria-hidden>
+                    {ok ? <Check size={13} strokeWidth={3} /> : i + 1}
+                  </span>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 text-[13px] font-bold text-slate-900 dark:text-slate-100">{title}{now && <span className="rounded-full bg-brand-600 px-1.5 text-[9px] font-black uppercase tracking-wide text-white">Next</span>}</div>
+                    <div className="text-xs text-slate-500 dark:text-slate-400">{note}</div>
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+        </section>
+
+        {/* ---- what the tick gets you ---- */}
+        <section className={ORG_CARD}>
+          <OrgCardHead icon={Sparkles} title="What the tick gets you" sub={verified ? 'All of these are on' : 'Unlocked once you are verified'} />
+          <ul className="grid gap-2 p-3 sm:grid-cols-2 sm:px-4">
+            {BENEFITS.map((b, i) => {
+              const Icon = BENEFIT_ICONS[i] ?? Check;
+              return (
+                <li key={b} className={cn('flex gap-2.5 rounded-xl p-3 ring-1', verified ? 'bg-emerald-50/60 ring-emerald-200 dark:bg-emerald-500/10 dark:ring-emerald-500/30' : 'bg-slate-50/60 ring-slate-200 dark:bg-slate-800/30 dark:ring-slate-700')}>
+                  <span className={cn('grid h-7 w-7 shrink-0 place-items-center rounded-lg', verified ? 'bg-emerald-500 text-white' : 'bg-white text-slate-400 ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700')} aria-hidden><Icon size={13} /></span>
+                  <span className="text-[12.5px] leading-snug text-slate-700 dark:text-slate-200">{b}</span>
+                </li>
+              );
+            })}
           </ul>
-        </CardBody>
-      </Card>
+        </section>
+      </div>
 
       {canDelete && <OrgDangerZone orgId={orgId} orgName={org.name} onDelete={handleDelete} deleting={deleting} />}
 
@@ -412,6 +418,16 @@ export function OrgProfilePanel({ orgId }: { orgId: string }) {
         />
       )}
     </>
+  );
+}
+
+function ProfileSkeleton() {
+  return (
+    <div className="space-y-4" aria-label="Loading the profile">
+      <div className="h-28 animate-pulse rounded-2xl bg-brand-50 dark:bg-brand-500/10" />
+      <div className={cn(ORG_CARD, 'h-36 animate-pulse')} />
+      <div className="grid gap-4 lg:grid-cols-2"><div className={cn(ORG_CARD, 'h-60 animate-pulse')} /><div className={cn(ORG_CARD, 'h-60 animate-pulse')} /></div>
+    </div>
   );
 }
 
@@ -451,77 +467,56 @@ function OrgDangerZone({ orgId, orgName, onDelete, deleting }: {
     }
   };
 
-  const heading = (text: string, color = '#B02525') => (
-    <h3 style={{ fontFamily: POP, fontWeight: 800, fontSize: 16, margin: 0, color }}>{text}</h3>
+  // One shell for all three states: a tinted card, an icon, the words, the action.
+  const zone = (kind: 'archived' | 'danger', icon: ReactNode, title: string, body: ReactNode, action: ReactNode) => (
+    <section className={cn('rounded-2xl border p-4 sm:p-5', kind === 'archived' ? 'border-amber-200 bg-amber-50/60 dark:border-amber-500/30 dark:bg-amber-500/10' : 'border-rose-200 bg-rose-50/40 dark:border-rose-500/30 dark:bg-rose-500/5')}>
+      <div className="mb-3 text-[10px] font-black uppercase tracking-[0.16em] text-rose-600 dark:text-rose-300">{kind === 'archived' ? 'Archived' : 'Danger zone'}</div>
+      <div className="flex flex-wrap items-start gap-3">
+        <span className={cn('grid h-10 w-10 shrink-0 place-items-center rounded-xl text-white', kind === 'archived' ? 'bg-amber-500' : 'bg-rose-500')} aria-hidden>{icon}</span>
+        <div className="min-w-0 flex-1 basis-60">
+          <h3 className={cn('text-[15px] font-black', kind === 'archived' ? 'text-amber-900 dark:text-amber-100' : 'text-rose-800 dark:text-rose-200')}>{title}</h3>
+          <div className="mt-1 text-[13px] leading-relaxed text-slate-600 dark:text-slate-300">{body}</div>
+        </div>
+        <div className="shrink-0 max-sm:w-full">{action}</div>
+      </div>
+    </section>
   );
-  const note = { margin: '4px 0 0', fontSize: 13, color: 'var(--muted)', lineHeight: 1.55 } as const;
-  const row = { display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', justifyContent: 'space-between' } as const;
 
   if (data.archived_at) {
-    return (
-      <Card>
-        <CardBody>
-          <div style={row}>
-            <div style={{ minWidth: 240 }}>
-              {heading('This organisation is archived', '#92400E')}
-              <p style={note}>
-                Archived on {fmtDate(data.archived_at)}. It's hidden, and its hosted events are archived with it.
-                It stays like this until you retrieve it - nothing is deleted.
-              </p>
-            </div>
-            <Button disabled={busy} onClick={() => run(`/organizations/${orgId}/retrieve`, 'Organisation retrieved')}>
-              {busy ? 'Retrieving…' : 'Retrieve'}
-            </Button>
-          </div>
-        </CardBody>
-      </Card>
-    );
+    return zone('archived', <ArchiveRestore size={18} />, 'This organisation is archived',
+      <>Archived on {fmtDate(data.archived_at)}. It's hidden, and its hosted events are archived with it. It stays like this until you retrieve it - nothing is deleted.</>,
+      <button type="button" disabled={busy} onClick={() => run(`/organizations/${orgId}/retrieve`, 'Organisation retrieved')} className={cn(PILL_PRIMARY, 'max-sm:w-full max-sm:justify-center')}>
+        <ArchiveRestore size={14} aria-hidden />{busy ? 'Retrieving...' : 'Retrieve'}
+      </button>);
   }
 
   if (data.mode === 'delete') {
-    return (
-      <Card>
-        <CardBody>
-          <div style={row}>
-            <div style={{ minWidth: 240 }}>
-              {heading('Delete this organisation')}
-              <p style={note}>It has never taken part in an event and has issued nothing, so it can be deleted outright.</p>
-            </div>
-            <Button variant="danger" onClick={onDelete} disabled={deleting}>Delete organisation</Button>
-          </div>
-        </CardBody>
-      </Card>
-    );
+    return zone('danger', <Trash2 size={18} />, 'Delete this organisation',
+      'It has never taken part in an event and has issued nothing, so it can be deleted outright.',
+      <button type="button" onClick={onDelete} disabled={deleting} className={cn(PILL_DANGER, 'max-sm:w-full max-sm:justify-center')}><Trash2 size={14} aria-hidden />Delete organisation</button>);
   }
 
   const blocked = data.blockers.length > 0;
   return (
-    <Card>
-      <CardBody>
-        <div style={row}>
-          <div style={{ minWidth: 240, flex: 1 }}>
-            {heading('Archive this organisation')}
-            <p style={note}>
-              It can't be deleted because {data.reasons.join(', ')} - deleting would take its certificates,
-              its players' career stats and other hosts' results with it. Archiving hides it and archives the
-              events it hosts, and you can retrieve it any time.
-            </p>
-            {blocked && (
-              <ul style={{ margin: '10px 0 0', paddingLeft: 18, fontSize: 13, color: '#92400E', lineHeight: 1.6 }}>
-                {data.blockers.map((b) => <li key={b}>{b}</li>)}
-              </ul>
-            )}
-          </div>
-          <Button variant="danger" disabled={blocked || busy} title={blocked ? 'Deal with the items listed first' : undefined}
-            onClick={() => { setTyped(''); setConfirming(true); }}>
-            Archive organisation
-          </Button>
-        </div>
-      </CardBody>
+    <>
+      {zone('danger', <Archive size={18} />, 'Archive this organisation',
+        <>
+          It can't be deleted because {data.reasons.join(', ')} - deleting would take its certificates, its players' career stats and other hosts' results with it.
+          Archiving hides it and archives the events it hosts, and you can retrieve it any time.
+          {blocked && (
+            <ul className="mt-2 space-y-1">
+              {data.blockers.map((b) => <li key={b} className="flex gap-1.5 text-amber-800 dark:text-amber-300"><AlertTriangle size={13} className="mt-0.5 shrink-0" aria-hidden />{b}</li>)}
+            </ul>
+          )}
+        </>,
+        <button type="button" disabled={blocked || busy} title={blocked ? 'Deal with the items listed first' : undefined}
+          onClick={() => { setTyped(''); setConfirming(true); }} className={cn(PILL_DANGER, 'max-sm:w-full max-sm:justify-center')}>
+          <Archive size={14} aria-hidden />Archive organisation
+        </button>)}
       {confirming && (
         <Modal title="Archive this organisation?" onClose={() => setConfirming(false)}>
           <p className="mb-3 text-sm text-slate-600 dark:text-slate-300">
-            “{orgName}” will be hidden from every list and search, and the events it hosts will be archived with it.
+            "{orgName}" will be hidden from every list and search, and the events it hosts will be archived with it.
             Its results in other hosts' events stay as they are. Nothing is deleted, and you can retrieve it later.
           </p>
           <Field label={`Type ${orgName} to confirm`}>
@@ -531,11 +526,11 @@ function OrgDangerZone({ orgId, orgName, onDelete, deleting }: {
             <Button variant="ghost" onClick={() => setConfirming(false)}>Cancel</Button>
             <Button variant="danger" disabled={busy || typed.trim() !== orgName.trim()}
               onClick={() => run(`/organizations/${orgId}/archive`, 'Organisation archived')}>
-              {busy ? 'Archiving…' : 'Archive organisation'}
+              {busy ? 'Archiving...' : 'Archive organisation'}
             </Button>
           </div>
         </Modal>
       )}
-    </Card>
+    </>
   );
 }

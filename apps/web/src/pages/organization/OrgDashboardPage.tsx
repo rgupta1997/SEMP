@@ -158,32 +158,20 @@ export function OrgDashboardPage() {
       </section>
 
       {/* ---- modules: roster, competition, admin desk ---- */}
-      <div className="grid gap-4 md:grid-cols-3">
+      <div className={cn(ORG_CARD, 'grid divide-y divide-slate-100 md:grid-cols-3 md:divide-x md:divide-y-0 dark:divide-slate-800')}>
         {isLoading || !data ? ['bg-brand-600', 'bg-sky-500', 'bg-slate-300'].map((bar) => <ModuleSkeleton key={bar} bar={bar} />) : (
           <>
             <Module icon={Users} title="Roster" to={`${base}/students`} action="Manage" bar="bg-brand-600">
-              <Stat value={data.kpis.players} label="Players" />
-              <Stat value={data.kpis.teams} label="Teams" />
-              <ModuleFoot>{data.kpis.teams > 0 ? `About ${Math.round(data.kpis.players / data.kpis.teams)} players per team` : 'No teams yet'}</ModuleFoot>
+              <RosterBody players={data.kpis.players} teams={data.kpis.teams} trend={data.trend} yoy={data.yoy} />
             </Module>
             <Module icon={Trophy} title="Competition" to={`${base}/events`} action="Events" bar="bg-sky-500">
-              <Stat value={data.kpis.ongoing_events ?? 0} label="Running" />
-              <Stat value={data.kpis.upcoming_events} label="Upcoming" />
-              <ModuleFoot>
-                {data.kpis.live_now > 0
-                  ? <span className="inline-flex items-center gap-1.5 font-bold text-rose-600 dark:text-rose-400"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-rose-500" aria-hidden />{data.kpis.live_now} matches live now</span>
-                  : 'No matches live right now'}
-              </ModuleFoot>
+              <CompetitionBody running={data.kpis.ongoing_events ?? 0} upcoming={data.kpis.upcoming_events} live={data.kpis.live_now} liveTo={`${base}/events?when=now`} />
             </Module>
             <Module icon={ClipboardList} title="Admin desk" to={canManage ? (queue[0]?.to ?? `${base}/members`) : undefined} action="Review" bar={waiting > 0 ? 'bg-amber-500' : 'bg-emerald-500'}>
-              <Stat value={waiting} label="Awaiting approval" tone={waiting > 0 ? 'warn' : undefined} />
-              <Stat value={certsPending} label="Certificates pending" />
-              <ModuleFoot>
-                {waiting > 0 && !canManage ? 'Handled by your organisation admins'
-                  : waiting > 0
-                  ? <span className="font-bold text-amber-700 dark:text-amber-300">{waiting === 1 ? '1 request is' : `${waiting} requests are`} waiting on you</span>
-                  : <span className="inline-flex items-center gap-1 font-bold text-emerald-700 dark:text-emerald-300"><CheckCircle2 size={13} aria-hidden />All clear</span>}
-              </ModuleFoot>
+              <DeskBody canManage={canManage} items={[
+                { key: 'approvals', icon: Users, n: waiting, label: waiting === 1 ? 'request awaiting approval' : 'requests awaiting approval', cta: 'Review', to: queue.find((q) => q.key !== 'certificates')?.to ?? `${base}/members`, tone: 'amber' },
+                { key: 'certificates', icon: Award, n: certsPending, label: certsPending === 1 ? 'certificate ready to generate' : 'certificates ready to generate', cta: 'Generate', to: `${base}/certificates`, tone: 'brand' },
+              ]} />
             </Module>
           </>
         )}
@@ -365,24 +353,107 @@ function Module({ icon: Icon, title, to, action, bar, children }: {
   icon: typeof Users; title: string; to?: string; action: string; bar: string; children: React.ReactNode;
 }) {
   return (
-    <section className={cn(ORG_CARD, 'relative p-4 sm:p-5')}>
-      <span className={cn('absolute inset-x-0 top-0 h-1', bar)} aria-hidden />
-      <Icon className="pointer-events-none absolute -bottom-5 -right-4 h-28 w-28 text-slate-100 dark:text-slate-800/70" strokeWidth={1.25} aria-hidden />
+    <section className="relative p-4 sm:p-5">
       <div className="relative flex items-center gap-2.5">
-        <span className={cn(ORG_ICON_TILE, 'h-8 w-8')} aria-hidden><Icon size={15} /></span>
-        <h2 className="flex-1 text-sm font-black uppercase tracking-wider text-slate-700 dark:text-slate-200">{title}</h2>
+        <span className={cn('grid h-7 w-7 shrink-0 place-items-center rounded-lg text-white', bar)} aria-hidden><Icon size={14} /></span>
+        <h2 className="flex-1 text-[13px] font-black uppercase tracking-wider text-slate-700 dark:text-slate-200">{title}</h2>
         {to && <Link to={to} className={ORG_LINK}>{action}<ChevronRight size={14} aria-hidden /></Link>}
       </div>
-      <div className="relative mt-4 grid grid-cols-2 gap-3">{children}</div>
+      <div className="relative mt-3">{children}</div>
     </section>
+  );
+}
+
+/** Roster: the head count, teams beside it, and players per season as small bars. */
+function RosterBody({ players, teams, trend, yoy }: { players: number; teams: number; trend: Dash['trend']; yoy: number | null }) {
+  const bars = trend.slice(-6);
+  const max = Math.max(...bars.map((t) => t.participants), 1);
+  return (
+    <div className="flex items-end gap-4">
+      <div className="min-w-0 flex-1">
+        <div className="text-3xl font-black leading-none tabular-nums text-slate-900 dark:text-slate-100">{players}</div>
+        <div className="mt-1 text-xs font-semibold text-slate-500 dark:text-slate-400">players</div>
+        <div className="mt-2.5 flex flex-wrap gap-1.5">
+          <span className="inline-flex items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-bold text-brand-700 dark:bg-brand-500/15 dark:text-brand-200"><Shield size={11} aria-hidden />{teams} teams</span>
+          {teams > 0 && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">~{Math.round(players / teams)} per team</span>}
+        </div>
+      </div>
+      {bars.length > 1 ? (
+        <div className="shrink-0" title="Players per season">
+          <div className="flex h-14 items-end gap-1">
+            {bars.map((t, i) => (
+              <span key={t.season} title={`${t.label}: ${t.participants}`}
+                className={cn('w-2.5 rounded-t', i === bars.length - 1 ? 'bg-brand-600' : 'bg-brand-200 dark:bg-brand-500/40')}
+                style={{ height: `${Math.max(8, (t.participants / max) * 100)}%` }} />
+            ))}
+          </div>
+          {yoy != null && <div className={cn('mt-1 text-center text-[10px] font-black', yoy >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400')}>{yoy >= 0 ? '+' : ''}{yoy}%</div>}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** Competition: running vs upcoming as one split bar, and live matches as a tappable strip. */
+function CompetitionBody({ running, upcoming, live, liveTo }: { running: number; upcoming: number; live: number; liveTo: string }) {
+  const total = running + upcoming;
+  return (
+    <div className="space-y-3">
+      <div className="flex items-end justify-between gap-3">
+        <div><span className="text-3xl font-black leading-none tabular-nums text-slate-900 dark:text-slate-100">{running}</span><span className="ml-1.5 text-xs font-semibold text-slate-500 dark:text-slate-400">running</span></div>
+        <div className="text-right"><span className="text-lg font-black tabular-nums text-slate-400">{upcoming}</span><span className="ml-1 text-xs font-semibold text-slate-400">upcoming</span></div>
+      </div>
+      <div className="flex h-2 gap-0.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800" title={`${running} running, ${upcoming} upcoming`}>
+        {total > 0 && <>
+          <span className="rounded-l-full bg-sky-500" style={{ width: `${(running / total) * 100}%` }} />
+          <span className="rounded-r-full bg-sky-200 dark:bg-sky-500/40" style={{ width: `${(upcoming / total) * 100}%` }} />
+        </>}
+      </div>
+      {live > 0 ? (
+        <Link to={liveTo} className="flex items-center gap-2 rounded-xl bg-rose-50 px-3 py-2 text-[13px] font-bold text-rose-700 ring-1 ring-rose-100 transition hover:bg-rose-100 dark:bg-rose-500/10 dark:text-rose-300 dark:ring-rose-500/20">
+          <span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-rose-400 opacity-60" /><span className="relative inline-flex h-2 w-2 rounded-full bg-rose-500" /></span>
+          <span className="flex-1">{live} matches live now</span><ChevronRight size={14} aria-hidden />
+        </Link>
+      ) : (
+        <div className="rounded-xl bg-slate-50 px-3 py-2 text-[13px] font-semibold text-slate-500 dark:bg-slate-800/40 dark:text-slate-400">No matches live right now</div>
+      )}
+    </div>
+  );
+}
+
+/** Admin desk: the open jobs as a short to-do list, each with its action; a calm "all clear" when empty. */
+function DeskBody({ items, canManage }: { canManage: boolean; items: Array<{ key: string; icon: typeof Users; n: number | null; label: string; cta: string; to: string; tone: 'amber' | 'brand' }> }) {
+  const open = items.filter((it) => it.n === null || it.n > 0);
+  if (!open.length) {
+    return <div className="flex items-center gap-2 rounded-xl bg-emerald-50 px-3 py-3 text-[13px] font-bold text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300"><CheckCircle2 size={16} aria-hidden />All clear - nothing is waiting.</div>;
+  }
+  return (
+    <ul className="space-y-1.5">
+      {open.map((it) => (
+        <li key={it.key}>
+          <Link to={canManage ? it.to : '#'} onClick={(e) => { if (!canManage) e.preventDefault(); }}
+            className={cn('flex items-center gap-2.5 rounded-xl px-2.5 py-2 ring-1 transition',
+              it.tone === 'amber' ? 'bg-amber-50/70 ring-amber-100 hover:bg-amber-50 dark:bg-amber-500/10 dark:ring-amber-500/20' : 'bg-brand-50/60 ring-brand-100 hover:bg-brand-50 dark:bg-brand-500/10 dark:ring-brand-500/20')}>
+            <span className={cn('grid h-8 w-8 shrink-0 place-items-center rounded-lg', it.tone === 'amber' ? 'bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300' : 'bg-brand-100 text-brand-700 dark:bg-brand-500/20 dark:text-brand-200')} aria-hidden><it.icon size={15} /></span>
+            <span className="min-w-0 flex-1 leading-tight">
+              {it.n === null
+                ? <span className="block h-5 w-10 animate-pulse rounded bg-slate-200/70 dark:bg-slate-700" />
+                : <span className="text-lg font-black tabular-nums text-slate-900 dark:text-slate-100">{it.n}</span>}
+              <span className="block truncate text-[11px] font-semibold text-slate-500 dark:text-slate-400">{it.label}</span>
+            </span>
+            {canManage && <span className={cn('inline-flex shrink-0 items-center gap-0.5 rounded-full px-2.5 py-1 text-[11px] font-bold text-white', it.tone === 'amber' ? 'bg-amber-500' : 'bg-brand-600')}>{it.cta}<ChevronRight size={12} aria-hidden /></span>}
+          </Link>
+        </li>
+      ))}
+      {!canManage && <li className="px-1 text-[11px] text-slate-400">Handled by your organisation admins</li>}
+    </ul>
   );
 }
 
 /** Loading stand-in shaped like a module: bar, header, two figures and a footnote. */
 function ModuleSkeleton({ bar }: { bar: string }) {
   return (
-    <section className={cn(ORG_CARD, 'relative p-4 sm:p-5')} aria-label="Loading">
-      <span className={cn('absolute inset-x-0 top-0 h-1 opacity-40', bar)} aria-hidden />
+    <section className="relative p-4 sm:p-5" aria-label="Loading" data-bar={bar}>
       <div className="flex items-center gap-2.5">
         <span className="h-8 w-8 animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800" />
         <span className="h-3 w-24 animate-pulse rounded bg-slate-100 dark:bg-slate-800" />

@@ -1,14 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { Check } from 'lucide-react';
+import { ArrowLeft, Award, Check, FileText, ListChecks, Users } from 'lucide-react';
 import {
   AWARD_LEVEL, CERTIFICATE_ISSUE_TRIGGER_LABEL, DEFAULT_TEMPLATE_LABEL, isEventWideCategory, RECIPIENT_CATEGORY,
   type AwardLevel, type CertificateIssueTrigger, type RecipientCategory,
 } from '@semp/shared';
 import { useApi, useApiMutation } from '../../../lib/hooks';
 import { api } from '../../../lib/api';
-import { Badge, Button, Checkbox, Modal, Select, Spinner, cn, toast } from '../../../components/ui';
+import { Badge, Checkbox, Modal, PILL_PICK, Skeleton, cn, toast } from '../../../components/ui';
 import type { BadgeTone } from '../../../components/ui';
+import { PickList } from '../../../components/PickList';
+import { ChoiceCards, MODAL_HINT, MODAL_LABEL, ModalFooter, ModalPreview } from '../../../features/organization/ModalParts';
 import type { Template } from './shared';
 
 // The Recipients -> Templates -> Review wizard (replacing the old one-shot "pick a
@@ -75,12 +77,27 @@ const AWARD_LEVEL_LABEL: Record<AwardLevel, string> = {
   match: 'Match awards', tournament_sport: 'Sport awards', tournament: 'Tournament awards', championship: 'Event awards',
 };
 
+/* ----------------------------- Shared styling ----------------------------- */
+
+const MODAL_TITLE = 'Generate certificates';
+const PICK = cn(PILL_PICK, 'w-full !h-10');
+const CARD = 'rounded-2xl ring-1 ring-slate-200 dark:ring-slate-800';
+/** Same look as ModalFooter's pills, for the Back and Done buttons it does not offer. */
+const PILL_GHOST = 'inline-flex h-9 shrink-0 items-center gap-1 rounded-full px-3.5 text-[13px] font-bold text-slate-600 ring-1 ring-slate-200 transition hover:bg-slate-50 dark:text-slate-300 dark:ring-slate-700 dark:hover:bg-slate-800';
+const PILL_PRIMARY = 'inline-flex h-9 items-center rounded-full bg-brand-600 px-4 text-[13px] font-bold text-white shadow-sm shadow-brand-900/20 transition hover:bg-brand-700';
+const NOTICE = {
+  amber: { box: 'rounded-2xl bg-amber-50 p-3.5 ring-1 ring-amber-100 dark:bg-amber-500/10 dark:ring-amber-500/20', title: 'font-semibold text-amber-900 dark:text-amber-300', body: 'mt-0.5 text-sm text-amber-800/80 dark:text-amber-300/70' },
+  sky: { box: 'rounded-2xl bg-sky-50 p-3.5 ring-1 ring-sky-100 dark:bg-sky-500/10 dark:ring-sky-500/20', title: 'font-semibold text-sky-900 dark:text-sky-300', body: 'mt-0.5 text-sm text-sky-800/80 dark:text-sky-300/70' },
+};
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
 /* ----------------------------- Wizard chrome ----------------------------- */
 
 const STEP_LABELS = [
-  { label: 'Recipients', desc: 'Scope and categories' },
-  { label: 'Templates', desc: 'Artwork and rules' },
-  { label: 'Review', desc: 'Confirm the list' },
+  { label: 'Recipients', desc: 'Scope and categories', icon: <Users size={15} /> },
+  { label: 'Templates', desc: 'Artwork and rules', icon: <FileText size={15} /> },
+  { label: 'Review', desc: 'Confirm the list', icon: <ListChecks size={15} /> },
 ];
 
 function WizardStepper({ current }: { current: number }) {
@@ -108,7 +125,8 @@ function WizardStepper({ current }: { current: number }) {
               {done ? <Check className="h-4 w-4" strokeWidth={3} /> : String(i + 1).padStart(2, '0')}
             </span>
             <span className={cn('whitespace-nowrap text-sm font-bold', active || done ? 'text-slate-900 dark:text-slate-100' : 'text-slate-400 dark:text-slate-500')}>{s.label}</span>
-            <span className="whitespace-nowrap text-xs text-slate-400 dark:text-slate-500">{s.desc}</span>
+            {/* Hidden on phones so three columns fit 412px without scrolling sideways. */}
+            <span className="hidden whitespace-nowrap text-xs text-slate-400 sm:block dark:text-slate-500">{s.desc}</span>
           </li>
         );
       })}
@@ -116,12 +134,29 @@ function WizardStepper({ current }: { current: number }) {
   );
 }
 
-const SectionLabel = ({ children, action }: { children: string; action?: React.ReactNode }) => (
-  <div className="flex items-center justify-between">
-    <div className="text-[11px] font-bold uppercase tracking-[0.12em] text-slate-400 dark:text-slate-500">{children}</div>
-    {action}
-  </div>
-);
+/** A labelled block of the wizard: uppercase label, optional action, optional hint below. */
+function Section({ title, action, hint, children }: { title: string; action?: ReactNode; hint?: ReactNode; children: ReactNode }) {
+  return (
+    <section>
+      <div className="flex items-center justify-between gap-2">
+        <span className={MODAL_LABEL}>{title}</span>
+        {action}
+      </div>
+      {children}
+      {hint && <p className={MODAL_HINT}>{hint}</p>}
+    </section>
+  );
+}
+
+/** A PickList with its field label; `locked` greys it out until the parent filter is set. */
+function Field({ label, locked, children }: { label: string; locked?: boolean; children: ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <span className={MODAL_LABEL}>{label}</span>
+      <div className={cn(locked && 'pointer-events-none opacity-50')} aria-disabled={locked || undefined}>{children}</div>
+    </div>
+  );
+}
 
 /* ----------------------------- Recipients step ----------------------------- */
 
@@ -140,12 +175,11 @@ function CategoryCountPill({ orgId, championshipId, category, filters, tone, onC
   const fresh = rows.length - already;
   // Reported up so the footer can total the run before Review, not only on it.
   useEffect(() => { if (data?.rows) onCount({ total: rows.length, already }); }, [data]);
+  if (isLoading) return <Skeleton className="h-5 w-14" rounded="rounded-full" />;
   return (
     <span className="flex shrink-0 flex-wrap items-center gap-1.5">
-      <Badge tone={isLoading ? 'slate' : fresh > 0 ? tone : 'slate'} className="uppercase tracking-wide">
-        {isLoading ? '…' : `${fresh} new`}
-      </Badge>
-      {!isLoading && already > 0 && (
+      <Badge tone={fresh > 0 ? tone : 'slate'} className="uppercase tracking-wide">{fresh} new</Badge>
+      {already > 0 && (
         <span className="text-[11px] text-slate-400 dark:text-slate-500">{already} already certified</span>
       )}
     </span>
@@ -175,58 +209,51 @@ function RecipientsStep({ orgId, championship, filters, setFilter, enabled, onTo
 
   return (
     <div className="grid gap-5">
-      <div>
-        <SectionLabel>Scope this run</SectionLabel>
-        <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <label className="grid gap-1 text-xs">
-            <span className="font-medium text-slate-600 dark:text-slate-400">Game</span>
-            <Select value={filters.sportId} onChange={(e) => setFilter({ sportId: e.target.value, tournamentDisciplineId: '', teamId: '' })}>
-              {!sportScope && <option value="">All games</option>}
-              {sportOptions.map((ts: any) => <option key={ts.sport_id} value={ts.sport_id}>{sportName.get(ts.sport_id) ?? '-'}</option>)}
-            </Select>
-          </label>
-          <label className="grid gap-1 text-xs">
-            <span className="font-medium text-slate-600 dark:text-slate-400">Discipline</span>
-            <Select value={filters.tournamentDisciplineId} onChange={(e) => setFilter({ tournamentDisciplineId: e.target.value, teamId: '' })} disabled={!filters.sportId}>
-              <option value="">All disciplines</option>
-              {disciplineRows.map((d: any) => <option key={d.id} value={d.id}>{d.disciplines?.name ?? 'Discipline'}</option>)}
-            </Select>
-          </label>
-          <label className="grid gap-1 text-xs">
-            <span className="font-medium text-slate-600 dark:text-slate-400">Team</span>
-            <Select value={filters.teamId} onChange={(e) => setFilter({ teamId: e.target.value })} disabled={!filters.tournamentDisciplineId}>
-              <option value="">All teams</option>
-              {teamRows.map((t: any) => <option key={t.id} value={t.id}>{t.name}</option>)}
-            </Select>
-          </label>
+      <Section title="Scope this run" hint="Team only narrows Winners, Awards, Participation and Coaches - Organising team and Officials are event-wide.">
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+          <Field label="Game">
+            <PickList className={PICK} ariaLabel="Game" searchPlaceholder="Search games" value={filters.sportId}
+              onChange={(v) => setFilter({ sportId: v, tournamentDisciplineId: '', teamId: '' })}
+              options={[
+                ...(!sportScope ? [{ value: '', label: 'All games' }] : []),
+                ...sportOptions.map((ts: any) => ({ value: ts.sport_id, label: sportName.get(ts.sport_id) ?? '-' })),
+              ]} />
+          </Field>
+          <Field label="Discipline" locked={!filters.sportId}>
+            <PickList className={PICK} ariaLabel="Discipline" searchPlaceholder="Search disciplines" value={filters.tournamentDisciplineId}
+              onChange={(v) => setFilter({ tournamentDisciplineId: v, teamId: '' })}
+              options={[{ value: '', label: 'All disciplines' }, ...disciplineRows.map((d: any) => ({ value: d.id, label: d.disciplines?.name ?? 'Discipline' }))]} />
+          </Field>
+          <Field label="Team" locked={!filters.tournamentDisciplineId}>
+            <PickList className={PICK} ariaLabel="Team" searchPlaceholder="Search teams" value={filters.teamId}
+              onChange={(v) => setFilter({ teamId: v })}
+              options={[{ value: '', label: 'All teams' }, ...teamRows.map((t: any) => ({ value: t.id, label: t.name }))]} />
+          </Field>
         </div>
-        <p className="mt-1.5 text-xs text-slate-400 dark:text-slate-500">
-          Team only narrows Winners, Awards, Participation and Coaches - Organising team and Officials are event-wide.
-        </p>
-        {enabled.awards && (
-          <label className="mt-3 grid max-w-xs gap-1 text-xs">
-            <span className="font-medium text-slate-600 dark:text-slate-400">Special awards</span>
-            <Select value={filters.awardLevel} data-qa="award-level-filter" onChange={(e) => setFilter({ awardLevel: e.target.value as Filters['awardLevel'] })}>
-              <option value="">All award levels</option>
-              {AWARD_LEVEL.map((l) => <option key={l} value={l}>{AWARD_LEVEL_LABEL[l]}</option>)}
-            </Select>
-          </label>
-        )}
-      </div>
+      </Section>
 
-      <div>
-        <SectionLabel action={
-          <button type="button" onClick={onSelectAll} className="text-xs font-semibold text-brand-600 hover:text-brand-700 dark:text-brand-400">
-            {allSelected ? 'Clear all' : 'Select all'}
-          </button>
-        }>Who gets certified</SectionLabel>
-        <div className="mt-2 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+      {enabled.awards && (
+        <Section title="Special award level">
+          <div data-qa="award-level-filter">
+            <ChoiceCards<Filters['awardLevel']> label="Special award level" value={filters.awardLevel}
+              onChange={(v) => setFilter({ awardLevel: v })}
+              options={[{ value: '', label: 'All levels' }, ...AWARD_LEVEL.map((l) => ({ value: l, label: AWARD_LEVEL_LABEL[l] }))]} />
+          </div>
+        </Section>
+      )}
+
+      <Section title="Who gets certified" action={
+        <button type="button" onClick={onSelectAll} className="rounded-full px-2 py-0.5 text-xs font-bold text-brand-600 hover:bg-brand-50 hover:text-brand-700 dark:text-brand-400 dark:hover:bg-brand-500/10">
+          {allSelected ? 'Clear all' : 'Select all'}
+        </button>
+      }>
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
           {categories.map((c) => {
             const meta = CATEGORY_META[c];
             return (
               <label key={c} className={cn(
-                'grid cursor-pointer gap-1 rounded-xl border p-3.5 transition-colors',
-                enabled[c] ? 'border-brand-200 bg-brand-50/40 dark:border-brand-500/30 dark:bg-brand-500/5' : 'border-slate-200 dark:border-slate-800',
+                'grid min-w-0 cursor-pointer gap-1 rounded-2xl p-3.5 ring-1 transition',
+                enabled[c] ? 'bg-brand-50/50 ring-brand-300 dark:bg-brand-500/10 dark:ring-brand-500/40' : 'bg-white ring-slate-200 hover:ring-slate-300 dark:bg-slate-900 dark:ring-slate-800',
               )}>
                 <div className="flex items-start gap-2.5">
                   <Checkbox checked={enabled[c]} onChange={() => onToggleCategory(c)} />
@@ -238,13 +265,13 @@ function RecipientsStep({ orgId, championship, filters, setFilter, enabled, onTo
                     />
                   </span>
                 </div>
-                <p className="pl-6 text-sm text-slate-500 dark:text-slate-400">{meta.desc}</p>
+                <p className="pl-6 text-[13px] text-slate-500 dark:text-slate-400">{meta.desc}</p>
                 <p className="pl-6 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">{meta.source}</p>
               </label>
             );
           })}
         </div>
-      </div>
+      </Section>
     </div>
   );
 }
@@ -258,19 +285,21 @@ function TemplatesStep({ orgId, enabledCategories, templates, hasDefault, missin
   trigger: Record<RecipientCategory, Trigger>; setTrigger: (c: RecipientCategory, v: Trigger) => void;
   hasDeferred: boolean;
 }) {
+  // With no default, '' stays unpicked and the placeholder asks for a choice.
+  const templateOptions = [
+    ...(hasDefault ? [{ value: '', label: DEFAULT_TEMPLATE_LABEL }] : []),
+    ...templates.map((t) => ({ value: t.id, label: t.name, hint: t.is_default ? 'Default' : undefined })),
+  ];
   return (
     <div className="grid gap-4">
-      <p className="text-sm text-slate-500 dark:text-slate-400">
-        One template and one issuing rule per category, for this event only.
-      </p>
       {/* Said here, before Generate - otherwise the run "succeeds" with 0 issued and
           the reason only appears afterwards, once per category. */}
       {missingTemplate.length > 0 && (
-        <div className="rounded-xl bg-amber-50 p-3.5 dark:bg-amber-500/10">
-          <div className="font-semibold text-amber-900 dark:text-amber-300">
+        <div className={NOTICE.amber.box}>
+          <div className={NOTICE.amber.title}>
             {templates.length ? 'No default template set' : 'No certificate template yet'}
           </div>
-          <p className="mt-0.5 text-sm text-amber-800/80 dark:text-amber-300/70">
+          <p className={NOTICE.amber.body}>
             {templates.length
               ? `Pick a template for ${missingTemplate.map((c) => CATEGORY_META[c].label).join(', ')}, or mark one as the default.`
               : 'There is nothing to issue from. Create one from a starter design, then come back to generate.'}
@@ -283,37 +312,36 @@ function TemplatesStep({ orgId, enabledCategories, templates, hasDefault, missin
           </Link>
         </div>
       )}
-      <div className="grid gap-2.5">
-        {enabledCategories.map((c) => {
-          const meta = CATEGORY_META[c];
-          return (
-            <div key={c} className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 p-3.5 sm:grid-cols-[1fr_auto] sm:items-center dark:border-slate-800">
-              <div>
-                <div className="font-semibold text-slate-900 dark:text-slate-100">{meta.label}</div>
+      <Section title="Template and rule per category" hint="One template and one issuing rule per category, for this event only.">
+        <div className="grid gap-2.5">
+          {enabledCategories.map((c) => {
+            const meta = CATEGORY_META[c];
+            return (
+              <div key={c} className={cn(CARD, 'grid grid-cols-1 gap-3 p-3.5 sm:grid-cols-[minmax(0,1fr)_minmax(0,380px)] sm:items-end')}>
+                <div className="min-w-0 sm:pb-2.5">
+                  <div className="font-semibold text-slate-900 dark:text-slate-100">{meta.label}</div>
+                  <div className="truncate text-[12px] text-slate-500 dark:text-slate-400">{meta.source}</div>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <Field label="Template">
+                    <PickList className={PICK} ariaLabel={`${meta.label} template`} searchPlaceholder="Search templates"
+                      placeholder="Choose a template" value={templateId[c] ?? ''} onChange={(v) => setTemplateId(c, v)}
+                      options={templateOptions} />
+                  </Field>
+                  <Field label="Issuing rule">
+                    <PickList className={PICK} ariaLabel={`${meta.label} issuing rule`} value={trigger[c]}
+                      onChange={(v) => setTrigger(c, v as Trigger)} options={TRIGGER_OPTIONS} />
+                  </Field>
+                </div>
               </div>
-              <div className="grid grid-cols-2 gap-2 sm:w-[380px]">
-                <label className="grid gap-1 text-xs">
-                  <span className="font-medium text-slate-600 dark:text-slate-400">Template</span>
-                  <Select value={templateId[c] ?? ''} onChange={(e) => setTemplateId(c, e.target.value)}>
-                    <option value="">{hasDefault ? DEFAULT_TEMPLATE_LABEL : 'Choose a template'}</option>
-                    {templates.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-                  </Select>
-                </label>
-                <label className="grid gap-1 text-xs">
-                  <span className="font-medium text-slate-600 dark:text-slate-400">Issuing rule</span>
-                  <Select value={trigger[c]} onChange={(e) => setTrigger(c, e.target.value as Trigger)}>
-                    {TRIGGER_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-                  </Select>
-                </label>
-              </div>
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      </Section>
       {hasDeferred && (
-        <div className="rounded-xl bg-sky-50 p-3.5 dark:bg-sky-500/10">
-          <div className="font-semibold text-sky-900 dark:text-sky-300">Automated rules aren't wired up yet</div>
-          <p className="mt-0.5 text-sm text-sky-800/80 dark:text-sky-300/70">
+        <div className={NOTICE.sky.box}>
+          <div className={NOTICE.sky.title}>Automated rules aren't wired up yet</div>
+          <p className={NOTICE.sky.body}>
             A category set to a rule other than "Manual run only" will be skipped when you click Generate, rather than
             issue on its own - set it back to manual to include it in this run.
           </p>
@@ -341,30 +369,37 @@ function CategoryReview({ orgId, championshipId, category, filters, templateName
   const rows = data?.rows ?? [];
   useEffect(() => { if (data?.rows) onSeed(data.rows); }, [data]);
 
-  if (isLoading) return <div className="flex items-center gap-2 py-3 text-sm text-slate-500"><Spinner /> Loading {meta.label.toLowerCase()}…</div>;
+  if (isLoading) {
+    return (
+      <div className={cn(CARD, 'grid gap-2.5 p-3.5')} aria-label={`Loading ${meta.label.toLowerCase()}`}>
+        <Skeleton className="h-3 w-40" />
+        {[0, 1, 2].map((i) => <Skeleton key={i} className="h-4 w-full" />)}
+      </div>
+    );
+  }
   if (!rows.length) return null;
   const included = rows.filter((r) => !excluded.has(r.key)).length;
 
   return (
-    <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-800">
-      <div className="flex items-center justify-between bg-slate-50 px-3.5 py-2 dark:bg-slate-800/60">
-        <span className="text-[11px] font-bold uppercase tracking-[0.1em] text-slate-500 dark:text-slate-400">
+    <div className={cn(CARD, 'overflow-hidden')}>
+      <div className="flex items-center justify-between gap-3 bg-slate-50 px-3.5 py-2 dark:bg-slate-800/60">
+        <span className="shrink-0 text-[11px] font-bold uppercase tracking-[0.1em] text-slate-500 dark:text-slate-400">
           {meta.label} <span className="font-normal normal-case text-slate-400">{included} of {rows.length}</span>
         </span>
-        <span className="text-xs text-slate-400 dark:text-slate-500">{templateName} · {triggerLabel}</span>
+        <span className="min-w-0 truncate text-xs text-slate-400 dark:text-slate-500">{templateName} · {triggerLabel}</span>
       </div>
       <div className="divide-y divide-slate-100 dark:divide-slate-800">
         {rows.map((r) => {
           const isExcluded = excluded.has(r.key);
           return (
-            <label key={r.key} data-qa="review-row" className={cn('flex items-center gap-3 px-3.5 py-2.5 text-sm', isExcluded && 'opacity-45')}>
+            <label key={r.key} data-qa="review-row" className={cn('flex cursor-pointer items-center gap-3 px-3.5 py-2.5 text-sm hover:bg-slate-50/60 dark:hover:bg-slate-800/30', isExcluded && 'opacity-45')}>
               <Checkbox checked={!isExcluded} onChange={() => onToggle(r.key, r.already_issued)} />
-              <span className="w-40 shrink-0 truncate font-semibold text-slate-800 dark:text-slate-200">{r.name}</span>
+              <span className="w-28 shrink-0 truncate font-semibold text-slate-800 sm:w-40 dark:text-slate-200">{r.name}</span>
               <span className="min-w-0 flex-1 truncate text-slate-600 dark:text-slate-400">
                 {r.title}
                 {r.scope && <span className="text-slate-400 dark:text-slate-500"> · {r.scope}{r.team ? ` · ${r.team}` : ''}</span>}
               </span>
-              <span className="shrink-0 text-xs text-slate-400 dark:text-slate-500">
+              <span className="max-w-[30%] shrink-0 truncate text-xs text-slate-400 dark:text-slate-500">
                 {r.already_issued ? 'already certified' : r.sport ?? ''}
               </span>
             </label>
@@ -473,6 +508,7 @@ function Wizard({ orgId, championship, templates, templatesLoading, onClose, inv
     if (!count) return n;
     return n + count.total - (seeded.has(c) ? excludedFor(c).size : count.already);
   }, 0);
+  const runTotal = Math.max(scopeTotal, 0);
 
   // "Default template" only issues if the organisation has one. Unknown while loading,
   // so nothing is flagged until the list has arrived.
@@ -489,49 +525,46 @@ function Wizard({ orgId, championship, templates, templatesLoading, onClose, inv
         ? 'Templates and rules apply to this event'
         : `${totalExcluded} excluded from this run`;
 
+  // Back sits in the note slot, so the footer keeps ModalFooter's Cancel + primary pills.
+  const note = (
+    <span className="flex min-w-0 items-center gap-2.5">
+      {step > 0 && (
+        <button type="button" onClick={() => setStep((s) => s - 1)} disabled={running} className={cn(PILL_GHOST, 'disabled:opacity-50')}>
+          <ArrowLeft size={14} aria-hidden />Back
+        </button>
+      )}
+      <span className="min-w-0">
+        <span className="block font-bold text-slate-900 dark:text-slate-100">
+          {step === 2 ? `Generates ${plural(runTotal, 'certificate')}` : `${plural(runTotal, 'certificate')} in this run`}
+        </span>
+        <span className="block truncate font-normal text-slate-400 dark:text-slate-500">{footerLine2}</span>
+      </span>
+    </span>
+  );
+
+  const footer = outcome ? (
+    <div className="flex w-full flex-wrap items-center gap-2">
+      <span className="min-w-0 flex-1 truncate text-xs text-slate-500 dark:text-slate-400">{footerLine2}</span>
+      <button type="button" onClick={onClose} className={PILL_PRIMARY}>Done</button>
+    </div>
+  ) : step === 0 ? (
+    <ModalFooter onCancel={onClose} onConfirm={() => setStep(1)} disabled={!enabledCategories.length} confirmLabel="Continue" note={note} />
+  ) : step === 1 ? (
+    <ModalFooter onCancel={onClose} onConfirm={() => setStep(2)} disabled={missingTemplate.length > 0} confirmLabel="Continue" note={note} />
+  ) : (
+    <ModalFooter onCancel={onClose} onConfirm={onGenerate} disabled={!enabledManualCategories.length} busy={running}
+      busyLabel="Generating..." confirmLabel={`Generate ${runTotal}`} icon={<Award size={14} aria-hidden />} note={note} />
+  );
+
   return (
-    <Modal
-      title="Generate certificates"
-      onClose={onClose}
-      size="4xl"
-      banner={
-        <div>
-          <span className="text-lg font-bold text-white">Generate certificates</span>
-          <div className="text-xs text-white/70">{championship.name}</div>
-        </div>
-      }
-      dismissible={false}
-      footer={
-        <div className="flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <div className="font-bold text-slate-900 dark:text-slate-100">
-              {outcome ? `${totalIssued} certificates issued` : `${Math.max(scopeTotal, 0)} certificates in this run`}
-            </div>
-            <div className="truncate text-xs text-slate-400 dark:text-slate-500">{footerLine2}</div>
-          </div>
-          <div className="flex shrink-0 items-center gap-2">
-            {!outcome && step > 0 && (
-              <Button variant="ghost" size="lg" onClick={() => setStep((s) => s - 1)}>Back</Button>
-            )}
-            {outcome ? (
-              <Button size="lg" onClick={onClose}>Done</Button>
-            ) : step === 0 ? (
-              <Button size="lg" onClick={() => setStep(1)} disabled={!enabledCategories.length}>Continue</Button>
-            ) : step === 1 ? (
-              <Button size="lg" onClick={() => setStep(2)} disabled={missingTemplate.length > 0}>Continue</Button>
-            ) : (
-              <Button size="lg" onClick={onGenerate} disabled={running || !enabledManualCategories.length}>
-                {running ? 'Generating…' : `Generate ${Math.max(scopeTotal, 0)}`}
-              </Button>
-            )}
-          </div>
-        </div>
-      }
-    >
+    <Modal title={MODAL_TITLE} onClose={onClose} size="3xl" dismissible={false} footer={footer}>
+      <ModalPreview badge={<Award size={20} aria-hidden />} title={championship.name}
+        sub={outcome ? `${plural(totalIssued, 'certificate')} issued` : `Step ${step + 1} of ${STEP_LABELS.length} - ${STEP_LABELS[step].desc.toLowerCase()}`} />
+
       {!outcome && <div className="mb-5"><WizardStepper current={step} /></div>}
 
       {outcome ? (
-        <div className="grid gap-1 py-6 text-center">
+        <div className="grid gap-1 py-4 text-center">
           <div className="mx-auto mb-2 grid h-14 w-14 place-items-center rounded-full bg-emerald-100 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-400">
             <Check size={26} />
           </div>
@@ -539,11 +572,11 @@ function Wizard({ orgId, championship, templates, templatesLoading, onClose, inv
           <p className="mx-auto max-w-md text-sm text-slate-500 dark:text-slate-400">
             Serials assigned and QR verification is live.{totalSkipped ? ` ${totalSkipped} recipients were skipped because they already hold the same honour.` : ''}
           </p>
-          <div className="mt-4 grid gap-1.5 text-left">
+          <div className={cn(CARD, 'mt-4 divide-y divide-slate-100 overflow-hidden text-left dark:divide-slate-800')}>
             {Object.entries(outcome).map(([category, r]) => (
-              <div key={category} className="flex items-center justify-between rounded-md border border-slate-200 px-3 py-2 text-sm dark:border-slate-800">
-                <span className="font-medium text-slate-700 dark:text-slate-300">{CATEGORY_META[category as RecipientCategory].label}</span>
-                <span className="text-slate-500 dark:text-slate-400">{r.issued} issued{r.skipped ? `, ${r.skipped} skipped` : ''}{r.note ? ` - ${r.note}` : ''}</span>
+              <div key={category} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 px-3.5 py-2.5 text-sm">
+                <span className="font-semibold text-slate-700 dark:text-slate-300">{CATEGORY_META[category as RecipientCategory].label}</span>
+                <span className="min-w-0 text-slate-500 dark:text-slate-400">{r.issued} issued{r.skipped ? `, ${r.skipped} skipped` : ''}{r.note ? ` - ${r.note}` : ''}</span>
               </div>
             ))}
           </div>
@@ -563,17 +596,14 @@ function Wizard({ orgId, championship, templates, templatesLoading, onClose, inv
           hasDeferred={enabledDeferredCategories.length > 0}
         />
       ) : (
-        <div className="grid gap-4">
-          <div className="flex items-center justify-between">
-            <p className="text-sm text-slate-500 dark:text-slate-400">Uncheck anyone who should not receive a certificate in this run.</p>
-            <span className="shrink-0 text-xs text-slate-400">{totalExcluded} excluded</span>
-          </div>
-          {enabledDeferredCategories.length > 0 && (
-            <p className="rounded-md bg-sky-50 px-3 py-2 text-xs text-sky-800 dark:bg-sky-500/10 dark:text-sky-300/80">
-              {enabledDeferredCategories.map((c) => CATEGORY_META[c].label).join(', ')} - set to an automatic issuing rule, so not included in this manual run.
-            </p>
-          )}
+        <Section title="Review the list" action={<span className="shrink-0 text-xs text-slate-400">{totalExcluded} excluded</span>}>
           <div className="grid gap-3">
+            <p className="text-[13px] text-slate-500 dark:text-slate-400">Uncheck anyone who should not receive a certificate in this run.</p>
+            {enabledDeferredCategories.length > 0 && (
+              <p className="rounded-xl bg-sky-50 px-3 py-2 text-xs text-sky-800 dark:bg-sky-500/10 dark:text-sky-300/80">
+                {enabledDeferredCategories.map((c) => CATEGORY_META[c].label).join(', ')} - set to an automatic issuing rule, so not included in this manual run.
+              </p>
+            )}
             {enabledManualCategories.map((c) => (
               <CategoryReview
                 key={c} category={c} orgId={orgId} championshipId={championship.id} filters={filters}
@@ -588,11 +618,13 @@ function Wizard({ orgId, championship, templates, templatesLoading, onClose, inv
               />
             ))}
           </div>
-        </div>
+        </Section>
       )}
     </Modal>
   );
 }
+
+/* ----------------------------- Event picker ----------------------------- */
 
 export function GenerateModal({ orgId, championship, templates, templatesLoading = false, onClose, invalidate, sportScope }: {
   orgId: string; championship?: Champ; templates: Template[]; templatesLoading?: boolean;
@@ -601,6 +633,7 @@ export function GenerateModal({ orgId, championship, templates, templatesLoading
   sportScope?: string[];
 }) {
   const [champId, setChampId] = useState('');
+  const [started, setStarted] = useState(false);
   const champs = useApi<{ rows: Array<{ id: string; name: string; pending: number }> }>(
     championship ? null : `/organizations/${orgId}/certificates/pending-by-event`,
   );
@@ -613,16 +646,50 @@ export function GenerateModal({ orgId, championship, templates, templatesLoading
     // an event with a flat 0 is noise, not a choice.
     const withPending = (champs.data?.rows ?? []).filter((c) => c.pending > 0);
     const picked = withPending.find((c) => c.id === champId);
-    if (picked) return <Wizard orgId={orgId} championship={picked} templates={templates} templatesLoading={templatesLoading} onClose={onClose} invalidate={invalidate} />;
+    if (picked && started) return <Wizard orgId={orgId} championship={picked} templates={templates} templatesLoading={templatesLoading} onClose={onClose} invalidate={invalidate} />;
     return (
-      <Modal title="Generate certificates" onClose={onClose} footer={<Button variant="ghost" onClick={onClose}>Cancel</Button>}>
-        <label className="grid gap-1 text-sm">
-          <span className="font-medium text-slate-700 dark:text-slate-300">Championship</span>
-          <Select value={champId} onChange={(e) => setChampId(e.target.value)}>
-            <option value="">Choose a championship…</option>
-            {withPending.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.pending})</option>)}
-          </Select>
-        </label>
+      <Modal title={MODAL_TITLE} onClose={onClose}
+        footer={<ModalFooter onCancel={onClose} onConfirm={() => setStarted(true)} disabled={!picked} confirmLabel="Continue"
+          note={picked ? `${picked.pending} waiting in this event` : undefined} />}>
+        <div className="grid gap-4">
+          <div>
+            <span className={MODAL_LABEL}>Championship</span>
+            {champs.isLoading ? (
+              <Skeleton className="h-10 w-full" rounded="rounded-full" />
+            ) : withPending.length ? (
+              <PickList className={PICK} ariaLabel="Championship" placeholder="Choose a championship..." searchPlaceholder="Search events"
+                value={champId} onChange={setChampId}
+                options={withPending.map((c) => ({ value: c.id, label: c.name, hint: `${c.pending} waiting` }))} />
+            ) : (
+              <p className="rounded-full bg-slate-50 px-4 py-2.5 text-[13px] text-slate-500 dark:bg-slate-800/40 dark:text-slate-400">No event has certificates waiting right now.</p>
+            )}
+          </div>
+
+          {picked ? (
+            <Section title="What happens next">
+              <ol className="grid gap-2">
+                {STEP_LABELS.map((s, i) => (
+                  <li key={s.label} className={cn(CARD, 'flex items-center gap-3 p-3')}>
+                    <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300" aria-hidden>{s.icon}</span>
+                    <span className="min-w-0">
+                      <span className="block text-sm font-bold text-slate-900 dark:text-slate-100">{i + 1}. {s.label}</span>
+                      <span className="block text-[12px] text-slate-500 dark:text-slate-400">{s.desc}</span>
+                    </span>
+                  </li>
+                ))}
+              </ol>
+            </Section>
+          ) : !champs.isLoading && (
+            <div className="flex items-center gap-3 rounded-2xl border border-dashed border-slate-200 p-4 dark:border-slate-700">
+              <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-300" aria-hidden><Award size={18} /></span>
+              <p className="text-[13px] text-slate-500 dark:text-slate-400">
+                {withPending.length
+                  ? 'Pick an event to start. You choose who gets certificates and the template for each, then review the list before anything is issued.'
+                  : 'Certificates show up here once an event has results, rosters or staff to certify.'}
+              </p>
+            </div>
+          )}
+        </div>
       </Modal>
     );
   }

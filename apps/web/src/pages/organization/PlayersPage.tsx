@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowRight, BadgeCheck, Building2, ChevronDown, ChevronRight, ChevronUp, Clock, Layers, LayoutGrid, List, MapPinOff, Pencil, Upload, UserMinus, UserPlus, Users, X } from 'lucide-react';
+import { ArrowRight, BadgeCheck, Building2, Check, ChevronDown, ChevronRight, ChevronUp, Clock, Layers, LayoutGrid, List, MapPinOff, Pencil, Upload, UserMinus, UserPlus, Users, X, Maximize2 } from 'lucide-react';
 import { ViewTabs } from '../../features/schedule/ScheduleParts';
 import { useAuth } from '../../lib/auth';
 import { useApi, useTableControls } from '../../lib/hooks';
@@ -68,50 +69,148 @@ function PlacementModal({ orgId, person, units, labels, onClose, onSaved }: {
     } finally { setBusy(false); }
   };
 
+  // Campuses with their teams under them; teams are matched to their campus by name.
+  const [q, setQ] = useState('');
+  const needle = q.trim().toLowerCase();
+  const campuses = units.filter((u) => u.type === 'campus');
+  const groups = campuses.map((c) => ({
+    campus: c,
+    teams: units.filter((u) => u.type !== 'campus' && u.parent?.name === c.name),
+  })).map((g) => ({
+    ...g,
+    teams: needle ? g.teams.filter((t) => t.name.toLowerCase().includes(needle)) : g.teams,
+  })).filter((g) => !needle || g.campus.name.toLowerCase().includes(needle) || g.teams.length > 0);
+  const initials = (person.name ?? '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
+  const check = (on: boolean) => (
+    <span className={cn('grid h-5 w-5 shrink-0 place-items-center rounded-md transition', on ? 'bg-brand-600 text-white' : 'bg-white ring-1 ring-slate-300 dark:bg-slate-900 dark:ring-slate-600')} aria-hidden>
+      {on && <Check size={12} strokeWidth={3} />}
+    </span>
+  );
+
   return (
     <Modal
-      title={`Where does ${person.name ?? 'this person'} belong?`}
+      title="Place in campus and teams"
       onClose={onClose}
       footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save'}</Button>
-        </>
+        <div className="flex w-full items-center gap-2">
+          <span className="min-w-0 flex-1 truncate text-xs font-semibold text-slate-500 dark:text-slate-400">{chosen.size} selected</span>
+          <button type="button" onClick={onClose}
+            className="inline-flex h-9 items-center rounded-full px-4 text-[13px] font-bold text-slate-600 ring-1 ring-slate-200 transition hover:bg-slate-50 dark:text-slate-300 dark:ring-slate-700 dark:hover:bg-slate-800">Cancel</button>
+          <button type="button" onClick={save} disabled={busy}
+            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-brand-600 px-4 text-[13px] font-bold text-white shadow-sm shadow-brand-900/20 transition hover:bg-brand-700 disabled:opacity-50">
+            <Check size={14} strokeWidth={2.75} aria-hidden />{busy ? 'Saving...' : 'Save placement'}
+          </button>
+        </div>
       }
     >
-      <p className="mb-3 text-[13px] leading-relaxed text-slate-600 dark:text-slate-300">
-        Tick every {labels.campus.toLowerCase()} and {labels.department.toLowerCase()} they are part of.
-        They can be picked for a squad of any of them, and only those.
-      </p>
+      {/* Who is being placed, and the rule in one line. */}
+      <div className="mb-3 flex items-center gap-3 rounded-2xl bg-gradient-to-br from-brand-50 to-white p-3 ring-1 ring-brand-100 dark:from-brand-500/10 dark:to-slate-900 dark:ring-brand-500/20">
+        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand-600 text-xs font-black text-white" aria-hidden>{initials}</span>
+        <div className="min-w-0">
+          <div className="truncate text-sm font-black text-slate-900 dark:text-slate-100">{person.name ?? 'This person'}</div>
+          <div className="text-[12px] text-slate-500 dark:text-slate-400">They can only be picked for squads of what you tick here.</div>
+        </div>
+      </div>
+
       {units.length === 0 ? (
         <p className="text-sm text-slate-500 dark:text-slate-400">
           No {labels.campus.toLowerCase()} exists yet - add one on the Campuses &amp; Units screen.
         </p>
       ) : (
-        <div className="grid max-h-[24rem] gap-1 overflow-y-auto">
-          {units.map((u) => (
-            <label
-              key={u.id}
-              className={cn(
-                'flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-[13.5px] transition',
-                chosen.has(u.id)
-                  ? 'border-brand-300 bg-brand-50 dark:border-brand-700 dark:bg-brand-900/25'
-                  : 'border-slate-200 dark:border-slate-800',
-                u.parent && 'ml-5',
-              )}
-            >
-              <input type="checkbox" className="accent-brand-600" checked={chosen.has(u.id)} onChange={() => toggle(u.id)} />
-              <span className="min-w-0">
-                <span className="block font-medium text-slate-800 dark:text-slate-100">{u.name}</span>
-                <span className="block font-mono text-[9px] uppercase tracking-[0.12em] text-slate-400">
-                  {u.type === 'campus' ? labels.campus : `${labels.department} · ${u.parent?.name ?? ''}`}
-                </span>
-              </span>
-            </label>
-          ))}
-        </div>
+        <>
+          {units.length > 8 && (
+            <div className="mb-2.5"><SearchInput pill value={q} onChange={setQ} placeholder={`Find a ${labels.campus.toLowerCase()} or ${labels.department.toLowerCase()}...`} className="w-full" /></div>
+          )}
+          <div className="max-h-[24rem] space-y-2.5 overflow-y-auto pr-0.5">
+            {groups.map(({ campus, teams }) => {
+              const on = chosen.has(campus.id);
+              const picked = units.filter((u) => u.parent?.name === campus.name && chosen.has(u.id)).length;
+              return (
+                <div key={campus.id} className="overflow-hidden rounded-2xl ring-1 ring-slate-200 dark:ring-slate-700">
+                  <label className={cn('flex cursor-pointer items-center gap-3 px-3 py-2.5 transition', on ? 'bg-brand-50 dark:bg-brand-500/15' : 'bg-slate-50 hover:bg-slate-100 dark:bg-slate-800/40 dark:hover:bg-slate-800')}>
+                    <input type="checkbox" className="sr-only" checked={on} onChange={() => toggle(campus.id)} />
+                    {check(on)}
+                    <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-brand-900 text-white" aria-hidden><Building2 size={14} /></span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[13.5px] font-bold text-slate-900 dark:text-slate-100">{campus.name}</span>
+                      <span className="block text-[11px] text-slate-500 dark:text-slate-400">{labels.campus}{teams.length ? ` · ${picked} of ${units.filter((u) => u.parent?.name === campus.name).length} ${pluralise(labels.department).toLowerCase()}` : ''}</span>
+                    </span>
+                  </label>
+                  {teams.length > 0 && (
+                    <div className="grid gap-1.5 border-t border-slate-100 p-2 sm:grid-cols-2 dark:border-slate-800">
+                      {teams.map((t) => {
+                        const tOn = chosen.has(t.id);
+                        return (
+                          <label key={t.id} className={cn('flex cursor-pointer items-center gap-2 rounded-xl px-2.5 py-2 text-[13px] ring-1 transition',
+                            tOn ? 'bg-brand-50 font-bold text-brand-900 ring-brand-200 dark:bg-brand-500/15 dark:text-white dark:ring-brand-500/30' : 'font-medium text-slate-700 ring-transparent hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800/50')}>
+                            <input type="checkbox" className="sr-only" checked={tOn} onChange={() => toggle(t.id)} />
+                            {check(tOn)}
+                            <Layers size={13} className="shrink-0 text-slate-400" aria-hidden />
+                            <span className="min-w-0 truncate" title={t.name}>{t.name}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+            {groups.length === 0 && <p className="py-6 text-center text-sm text-slate-500 dark:text-slate-400">Nothing matches "{q}".</p>}
+          </div>
+        </>
       )}
     </Modal>
+  );
+}
+
+/** Every unit a person is placed in, grouped by campus, floating over the page (portalled, so no card clips it). */
+function UnitsPanel({ row, rect, labels, onClose }: {
+  row: Person; rect: DOMRect; labels: { campus: string; department: string }; onClose: () => void;
+}) {
+  useEffect(() => {
+    const close = () => onClose();
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('scroll', close, true); window.addEventListener('resize', close); window.addEventListener('keydown', esc);
+    return () => { window.removeEventListener('scroll', close, true); window.removeEventListener('resize', close); window.removeEventListener('keydown', esc); };
+  }, [onClose]);
+  const W = 288;
+  const left = Math.min(Math.max(8, rect.left), window.innerWidth - W - 8);
+  const below = window.innerHeight - rect.bottom > 280;
+  const units = [...row.units].sort((a, b) => Number(b.type === 'campus') - Number(a.type === 'campus'));
+  const groups: Array<{ key: string; campus: string | null; teams: string[] }> = [];
+  for (const u of units) {
+    if (u.type === 'campus') groups.push({ key: u.id, campus: u.name ?? '', teams: [] });
+    else if (groups.length) groups[groups.length - 1].teams.push(u.name ?? '');
+    else groups.push({ key: u.id, campus: null, teams: [u.name ?? ''] });
+  }
+  return createPortal(
+    <>
+      <button type="button" aria-label="Close" className="fixed inset-0 z-[69] cursor-default" onClick={onClose} />
+      <div role="dialog" aria-label={`Where ${row.name ?? 'they'} belongs`}
+        style={{ position: 'fixed', left, width: W, ...(below ? { top: rect.bottom + 6 } : { bottom: window.innerHeight - rect.top + 6 }) }}
+        className="z-[70] overflow-hidden rounded-2xl bg-white shadow-xl ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700">
+        <div className="flex items-center gap-2 border-b border-slate-100 px-3.5 py-2.5 dark:border-slate-800">
+          <span className="min-w-0 flex-1 truncate text-[13px] font-black text-slate-900 dark:text-slate-100">{row.name ?? 'Placement'}</span>
+          <span className="shrink-0 rounded-full bg-slate-100 px-2 text-[11px] font-black tabular-nums text-slate-600 dark:bg-slate-800 dark:text-slate-300">{units.length}</span>
+          <button type="button" onClick={onClose} aria-label="Close" className="grid h-6 w-6 place-items-center rounded-full text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"><X size={13} /></button>
+        </div>
+        <div className="max-h-64 space-y-3 overflow-y-auto p-3.5">
+          {groups.map((g) => (
+            <div key={g.key}>
+              {g.campus !== null && (
+                <div className="flex items-center gap-1.5 text-[12.5px] font-black text-slate-900 dark:text-slate-100"><Building2 size={13} className="text-brand-600 dark:text-brand-300" aria-hidden />{g.campus}</div>
+              )}
+              {g.teams.length > 0 ? (
+                <ul className={cn('mt-1 space-y-0.5', g.campus !== null && 'ml-1.5 border-l-2 border-slate-100 pl-3 dark:border-slate-800')}>
+                  {g.teams.map((t, i) => <li key={t + i} className="flex items-center gap-1.5 py-0.5 text-[12.5px] text-slate-600 dark:text-slate-300"><Layers size={11} className="shrink-0 text-slate-400" aria-hidden />{t}</li>)}
+                </ul>
+              ) : <div className="ml-5 mt-0.5 text-[11px] text-slate-400">Whole {labels.campus.toLowerCase()}, no {labels.department.toLowerCase()}</div>}
+            </div>
+          ))}
+        </div>
+      </div>
+    </>,
+    document.body,
   );
 }
 
@@ -209,7 +308,8 @@ export function PlayersPage() {
   const { flat: unitOptions, labels: unitLabels } = useOrgUnits(orgId);
   const [placing, setPlacing] = useState<Person | null>(null);
   // Rows whose full unit list is expanded from "+N".
-  const [openUnits, setOpenUnits] = useState<Set<string>>(new Set());
+  // The person whose full placement is open in the floating panel, and where it was opened from.
+  const [unitPop, setUnitPop] = useState<{ row: Person; rect: DOMRect } | null>(null);
   // FILTERS THAT MATCH THE QUESTION THIS SCREEN ANSWERS.
   //
   // There was a third dropdown here, "All sports", and it was the wrong axis. This
@@ -498,18 +598,19 @@ export function PlayersPage() {
   const unitLine = (row: Person, max = 2, withEdit = true) => {
     // Campus first: it's the placement that decides who can be picked.
     const units = [...row.units].sort((a, b) => Number(b.type === 'campus') - Number(a.type === 'campus'));
-    // Up to three show in full; past that, `max` show and the rest fold behind "+N more".
+    // Up to three show; past that, `max` show and "+N more" opens the full list in a floating
+    // panel, so the card never grows and its neighbours in the row are not stretched.
     const folds = units.length > 3;
-    const open = openUnits.has(row.id);
-    const shown = open || !folds ? units : units.slice(0, max);
-    const rest = open || !folds ? [] : units.slice(max);
+    const shown = folds ? units.slice(0, max) : units;
+    const rest = folds ? units.slice(max) : [];
     const firstUnit = shown[0];
-    const flip = (e: React.MouseEvent) => {
+    const openPop = (e: React.MouseEvent<HTMLButtonElement>) => {
       e.stopPropagation();
-      setOpenUnits((s) => { const n = new Set(s); if (n.has(row.id)) n.delete(row.id); else n.add(row.id); return n; });
+      const rect = e.currentTarget.getBoundingClientRect();
+      setUnitPop((p) => (p?.row.id === row.id ? null : { row, rect }));
     };
     return (
-      <span className={cn('group/units flex min-w-0 items-center gap-1', (open || !folds) && 'flex-wrap')}>
+      <span className={cn('group/units flex min-w-0 items-center gap-1', !folds && 'flex-wrap')}>
         {!firstUnit ? (!withEdit ? (
           // Cards: a placeholder so an unplaced person's card doesn't read as blank.
           <span className="flex min-w-0 items-center gap-1.5 text-[11px] italic text-slate-400 dark:text-slate-500">
@@ -525,12 +626,8 @@ export function PlayersPage() {
               </span>
             ))}
             {rest.length > 0 && (
-              <button type="button" data-row-action onClick={flip} aria-expanded={false} title={`Also in: ${rest.map((u) => u.name).join(', ')}`}
-                className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-white px-2 py-0.5 text-[11px] font-bold text-slate-600 ring-1 ring-slate-300 transition hover:bg-brand-50 hover:text-brand-700 hover:ring-brand-300 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-600 dark:hover:bg-brand-500/15 dark:hover:text-brand-200">+{rest.length} more<ChevronDown size={11} strokeWidth={2.75} aria-hidden /></button>
-            )}
-            {open && folds && (
-              <button type="button" data-row-action onClick={flip} aria-expanded
-                className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-white px-2 py-0.5 text-[11px] font-bold text-slate-600 ring-1 ring-slate-300 transition hover:bg-brand-50 hover:text-brand-700 hover:ring-brand-300 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-600 dark:hover:bg-brand-500/15 dark:hover:text-brand-200">Less<ChevronUp size={11} strokeWidth={2.75} aria-hidden /></button>
+              <button type="button" data-row-action onClick={openPop} aria-expanded={unitPop?.row.id === row.id} aria-haspopup="dialog" title={`Also in: ${rest.map((u) => u.name).join(', ')}`}
+                className="inline-flex shrink-0 items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-bold text-brand-700 ring-1 ring-brand-200 transition hover:bg-brand-600 hover:text-white hover:ring-brand-600 dark:bg-brand-500/15 dark:text-brand-200 dark:ring-brand-500/30">View all {units.length}<Maximize2 size={10} strokeWidth={2.75} aria-hidden /></button>
             )}
           </>
         )}
@@ -540,6 +637,7 @@ export function PlayersPage() {
   };
   return (
     <div className="space-y-4">
+      {unitPop && <UnitsPanel row={unitPop.row} rect={unitPop.rect} labels={unitLabels} onClose={() => setUnitPop(null)} />}
       {/* ---- hero: the actions, the four views of the roll, and how complete it is ---- */}
       <PeopleHero
         filter={filter} counts={counts} rollSize={rollStats.members} verifiedPct={rollStats.verifiedPct} unplaced={rollStats.unplaced} requests={rollStats.requests}

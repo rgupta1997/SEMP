@@ -1,7 +1,7 @@
 import { useMemo, useState, useEffect } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Building2, CheckCircle2, ChevronDown, Clock, Layers, Plus, Shield, Trophy, Users, X } from 'lucide-react';
+import { AlertTriangle, Building2, Check, CheckCircle2, Clock, Layers, Plus, Shield, Trophy, Users, X } from 'lucide-react';
 import { useAuth } from '../../lib/auth';
 import { suggestShort, titleCase } from '../../lib/format';
 import { usePermissions } from '../../lib/permissions';
@@ -12,7 +12,8 @@ import { pluralise } from '@semp/shared';
 import { useOrgUnits, unitPath } from '../../lib/units';
 import { useOrgArchived } from '../../lib/useOrgArchived';
 import { newTeamIds as newTeamIdsStorage } from '../../lib/browserStorage';
-import { Badge, Button, Card, Checkbox, cn, EmptyState, Field, Input, Modal, PILL_PICK, PillPagination, SearchableSelect, SearchInput, Select, Skeleton, Spinner, INSET } from '../../components/ui';
+import { Badge, Button, Card, cn, EmptyState, Input, Modal, PILL_PICK, PillPagination, SearchableSelect, SearchInput, Skeleton } from '../../components/ui';
+import { MODAL_HINT, MODAL_LABEL, ModalFooter, ModalPreview } from '../../features/organization/ModalParts';
 import { PickList } from '../../components/PickList';
 import { usePageTitle } from '../../lib/pageTitle';
 import { ORG_CARD, ORG_PINSTRIPE, OrgHeroStat, OrgSportFilter } from '../../features/organization/OrgParts';
@@ -50,24 +51,30 @@ function teamTournaments(team: any): { id: string; name: string }[] {
   return [...map.entries()].map(([id, name]) => ({ id, name }));
 }
 
+// The championship is already picked above the list, so rows lead with sport + discipline.
 function drawLabel(d: any): string {
-  const tournament = d.tournament_sports?.tournaments?.name;
   const sport = d.tournament_sports?.sports?.name ?? 'Sport';
   const disc = d.disciplines?.name;
-  const sportDisc = disc ? `${sport} · ${disc}` : sport;
-  return tournament ? `${tournament} · ${sportDisc}` : sportDisc;
+  return disc ? `${sport} · ${disc}` : sport;
 }
 
 // Discipline meta shown in team-entry pickers: squad range + (effective) format.
 function squadText(d: any): string {
   const min = d.squad_min ?? d.disciplines?.squad_min ?? 1;
   const max = d.squad_max ?? d.disciplines?.squad_max ?? 15;
-  return `squad ${min}–${max}`;
+  return `squad ${min}-${max}`;
 }
 function drawFormatName(d: any, formats: any[]): string | null {
   const id = d.format_id ?? d.tournament_sports?.format_id;
   return formats.find((f) => f.id === id)?.name ?? null;
 }
+
+// Bulk-entry modal styling, defined once.
+const BULK_PICK = cn(PILL_PICK, 'w-full !h-10');
+const BULK_CHIP = 'inline-flex h-5 max-w-full items-center truncate rounded-full bg-slate-100 px-2 text-[10.5px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300';
+const BULK_ROW = 'flex cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 ring-1 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500';
+const BULK_ROW_ON = 'bg-brand-50/70 ring-brand-300 dark:bg-brand-500/10 dark:ring-brand-500/40';
+const BULK_ROW_OFF = 'bg-white ring-slate-200 hover:ring-slate-300 dark:bg-slate-900 dark:ring-slate-700 dark:hover:ring-slate-600';
 
 // Enter one team for every selected discipline in a single action.
 function BulkCreateTeamsModal({ approved, organization, kind, defaultEnrollmentId, onClose, markNewTeams }:
@@ -250,173 +257,166 @@ function BulkCreateTeamsModal({ approved, organization, kind, defaultEnrollmentI
     }
   };
 
+  const confirmLabel = reuseCount === 0 ? `Create ${selected.size || ''} team${selected.size === 1 ? '' : 's'}`
+    : reuseCount === selected.size ? `Enter ${selected.size} team${selected.size === 1 ? '' : 's'}`
+      : `Create ${selected.size - reuseCount} & enter ${reuseCount}`;
+  const unitOptions = kind === 'campus'
+    ? pickable.map((u) => ({ value: u.id, label: u.name }))
+    : campusTree.flatMap((c) => (c.children ?? []).map((d) => ({ value: d.id, label: d.name, group: c.name })));
+
   return (
     <Modal
       title="Enter multiple teams"
       onClose={onClose}
       wide
       footer={(
-        <>
+        <div className="w-full">
           {error && <p className="mb-2.5 text-sm text-rose-600 dark:text-rose-400">{error}</p>}
-          <div className="flex items-center justify-between gap-3">
-            <span className="t-meta">
-              {selected.size} selected{reuseCount > 0 ? ` · ${reuseCount} existing, ${selected.size - reuseCount} new` : ''}
-            </span>
-            <div className="flex gap-2">
-              <Button variant="ghost" onClick={onClose}>Cancel</Button>
-              <Button disabled={selected.size === 0 || submitting} onClick={submit}>
-                {submitting ? 'Saving…'
-                  : reuseCount === 0 ? `Create ${selected.size || ''} team${selected.size === 1 ? '' : 's'}`
-                    : reuseCount === selected.size ? `Enter ${selected.size} team${selected.size === 1 ? '' : 's'}`
-                      : `Create ${selected.size - reuseCount} & enter ${reuseCount}`}
-              </Button>
-            </div>
-          </div>
-        </>
+          <ModalFooter
+            onCancel={onClose}
+            onConfirm={submit}
+            disabled={selected.size === 0}
+            busy={submitting}
+            confirmLabel={confirmLabel}
+            note={`${selected.size} selected${reuseCount > 0 ? ` · ${reuseCount} existing, ${selected.size - reuseCount} new` : ''}`}
+          />
+        </div>
       )}
     >
-      <div className="space-y-5">
+      <ModalPreview
+        badge={<Trophy size={20} aria-hidden />}
+        title={enrollment?.championships?.name ?? 'Pick a championship'}
+        sub={(
+          <>
+            Entering as <b>{short}</b>
+            {eventId && tournamentNames.length > 0 && ` · Season${tournamentNames.length > 1 ? 's' : ''}: ${tournamentNames.join(', ')}`}
+          </>
+        )}
+      />
+
+      <div className="space-y-4">
         <div className="grid gap-3.5 sm:grid-cols-2">
-          <Field label="Championship">
-            <Select value={enrollmentId} onChange={(e) => { setEnrollmentId(e.target.value); setSelected(new Set()); setReuseTeam({}); }}>
-              {/* `label` is the server's own "Championship · Campus", so an
-                  organisation holding one entry per campus does not render the same
-                  championship name three times with nothing to choose between them. */}
-              {approved.map((e) => <option key={e.id} value={e.id}>{e.championships?.name ?? 'Championship'}</option>)}
-            </Select>
-          </Field>
+          <div className="min-w-0">
+            <span className={MODAL_LABEL}>Championship</span>
+            {/* `label` is the server's own "Championship · Campus", so an
+                organisation holding one entry per campus does not render the same
+                championship name three times with nothing to choose between them. */}
+            <PickList
+              className={BULK_PICK}
+              ariaLabel="Championship"
+              value={enrollmentId}
+              onChange={(v) => { setEnrollmentId(v); setSelected(new Set()); setReuseTeam({}); }}
+              options={approved.map((e) => ({ value: e.id, label: e.championships?.name ?? 'Championship' }))}
+            />
+          </div>
 
           {/* WHICH one - never which kind. Hidden entirely when there is one possible
               answer, which is preselected above. */}
           {kind !== 'organization' && pickable.length > 1 && (
-            <Field label={unitNoun} hint={`These squads all play for the ${unitNoun.toLowerCase()} you choose.`}>
-              <Select value={bulkUnitId} onChange={(e) => { setBulkUnitId(e.target.value); setReuseTeam({}); }}>
-                <option value="">- select a {unitNoun.toLowerCase()} -</option>
-                {kind === 'campus'
-                  ? pickable.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)
-                  : campusTree.map((c) => (
-                    <optgroup key={c.id} label={c.name}>
-                      {(c.children ?? []).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-                    </optgroup>
-                  ))}
-              </Select>
-            </Field>
+            <div className="min-w-0">
+              <span className={MODAL_LABEL}>{unitNoun}</span>
+              <PickList
+                className={BULK_PICK}
+                ariaLabel={unitNoun}
+                placeholder={`Select a ${unitNoun.toLowerCase()}`}
+                value={bulkUnitId}
+                onChange={(v) => { setBulkUnitId(v); setReuseTeam({}); }}
+                options={unitOptions}
+              />
+              <p className={MODAL_HINT}>These squads all play for the {unitNoun.toLowerCase()} you choose.</p>
+            </div>
           )}
         </div>
 
         <div>
-          <div className="mb-2 flex items-center justify-between gap-3">
-            <span className="t-eyebrow">Disciplines</span>
-            <div className="flex items-center gap-3">
-              {eventId && tournamentNames.length > 0 && (
-                <span className="t-meta truncate">
-                  Season{tournamentNames.length > 1 ? 's' : ''}:{' '}
-                  <span className="font-semibold text-slate-700 dark:text-slate-200">{tournamentNames.join(', ')}</span>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className={cn(MODAL_LABEL, '!mb-0')}>Disciplines</span>
+            {available.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setSelected(allChecked ? new Set() : new Set(available.map((d) => d.id)))}
+                className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-white pl-1 pr-3 text-[12px] font-bold text-brand-700 ring-1 ring-brand-200 transition hover:bg-brand-50 dark:bg-slate-900 dark:text-brand-200 dark:ring-brand-500/30 dark:hover:bg-brand-500/10"
+              >
+                <span className={cn('grid h-5 min-w-5 place-items-center rounded-full px-1.5 text-[10px] font-black',
+                  selected.size ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400')}>
+                  {selected.size}
                 </span>
-              )}
-              {available.length > 0 && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="subtle"
-                  className="shrink-0"
-                  onClick={() => setSelected(allChecked ? new Set() : new Set(available.map((d) => d.id)))}
-                >
-                  {allChecked ? 'Clear all' : `Select all (${available.length})`}
-                </Button>
-              )}
-            </div>
+                {allChecked ? 'Clear' : `Select all ${available.length}`}
+              </button>
+            )}
           </div>
 
           {isLoading ? (
-            <div className="grid place-items-center py-8"><Spinner /></div>
+            <div className="space-y-1.5" aria-busy>
+              {[0, 1, 2].map((i) => <Skeleton key={i} className="h-[4.5rem] w-full" rounded="rounded-xl" />)}
+            </div>
           ) : available.length === 0 ? (
-            <p className={`${INSET} bg-slate-50 px-4 py-6 text-center text-sm text-slate-400 dark:bg-slate-800/60 dark:text-slate-500`}>
+            <p className="rounded-xl bg-slate-50 px-4 py-6 text-center text-sm text-slate-500 dark:bg-slate-800/40 dark:text-slate-400">
               {draws.length === 0 ? 'No disciplines configured for this championship yet. The organiser must add draws in Setup before teams can be entered.' : 'You have already entered every available discipline.'}
             </p>
           ) : (
-            <div className={`max-h-80 divide-y divide-slate-100 overflow-y-auto dark:divide-slate-800 ${INSET}`}>
+            <div className="max-h-[min(22rem,50vh)] space-y-1.5 overflow-y-auto overscroll-contain p-0.5">
               {available.map((d) => {
                 const candidates = reuseCandidates.get(d.id) ?? [];
                 const isSelected = selected.has(d.id);
                 const reused = reuseTeam[d.id];
                 const reusedName = reused ? candidates.find((t: any) => t.id === reused)?.name : null;
+                const format = drawFormatName(d, formats);
                 return (
                   <div
                     key={d.id}
-                    className={`flex items-center gap-3 px-3.5 py-3 transition-colors ${isSelected ? 'bg-brand-50/60 dark:bg-brand-500/10' : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'}`}
+                    role="checkbox"
+                    aria-checked={isSelected}
+                    tabIndex={0}
+                    onClick={() => toggle(d.id)}
+                    onKeyDown={(e) => {
+                      if (e.target !== e.currentTarget || (e.key !== ' ' && e.key !== 'Enter')) return;
+                      e.preventDefault(); toggle(d.id);
+                    }}
+                    className={cn(BULK_ROW, isSelected ? BULK_ROW_ON : BULK_ROW_OFF)}
                   >
-                    <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3">
-                      <Checkbox checked={isSelected} onChange={() => toggle(d.id)} />
-                      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-brand-50 text-base dark:bg-brand-500/10">
-                        {d.tournament_sports?.sports?.icon ?? '◇'}
+                    <span className={cn('grid h-5 w-5 shrink-0 place-items-center rounded-md ring-2 transition',
+                      isSelected ? 'bg-brand-600 text-white ring-brand-600' : 'bg-white ring-slate-300 dark:bg-slate-900 dark:ring-slate-600')} aria-hidden>
+                      {isSelected && <Check size={13} strokeWidth={3} />}
+                    </span>
+                    <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-brand-50 text-base dark:bg-brand-500/10" aria-hidden>
+                      {d.tournament_sports?.sports?.icon ?? '◇'}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+                      <span className="truncate text-[13.5px] font-bold text-slate-800 dark:text-slate-100">{drawLabel(d)}</span>
+                      <span className="flex flex-wrap gap-1">
+                        {d.entry_type && <span className={BULK_CHIP}>{titleCase(d.entry_type)}</span>}
+                        <span className={BULK_CHIP}>{squadText(d)}</span>
+                        {format && <span className={BULK_CHIP}>{format}</span>}
                       </span>
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate text-sm font-medium text-slate-800 dark:text-slate-200">{drawLabel(d)}</div>
-                        <div className="truncate t-meta">
-                          {d.entry_type} · {squadText(d)}{drawFormatName(d, formats) ? ` · ${drawFormatName(d, formats)}` : ''}
-                          {reusedName ? (
-                            <>
-                              {' · '}
-                              <span className="font-semibold text-brand-600 dark:text-brand-300">Existing:</span> {reusedName}
-                            </>
-                          ) : ` · ${autoName(d)}`}
+                      </div>
+                      <div className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
+                        {reusedName ? (
+                          <><span className="font-semibold text-brand-600 dark:text-brand-300">Existing:</span> {reusedName}</>
+                        ) : (
+                          <>New team: <span className="font-semibold text-slate-700 dark:text-slate-200">{autoName(d)}</span></>
+                        )}
+                      </div>
+                      {/* Only when this discipline is in the batch AND a roster of the
+                          right sport and unit exists to reuse; most disciplines have none. */}
+                      {isSelected && candidates.length > 0 && (
+                        // Stops clicks (incl. the portalled list) from toggling the row.
+                        <div className="mt-2 max-w-[16rem]" onClick={(e) => e.stopPropagation()}>
+                          <PickList
+                            className={cn(PILL_PICK, 'w-full !h-8 text-xs', reused && '!border-brand-300 !bg-brand-50 dark:!border-brand-500/40 dark:!bg-brand-500/10')}
+                            ariaLabel="Enter an existing team instead of creating a new one"
+                            value={reused ?? ''}
+                            onChange={(v) => setReuseTeam((m) => {
+                              const n = { ...m };
+                              if (v) n[d.id] = v; else delete n[d.id];
+                              return n;
+                            })}
+                            options={[{ value: '', label: 'New team' }, ...candidates.map((t: any) => ({ value: t.id, label: t.name }))]}
+                          />
                         </div>
-                      </div>
-                    </label>
-                    {/* Only when this discipline is actually in the batch, and only
-                        when there's a pre-existing roster of the right sport and unit
-                        to reuse - most disciplines have none, and the row stays
-                        exactly as it was before this existed.
-
-                        A bespoke control, not the shared `Select` - that one is
-                        styled as a full form field (solid fill, heavy border), which
-                        reads as a prominent button fighting the row's own text for
-                        attention. This is meant to look like a quiet, optional
-                        toggle: ghost by default, only picking up real color once a
-                        team is actually chosen.
-
-                        The options are left with NO dark-mode text class, unlike
-                        every other Tailwind class in this file. The open list is a
-                        native browser popup with its own white background regardless
-                        of the app's theme - `dark:text-slate-100` (light text) is
-                        exactly right for a dark PAGE background and exactly wrong on
-                        that native white one, which is what made the unselected rows
-                        unreadable. A plain, unconditional dark colour is what every
-                        other <option> in this codebase already relies on. */}
-                    {isSelected && candidates.length > 0 && (
-                      <div className="relative shrink-0">
-                        <select
-                          value={reused ?? ''}
-                          onClick={(e) => e.stopPropagation()}
-                          onChange={(e) => setReuseTeam((m) => {
-                            const n = { ...m };
-                            if (e.target.value) n[d.id] = e.target.value; else delete n[d.id];
-                            return n;
-                          })}
-                          title="Enter an existing team instead of creating a new one"
-                          className={cn(
-                            'w-36 appearance-none rounded-full border py-1.5 pl-3 pr-7 text-xs font-medium transition-colors focus:outline-none focus:ring-2',
-                            reused
-                              ? 'border-brand-300 bg-brand-50 text-brand-700 focus:ring-brand-400/30 dark:border-brand-500/40 dark:bg-brand-500/10 dark:text-brand-300'
-                              : 'border-slate-300 bg-transparent text-slate-500 hover:border-slate-400 focus:ring-slate-400/20 dark:border-slate-700 dark:text-slate-400 dark:hover:border-slate-600',
-                          )}
-                        >
-                          <option value="" className="text-slate-900">New team</option>
-                          {candidates.map((t: any) => (
-                            <option key={t.id} value={t.id} className="text-slate-900">{t.name}</option>
-                          ))}
-                        </select>
-                        <ChevronDown
-                          size={12}
-                          aria-hidden
-                          className={cn(
-                            'pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2',
-                            reused ? 'text-brand-500 dark:text-brand-300' : 'text-slate-400 dark:text-slate-500',
-                          )}
-                        />
-                      </div>
-                    )}
+                      )}
+                    </div>
                   </div>
                 );
               })}

@@ -4,7 +4,9 @@ import { useParams, useSearchParams } from 'react-router-dom';
 import type { CapabilityKey } from '@semp/entitlements';
 import { useAuth } from '../../lib/auth';
 import { useWorkspace } from '../../lib/useWorkspace';
-import { PageHeader, Spinner, SURFACE, cn } from '../../components/ui';
+import { PageHeader, Spinner, cn } from '../../components/ui';
+import { Building2, ChevronLeft, ChevronRight, CreditCard, History, Lock, Palette, ShieldCheck, Users, type LucideIcon } from 'lucide-react';
+import { useApi } from '../../lib/hooks';
 import { CapabilityLock } from '../../components/CapabilityLock';
 import { MembersPanel } from './admin/MembersPanel';
 import { RolesPanel } from './admin/RolesPanel';
@@ -33,6 +35,17 @@ interface Tab {
   label: string;
   needs?: CapabilityKey;
 }
+
+/** Per section: icon, its own colour, a one-line purpose and the things you set there (as chips). */
+const TAB_META: Record<string, { Icon: LucideIcon; tone: string; hint: string; sets: string[] }> = {
+  profile: { Icon: Building2, tone: 'bg-brand-600', hint: 'Who you are, and the verification tick', sets: ['Name & city', 'Verification', 'Archive'] },
+  appearance: { Icon: Palette, tone: 'bg-violet-500', hint: 'How your workspace looks', sets: ['Brand colour', 'Live preview'] },
+  members: { Icon: Users, tone: 'bg-sky-500', hint: 'Who helps run the organisation', sets: ['Give roles', 'Suspend', 'Remove'] },
+  roles: { Icon: ShieldCheck, tone: 'bg-emerald-500', hint: 'What each role is allowed to do', sets: ['Permissions', 'Scope', 'Customise'] },
+  billing: { Icon: CreditCard, tone: 'bg-amber-500', hint: 'Your plan and payments', sets: ['Plan', 'Invoices'] },
+  security: { Icon: Lock, tone: 'bg-slate-600', hint: 'Sign-in rules', sets: ['2FA', 'Sessions'] },
+  audit: { Icon: History, tone: 'bg-rose-500', hint: 'Every change, with who made it', sets: ['Who changed what', 'Search'] },
+};
 
 const TABS: Tab[] = [
   { key: 'profile', label: 'Organization Profile' },
@@ -88,6 +101,7 @@ export function AdminPage() {
   const [params, setParams] = useSearchParams();
 
   const org = ws.contexts.find((c) => c.id === orgId);
+  const orgRow = useApi<{ verified: boolean; city: string | null; kind: string }>(orgId ? `/organizations/${orgId}` : null);
   const roleCodes = org?.roleCodes ?? [];
 
   const visible = useMemo(() => {
@@ -116,75 +130,113 @@ export function AdminPage() {
   }
 
   const wanted = params.get('tab');
-  const active = visible.find((t) => t.key === wanted) ?? visible[0];
-  const locked = !!active.needs && !ws.granted.has(active.needs);
+  // No tab chosen: the settings home. A chosen tab opens that section.
+  const active = visible.find((t) => t.key === wanted) ?? null;
+  const locked = !!active?.needs && !ws.granted.has(active.needs);
 
   // Profile keeps its own Retrieve; Members and Roles lock their own write controls.
   const archived = !!org?.archived;
-  const orgName = ctx?.organizations?.find((m: any) => m.organization_id === orgId)?.organization?.name;
+  const orgName = ctx?.organizations?.find((m: any) => m.organization_id === orgId)?.organization?.name ?? 'Organisation';
+  const initials = orgName.split(/[^A-Za-z0-9]+/).filter(Boolean).slice(0, 2).map((w: string) => w[0].toUpperCase()).join('');
+  const isLocked = (t: Tab) => !!t.needs && !ws.granted.has(t.needs);
+
+  // Live state shown on each tile, so the home answers "what is set" before anything is opened.
+  const status: Record<string, ReactNode> = {
+    profile: orgRow.data
+      ? (orgRow.data.verified ? <span className="text-emerald-600 dark:text-emerald-400">Verified</span> : <span className="text-amber-600 dark:text-amber-400">Not verified yet</span>)
+      : null,
+    appearance: <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded-full bg-brand-600 ring-2 ring-white dark:ring-slate-900" />Current colour</span>,
+    audit: 'Kept for every change',
+  };
 
   return (
-    <>
-      <PageHeader inTopBar title="Administration" subtitle={orgName ?? undefined} />
-
-      <div className="flex flex-wrap items-start gap-[18px]">
-        {/* ---- the rail ----
-            A VERTICAL RAIL AT sm+, A SCROLLING ROW BELOW IT.
-            Seven stacked full-width buttons is the right shape for a 214px column
-            beside the content; on a 390px screen it is ~420px of navigation the
-            reader has to scroll past to reach the panel they already chose. Same
-            markup, same state, laid out along the other axis - and the active chip
-            is scrolled into view so the row always says where you are. */}
-        <nav
-          aria-label="Administration sections"
-          className={cn(
-            'snap-row bleed-x w-full flex-none px-4 pb-1 sm:mx-0 sm:block sm:w-[214px] sm:overflow-visible sm:px-2.5 sm:py-2.5',
-            'sm:rounded-card sm:border sm:border-eos-line sm:bg-white sm:dark:border-slate-800 sm:dark:bg-slate-900',
-          )}
-        >
-          {visible.map((t) => {
-            const isActive = t.key === active.key;
-            const isLocked = !!t.needs && !ws.granted.has(t.needs);
-            return (
-              <button
-                key={t.key}
-                ref={(el) => { if (isActive) el?.scrollIntoView({ block: 'nearest', inline: 'center' }); }}
-                onClick={() => setParams({ tab: t.key })}
-                aria-current={isActive ? 'page' : undefined}
-                className={cn(
-                  'flex cursor-pointer items-center gap-2 whitespace-nowrap rounded-full border px-3.5 text-left text-[13.5px] font-semibold transition-colors duration-150',
-                  'min-h-[38px] sm:min-h-0 sm:w-full sm:rounded-[10px] sm:border-none sm:px-3 sm:py-2.5',
-                  isActive
-                    ? 'border-brand-600 bg-brand-600 text-white'
-                    : 'border-eos-line bg-white text-slate-700 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 sm:border-transparent sm:bg-transparent dark:sm:bg-transparent',
-                )}
-              >
-                <span className="sm:flex-1">{t.label}</span>
-                {isLocked && (
-                  <span className="rounded bg-eos-warn-soft px-[5px] py-[2px] font-mono text-[9px] text-eos-warn dark:bg-amber-900/40 dark:text-amber-300">
-                    PLAN
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </nav>
-
-        {/* ---- the body ---- */}
-        <div className="flex min-w-0 flex-1 basis-[420px] flex-col gap-4">
-          {locked ? <CapabilityLock capability={active.needs!} title={active.label} /> : (
-            <>
-              {active.key === 'profile' && <OrgProfilePanel orgId={orgId} />}
-              {active.key === 'appearance' && <Frozen on={archived}><AppearancePanel orgId={orgId} /></Frozen>}
-              {active.key === 'members' && <MembersPanel orgId={orgId} />}
-              {active.key === 'roles' && <RolesPanel orgId={orgId} />}
-              {active.key === 'billing' && <BillingPanel orgId={orgId} />}
-              {active.key === 'security' && <Frozen on={archived}><PolicyPanel kind="security" orgId={orgId} /></Frozen>}
-              {active.key === 'audit' && <AuditLogPanel orgId={orgId} />}
-            </>
-          )}
+    <div className="space-y-4 pb-16">
+      {/* ---- header: whose settings, and where you are in them ---- */}
+      <div className="flex items-center gap-3">
+        {/* In a section: a back button to the settings home. On the home: the org crest. */}
+        {active ? (
+          <button type="button" onClick={() => setParams({})} aria-label="Back to settings" title="Back to settings"
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white text-slate-600 shadow-sm ring-1 ring-slate-200 transition hover:text-brand-700 hover:ring-brand-300 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-700">
+            <ChevronLeft size={18} aria-hidden />
+          </button>
+        ) : (
+          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl rounded-b-[1.2rem] bg-brand-900 text-sm font-black text-white shadow-sm" aria-hidden>{initials}</span>
+        )}
+        <div className="min-w-0 flex-1">
+          <nav className="flex items-center gap-1 text-[11px] font-black uppercase tracking-[0.14em]" aria-label="Breadcrumb">
+            <span className="text-brand-600 dark:text-brand-300">Settings</span>
+            {active && <><ChevronRight size={12} className="text-slate-300" aria-hidden /><span className="truncate text-slate-500 dark:text-slate-400">{active.label}</span></>}
+          </nav>
+          <h1 className="truncate text-xl font-black tracking-tight text-slate-900 sm:text-2xl dark:text-slate-100">{active ? active.label : orgName}</h1>
         </div>
+        {archived && <span className="shrink-0 rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-black uppercase tracking-wide text-amber-700 ring-1 ring-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/30">Archived</span>}
       </div>
-    </>
+
+      {!active ? (
+        <>
+          <p className="-mt-1 text-sm text-slate-500 dark:text-slate-400">Pick what you want to change. Each card says what lives there.</p>
+          {/* ---- settings home: one tile per section ---- */}
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {visible.map((t) => {
+              const m = TAB_META[t.key] ?? TAB_META.profile;
+              return (
+                <button key={t.key} type="button" onClick={() => setParams({ tab: t.key })}
+                  className="group flex flex-col rounded-2xl border border-slate-200 bg-white p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-brand-300 hover:shadow-md dark:border-slate-800 dark:bg-slate-900">
+                  <div className="flex items-start gap-3">
+                    <span className={cn('grid h-11 w-11 shrink-0 place-items-center rounded-xl text-white shadow-sm', m.tone)} aria-hidden><m.Icon size={20} /></span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span className="truncate text-[15px] font-black text-slate-900 dark:text-slate-100">{t.label}</span>
+                        {isLocked(t) && <span className="shrink-0 rounded-full bg-amber-100 px-1.5 text-[9px] font-black uppercase text-amber-800 dark:bg-amber-500/20 dark:text-amber-200">Plan</span>}
+                      </div>
+                      <span className="block text-[13px] text-slate-500 dark:text-slate-400">{m.hint}</span>
+                    </div>
+                    <ChevronRight size={18} className="mt-1 shrink-0 text-slate-300 transition group-hover:translate-x-0.5 group-hover:text-brand-600" aria-hidden />
+                  </div>
+                  <div className="mt-3 flex flex-wrap gap-1.5">
+                    {m.sets.map((x) => <span key={x} className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">{x}</span>)}
+                  </div>
+                  {status[t.key] && <div className="mt-3 border-t border-slate-100 pt-2.5 text-xs font-bold text-slate-600 dark:border-slate-800 dark:text-slate-300">{status[t.key]}</div>}
+                </button>
+              );
+            })}
+          </div>
+        </>
+      ) : (
+        <>
+          {/* ---- the section tabs: the page's main navigation, so they get real size ---- */}
+          <nav aria-label="Settings sections" className="grid gap-1 rounded-2xl bg-white p-1.5 shadow-sm ring-1 ring-slate-200 sm:flex sm:flex-wrap dark:bg-slate-900 dark:ring-slate-800"
+            style={{ gridTemplateColumns: `repeat(${visible.length}, minmax(0, 1fr))` }}>
+            {visible.map((t) => {
+              const on = t.key === active.key;
+              const m = TAB_META[t.key] ?? TAB_META.profile;
+              return (
+                <button key={t.key} type="button" onClick={() => setParams({ tab: t.key })} aria-current={on ? 'page' : undefined} title={t.label}
+                  className={cn('group flex min-w-0 flex-col items-center gap-1 rounded-xl px-1.5 py-2 text-center transition sm:flex-1 sm:flex-row sm:justify-center sm:gap-2.5 sm:px-3 sm:py-2.5 sm:text-left',
+                    on ? 'bg-brand-600 text-white shadow-md shadow-brand-900/20 dark:bg-white dark:text-brand-900' : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-slate-800/60')}>
+                  <span className={cn('grid h-8 w-8 shrink-0 place-items-center rounded-lg transition',
+                    on ? 'bg-white/20 dark:bg-brand-600 dark:text-white' : cn(m.tone, 'text-white opacity-90 group-hover:opacity-100'))} aria-hidden><m.Icon size={15} /></span>
+                  <span className="w-full truncate text-[10px] font-bold sm:w-auto sm:text-sm">{t.label}</span>
+                  {isLocked(t) && <span className="rounded-full bg-amber-100 px-1.5 text-[9px] font-black uppercase text-amber-800 max-sm:hidden">Plan</span>}
+                </button>
+              );
+            })}
+          </nav>
+          <div className="flex min-w-0 flex-col gap-4">
+            {locked ? <CapabilityLock capability={active.needs!} title={active.label} /> : (
+              <>
+                {active.key === 'profile' && <OrgProfilePanel orgId={orgId} />}
+                {active.key === 'appearance' && <Frozen on={archived}><AppearancePanel orgId={orgId} /></Frozen>}
+                {active.key === 'members' && <MembersPanel orgId={orgId} />}
+                {active.key === 'roles' && <RolesPanel orgId={orgId} />}
+                {active.key === 'billing' && <BillingPanel orgId={orgId} />}
+                {active.key === 'security' && <Frozen on={archived}><PolicyPanel kind="security" orgId={orgId} /></Frozen>}
+                {active.key === 'audit' && <AuditLogPanel orgId={orgId} />}
+              </>
+            )}
+          </div>
+        </>
+      )}
+    </div>
   );
 }

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { Award, Crown, Medal, Trophy, User, Users } from 'lucide-react';
+import { Award, Crown, Medal, Trophy, User, Users, ArrowUpRight } from 'lucide-react';
 import { useApi } from '../../lib/hooks';
 import { usePageTitle } from '../../lib/pageTitle';
 import { EmptyState, cn } from '../../components/ui';
@@ -164,7 +164,13 @@ function HonourRow({ r, icon }: { r: Row; icon: string }) {
         <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
           {r.sport && <span className="shrink-0" title={r.sport} aria-hidden>{icon}</span>}
           {r.championship_id
-            ? <Link to={`/championships/${r.championship_id}`} className="truncate hover:text-brand-700 hover:underline dark:hover:text-brand-300" title={event}>{event}</Link>
+            ? (
+              // Looks like a link without hover (phones have none): brand colour, dotted underline, arrow.
+              <Link to={`/championships/${r.championship_id}`} title={`Open ${event}`}
+                className="inline-flex min-w-0 items-center gap-0.5 font-semibold text-brand-700 underline decoration-brand-300 decoration-dotted underline-offset-2 hover:decoration-solid dark:text-brand-300 dark:decoration-brand-500/60">
+                <span className="truncate">{event}</span><ArrowUpRight size={12} className="shrink-0" aria-hidden />
+              </Link>
+            )
             : <span className="truncate" title={event}>{event}</span>}
           <span className="shrink-0 text-slate-300 sm:hidden dark:text-slate-600">·</span>
           <span className="shrink-0 tabular-nums sm:hidden">{date}</span>
@@ -178,19 +184,21 @@ function HonourRow({ r, icon }: { r: Row; icon: string }) {
 /** The top five: an org-colour card, leader crowned. Phones get it above the list as a sideways strip. */
 function TopBoard({ scope, top, orgId }: { scope: string; orgId?: string; top: Array<{ name: string; gold: number; silver: number; bronze: number; other: number; userId?: string }> }) {
   return (
-    <section className="relative overflow-hidden rounded-2xl bg-brand-900 text-white shadow-sm max-lg:order-first lg:sticky lg:top-4">
-      <div className="absolute inset-0" style={ORG_PINSTRIPE} aria-hidden />
-      <div className="relative flex items-center gap-3 border-b border-white/10 px-4 py-3 sm:px-5 lg:py-3.5">
-        <span className="grid h-9 w-9 place-items-center rounded-xl bg-amber-400/20 text-amber-300" aria-hidden><Crown size={17} /></span>
+    <section className="relative overflow-hidden rounded-2xl shadow-sm max-lg:order-first max-lg:border max-lg:border-slate-200 max-lg:bg-white max-lg:dark:border-slate-800 max-lg:dark:bg-slate-900 lg:sticky lg:top-4 lg:bg-brand-900 lg:text-white">
+      <div className="absolute inset-0 max-lg:hidden" style={ORG_PINSTRIPE} aria-hidden />
+      <div className="relative flex items-center gap-2.5 border-b px-3.5 py-2.5 max-lg:border-slate-100 max-lg:dark:border-slate-800 sm:px-5 lg:gap-3 lg:border-white/10 lg:py-3.5">
+        <span className="grid h-7 w-7 place-items-center rounded-lg bg-amber-100 text-amber-600 lg:h-9 lg:w-9 lg:rounded-xl lg:bg-amber-400/20 lg:text-amber-300" aria-hidden><Crown size={15} /></span>
         <div className="min-w-0">
-          <h2 className="text-[15px] font-black">{scope === 'teams' ? 'Top teams' : 'Top individuals'}</h2>
+          <h2 className="text-sm font-black max-lg:text-slate-900 max-lg:dark:text-slate-100 lg:text-[15px]">{scope === 'teams' ? 'Top teams' : 'Top individuals'}</h2>
           <p className="text-xs text-brand-100/75 max-lg:hidden">Ranked by golds, then silvers, then bronzes</p>
         </div>
       </div>
       {top.length === 0 ? (
-        <p className="relative px-5 py-8 text-sm text-brand-100/80">No {scope === 'teams' ? 'team' : 'individual'} honours recorded yet.</p>
+        <p className="relative px-5 py-8 text-sm text-slate-500 lg:text-brand-100/80">No {scope === 'teams' ? 'team' : 'individual'} honours recorded yet.</p>
       ) : (
-        <ol className="relative flex overflow-x-auto p-2.5 [scrollbar-width:none] lg:flex-col lg:gap-1.5">
+        <>
+        <PhonePodium top={top} orgId={orgId} />
+        <ol className="relative flex overflow-x-auto p-2.5 [scrollbar-width:none] max-lg:hidden lg:flex-col lg:gap-1.5">
           {top.map((e, i) => {
             const name = e.userId
               ? <Link to={`/organizations/${orgId}/people/${e.userId}`} className="truncate font-bold hover:underline">{e.name}</Link>
@@ -214,8 +222,46 @@ function TopBoard({ scope, top, orgId }: { scope: string; orgId?: string; top: A
             );
           })}
         </ol>
+        </>
       )}
     </section>
+  );
+}
+
+/** Phones: the top three as a small podium (2nd, 1st, 3rd), the rest on one slim line. */
+function PhonePodium({ top, orgId }: { top: Array<{ name: string; gold: number; silver: number; bronze: number; other: number; userId?: string }>; orgId?: string }) {
+  const order = [1, 0, 2].filter((i) => top[i]);
+  const HEIGHT = ['h-9', 'h-6', 'h-4'];
+  const label = (e: (typeof top)[number]) => e.userId
+    ? <Link to={`/organizations/${orgId}/people/${e.userId}`} className="hover:underline">{e.name}</Link>
+    : e.name;
+  return (
+    <div className="relative px-3 pb-2.5 pt-2 lg:hidden">
+      <div className="grid grid-cols-3 items-end gap-2">
+        {order.map((i) => {
+          const e = top[i];
+          return (
+            <div key={e.name} className={cn('flex min-w-0 flex-col items-center text-center', top.length === 1 && 'col-start-2')}>
+              {i === 0 && <Crown size={13} className="mb-0.5 text-amber-500" aria-hidden />}
+              <span className="line-clamp-2 w-full text-[11.5px] font-bold leading-tight text-slate-900 dark:text-slate-100" title={e.name}>{label(e)}</span>
+              <span className="mt-1 flex flex-wrap justify-center gap-0.5">
+                {(['gold', 'silver', 'bronze'] as const).map((m) => e[m] > 0 && (
+                  <span key={m} title={MEDAL_LOOK[m].label} className={cn('inline-flex items-center gap-0.5 rounded-full px-1.5 text-[10px] font-black tabular-nums', MEDAL_LOOK[m].disc)}><Medal size={9} aria-hidden />{e[m]}</span>
+                ))}
+              </span>
+              <span className={cn('mt-1 grid w-full place-items-center rounded-t-md text-xs font-black', HEIGHT[i], i === 0 ? 'bg-amber-400 text-amber-950' : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-300')}>{i + 1}</span>
+            </div>
+          );
+        })}
+      </div>
+      {top.length > 3 && (
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-slate-100 pt-2 text-[11.5px] text-slate-600 dark:border-slate-800 dark:text-slate-300">
+          {top.slice(3).map((e, j) => (
+            <span key={e.name} className="flex min-w-0 items-center gap-1.5"><span className="grid h-5 w-5 place-items-center rounded-full bg-slate-100 text-[10px] font-black dark:bg-slate-800">{j + 4}</span><span className="max-w-[9rem] truncate font-semibold">{e.name}</span></span>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 

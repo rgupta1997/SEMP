@@ -11,7 +11,8 @@ import { useOrgArchived } from '../../lib/useOrgArchived';
 import { usePermissions } from '../../lib/permissions';
 import { titleCase } from '../../lib/format';
 import { CapabilityLock } from '../../components/CapabilityLock';
-import { Button, EmptyState, Field, Input, Modal, Spinner, confirmDialog, toast, cn } from '../../components/ui';
+import { Button, EmptyState, Field, Input, Modal, PILL_PICK, confirmDialog, toast, cn } from '../../components/ui';
+import { ChoiceCards, MODAL_FIELD, MODAL_HINT, MODAL_LABEL, ModalFooter, ModalPreview } from '../../features/organization/ModalParts';
 import { PickList } from '../../components/PickList';
 import { usePageTitle } from '../../lib/pageTitle';
 import { ORG_CARD, ORG_HERO_GHOST, ORG_HERO_PRIMARY, ORG_ICON_TILE, ORG_PINSTRIPE, OrgHero, OrgHeroStat } from '../../features/organization/OrgParts';
@@ -52,6 +53,13 @@ const initials = (s: string) =>
   s.split(/[^A-Za-z0-9]+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('').toUpperCase() || '-';
 
 // ---------------------------------------------------------------------------
+
+/** Status choices with their dot colour and the one line that explains each. */
+const UNIT_STATUS = [
+  { value: 'ACTIVE', label: 'Active', dot: 'bg-emerald-500', hint: 'Takes part in championships.' },
+  { value: 'SETUP', label: 'Setup', dot: 'bg-amber-500', hint: 'Still being built: usable as a role scope, never as an entrant.' },
+  { value: 'ARCHIVED', label: 'Archived', dot: 'bg-slate-400', hint: 'Hidden from new championships; its history stays.' },
+] as const;
 
 function UnitModal({
   orgId, labels, unit, parentId, type, campuses, people, canAppoint, onClose, onSaved,
@@ -116,54 +124,60 @@ function UnitModal({
     } finally { setBusy(false); }
   };
 
+  // The code or initials once typed; until then the unit's own icon rather than a question mark.
+  const typed = (code.trim() || name.trim().split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]).join('')).slice(0, 4).toUpperCase();
+  const crest = typed || (type === 'campus' ? <Building2 size={20} aria-hidden /> : <Layers size={18} aria-hidden />);
+  const st = UNIT_STATUS.find((x) => x.value === status) ?? UNIT_STATUS[0];
   return (
     <Modal
-      title={editing ? `Edit ${unit!.name}` : `Add a ${noun.toLowerCase()}`}
+      title={editing ? `Edit ${noun.toLowerCase()}` : `Add a ${noun.toLowerCase()}`}
       onClose={onClose}
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button onClick={save} disabled={!canSave || busy}>{busy ? 'Saving…' : 'Save'}</Button>
-        </>
-      }
+      footer={<ModalFooter onCancel={onClose} onConfirm={save} disabled={!canSave} busy={busy} confirmLabel={editing ? 'Save changes' : `Add ${noun.toLowerCase()}`} />}
     >
-      <div className="grid gap-4">
-        <Field label="Name">
-          <Input value={name} onChange={(e) => setName(e.target.value)} placeholder={type === 'campus' ? 'Bangalore' : 'Engineering'} autoFocus />
-        </Field>
+      {/* Live preview: how it reads on tiles and tables as you type. */}
+      <ModalPreview badge={crest} title={name.trim() || `New ${noun.toLowerCase()}`}
+        sub={<span className="inline-flex items-center gap-1.5"><span className={cn('h-1.5 w-1.5 rounded-full', st.dot)} aria-hidden /><b>{st.label}</b>{type === 'department' && parent ? ` · ${campuses.find((c) => c.id === parent)?.name ?? ''}` : ''}</span>} />
 
-        <Field label="Short code" hint="Shown on tiles and standings tables where the full name will not fit.">
-          <Input value={code} onChange={(e) => setCode(e.target.value)} placeholder={type === 'campus' ? 'BLR' : 'ENG'} maxLength={24} />
-        </Field>
+      <div className="grid gap-3.5">
+        <div className="grid grid-cols-[minmax(0,1fr)_7rem] gap-2.5">
+          <label className="block min-w-0">
+            <span className={MODAL_LABEL}>Name</span>
+            <Input className={MODAL_FIELD} value={name} onChange={(e) => setName(e.target.value)} placeholder={type === 'campus' ? 'Bangalore' : 'Engineering'} autoFocus />
+          </label>
+          <label className="block" title="Shown on tiles and standings tables where the full name will not fit">
+            <span className={MODAL_LABEL}>Short code</span>
+            <Input className={cn(MODAL_FIELD, 'font-mono uppercase')} value={code} onChange={(e) => setCode(e.target.value)} placeholder={type === 'campus' ? 'BLR' : 'ENG'} maxLength={24} />
+          </label>
+        </div>
 
         {type === 'department' && (
-          <Field label={labels.campus} hint={`Which ${labels.campus.toLowerCase()} this ${labels.department.toLowerCase()} belongs to.`}>
-            <PickList value={parent} onChange={setParent} ariaLabel={labels.campus}
+          <div>
+            <span className={MODAL_LABEL}>{labels.campus}</span>
+            <PickList className={cn(PILL_PICK, 'w-full !h-10')} value={parent} onChange={setParent} ariaLabel={labels.campus}
               options={campuses.map((c) => ({ value: c.id, label: c.name }))} />
-          </Field>
+          </div>
         )}
 
-        <Field
-          label="Status"
-          hint="Active takes part in championships. Setup is still being built and is offered as a role scope but never as an entrant."
-        >
-          <PickList value={status} onChange={setStatus} ariaLabel="Status"
-            options={[{ value: 'ACTIVE', label: 'Active' }, { value: 'SETUP', label: 'Setup' }, { value: 'ARCHIVED', label: 'Archived' }]} />
-        </Field>
+        <div>
+          <span className={MODAL_LABEL}>Status</span>
+          <ChoiceCards label="Status" value={status as (typeof UNIT_STATUS)[number]['value']} onChange={setStatus} options={UNIT_STATUS} />
+        </div>
 
-        {canAppoint ? (
-          <Field label="Administrator" hint="Optional. The person who runs it - they must already be a member here.">
-            <PickList value={adminId} onChange={setAdminId} ariaLabel="Administrator" searchPlaceholder="Search members"
-              options={[{ value: '', label: 'Nobody assigned' }, ...people.map((p) => ({ value: p.id, label: p.name }))]} />
-          </Field>
-        ) : (
-          <Field label="Administrator">
-            <p className="text-[13px] text-slate-500 dark:text-slate-400">
+        <div>
+          <span className={MODAL_LABEL}>Administrator</span>
+          {canAppoint ? (
+            <>
+              <PickList className={cn(PILL_PICK, 'w-full !h-10')} value={adminId} onChange={setAdminId} ariaLabel="Administrator" searchPlaceholder="Search members"
+                options={[{ value: '', label: 'Nobody assigned' }, ...people.map((p) => ({ value: p.id, label: p.name }))]} />
+              <p className={MODAL_HINT}>Optional. They must already be a member here.</p>
+            </>
+          ) : (
+            <p className="rounded-xl bg-slate-50 px-3 py-2.5 text-[12.5px] text-slate-500 dark:bg-slate-800/40 dark:text-slate-400">
               {unit?.admin ? `Run by ${unit.admin.name}.` : 'Nobody assigned.'}{' '}
               Changing who runs a {noun.toLowerCase()} is an owner or administrator decision.
             </p>
-          </Field>
-        )}
+          )}
+        </div>
       </div>
     </Modal>
   );
@@ -188,53 +202,50 @@ function LabelsModal({ orgId, labels, onClose, onSaved }: {
     finally { setBusy(false); }
   };
 
+  const presetKey = UNIT_LABEL_PRESETS.find((p) => draft.campus === p.labels.campus && draft.department === p.labels.department)?.key ?? '';
+  const top = draft.campus.trim() || 'Top level';
+  const below = draft.department.trim() || 'Level beneath';
+
   return (
     <Modal
-      title="What do you call these?"
+      title="Name your levels"
       onClose={onClose}
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button onClick={save} disabled={busy || !draft.campus.trim() || !draft.department.trim()}>
-            {busy ? 'Saving…' : 'Save names'}
-          </Button>
-        </>
-      }
+      footer={<ModalFooter onCancel={onClose} onConfirm={save} busy={busy} disabled={!draft.campus.trim() || !draft.department.trim()} confirmLabel="Save names" />}
     >
-      <div className="grid gap-4">
-        {/* The structure never changes - only the words do. Saying so here stops
-            this being read as a way to add a third level. */}
-        <p className="text-[13.5px] leading-relaxed text-slate-600 dark:text-slate-300">
-          These are names only. The structure stays two levels deep, and renaming them
-          changes nothing about who belongs where or who has competed.
-        </p>
-
-        <div className="flex flex-wrap gap-2">
-          {UNIT_LABEL_PRESETS.map((p) => (
-            <button
-              key={p.key}
-              type="button"
-              onClick={() => setDraft(p.labels)}
-              className={cn(
-                'rounded-lg border px-3 py-1.5 text-[13px] font-semibold transition',
-                draft.campus === p.labels.campus && draft.department === p.labels.department
-                  ? 'border-brand-600 bg-brand-600 text-white'
-                  : 'border-slate-200 hover:border-brand-300 dark:border-slate-800 dark:hover:border-brand-700',
-              )}
-            >
-              {p.labels.campus} / {p.labels.department}
-            </button>
-          ))}
+      {/* Live preview of the two levels. Names only: the structure never changes, so this
+          is not read as a way to add a third level. */}
+      <div className="mb-4 rounded-2xl bg-gradient-to-br from-brand-50 to-white p-3 ring-1 ring-brand-100 dark:from-brand-500/10 dark:to-slate-900 dark:ring-brand-500/20">
+        <div className="flex items-center gap-2.5">
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand-900 text-white" aria-hidden><Building2 size={16} /></span>
+          <span className="text-sm font-black text-slate-900 dark:text-slate-100">{top}</span>
+          <span className="ml-auto text-[10px] font-black uppercase tracking-wide text-slate-400">Level 1</span>
         </div>
+        <div className="ml-[1.1rem] mt-1 flex items-center gap-2.5 border-l-2 border-brand-200 py-1 pl-4 dark:border-brand-500/30">
+          <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-white text-brand-700 ring-1 ring-brand-200 dark:bg-slate-900 dark:text-brand-200 dark:ring-brand-500/30" aria-hidden><Layers size={13} /></span>
+          <span className="text-[13px] font-bold text-slate-700 dark:text-slate-200">{below}</span>
+          <span className="ml-auto text-[10px] font-black uppercase tracking-wide text-slate-400">Level 2</span>
+        </div>
+        <p className="mt-2 text-[11.5px] text-slate-500 dark:text-slate-400">Names only - who belongs where and every result stay as they are.</p>
+      </div>
 
+      <div className="grid gap-3.5">
+        <div>
+          <span className={MODAL_LABEL}>Default choices</span>
+          <ChoiceCards label="Default choices" columns={2} value={presetKey} onChange={(k) => { const p = UNIT_LABEL_PRESETS.find((x) => x.key === k); if (p) setDraft(p.labels); }}
+            options={UNIT_LABEL_PRESETS.map((p) => ({ value: p.key, label: `${p.labels.campus} / ${p.labels.department}` }))} />
+        </div>
         <div className="grid gap-3 sm:grid-cols-2">
           {/* Singular: it is also read as "Add team" and "one team", not only as a heading. */}
-          <Field label="Top level" hint="One of them - e.g. Campus, not Campuses">
-            <Input value={draft.campus} onChange={(e) => setDraft((d) => ({ ...d, campus: e.target.value }))} maxLength={24} />
-          </Field>
-          <Field label="Level beneath it" hint="One of them - e.g. Team, not Teams">
-            <Input value={draft.department} onChange={(e) => setDraft((d) => ({ ...d, department: e.target.value }))} maxLength={24} />
-          </Field>
+          <label className="block">
+            <span className={MODAL_LABEL}>Top level</span>
+            <Input className={MODAL_FIELD} value={draft.campus} onChange={(e) => setDraft((d) => ({ ...d, campus: e.target.value }))} maxLength={24} />
+            <p className={MODAL_HINT}>Name one of them, e.g. <b>{draft.campus.trim() || 'Campus'}</b> (not {draft.campus.trim() ? pluralise(draft.campus.trim()) : 'Campuses'})</p>
+          </label>
+          <label className="block">
+            <span className={MODAL_LABEL}>Level beneath it</span>
+            <Input className={MODAL_FIELD} value={draft.department} onChange={(e) => setDraft((d) => ({ ...d, department: e.target.value }))} maxLength={24} />
+            <p className={MODAL_HINT}>Name one of them, e.g. <b>{draft.department.trim() || 'Team'}</b> (not {draft.department.trim() ? pluralise(draft.department.trim()) : 'Teams'})</p>
+          </label>
         </div>
       </div>
     </Modal>
@@ -370,7 +381,7 @@ export function CampusesPage() {
     } catch (e: any) { toast.error(e?.message ?? 'Could not remove that'); }
   };
 
-  if (isLoading) return <Spinner />;
+  if (isLoading) return <CampusesSkeleton />;
 
   const campusWord = labels.campus.toLowerCase();
   const unitWord = labels.department.toLowerCase();
@@ -654,7 +665,9 @@ function UnitDetail({ unit, parent, labels, orgId, people, peopleLoading, canEdi
             )}
             <Link to={manageTo} className="inline-flex items-center gap-0.5 text-xs font-bold text-brand-700 hover:text-brand-900 dark:text-brand-300">Manage in People<ChevronRight size={14} aria-hidden /></Link>
           </div>
-          {peopleLoading ? <Spinner /> : people.length === 0 ? (
+          {peopleLoading ? (
+            <div className="space-y-2" aria-label="Loading people">{[0, 1, 2, 3].map((i) => <div key={i} className="flex items-center gap-3 rounded-xl p-2"><span className="h-9 w-9 animate-pulse rounded-full bg-slate-100 dark:bg-slate-800" /><span className="flex-1 space-y-1.5"><span className="block h-3 w-40 animate-pulse rounded bg-slate-100 dark:bg-slate-800" /><span className="block h-2.5 w-56 max-w-full animate-pulse rounded bg-slate-100 dark:bg-slate-800" /></span></div>)}</div>
+          ) : people.length === 0 ? (
             <div className="flex items-center gap-3 rounded-xl bg-amber-50/70 p-3 text-sm text-amber-900 ring-1 ring-amber-200 dark:bg-amber-500/10 dark:text-amber-200 dark:ring-amber-500/30">
               <UserX size={18} className="shrink-0" aria-hidden />
               <span>Nobody in {unit.name} yet. A player can only be picked for the {noun.toLowerCase()} they belong to, so an empty one cannot field a team.</span>
@@ -700,6 +713,50 @@ function Purpose({ icon: Icon, title, children }: { icon: typeof Users; title: s
       <div className="min-w-0">
         <div className="text-sm font-black text-slate-900 dark:text-slate-100">{title}</div>
         <p className="mt-0.5 text-xs leading-relaxed text-slate-500 dark:text-slate-400">{children}</p>
+      </div>
+    </div>
+  );
+}
+
+/** Loading stand-in shaped like the page: hero band, the structure tree, and the selected unit. */
+function CampusesSkeleton() {
+  const bar = 'animate-pulse rounded bg-slate-100 dark:bg-slate-800';
+  return (
+    <div className="space-y-4 pb-16" aria-label="Loading the structure">
+      <div className="relative overflow-hidden rounded-3xl bg-brand-900 p-5 sm:p-6">
+        <div className="absolute inset-0" style={ORG_PINSTRIPE} aria-hidden />
+        <div className="relative grid gap-4 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-center">
+          <div className="space-y-3">
+            <span className="block h-3 w-20 animate-pulse rounded bg-white/15" />
+            <span className="block h-8 w-64 max-w-full animate-pulse rounded-lg bg-white/15" />
+            <span className="block h-3 w-96 max-w-full animate-pulse rounded bg-white/10" />
+            <div className="flex gap-2 pt-1"><span className="h-9 w-32 animate-pulse rounded-full bg-white/20" /><span className="h-9 w-36 animate-pulse rounded-full bg-white/10" /></div>
+          </div>
+          <div className="grid grid-cols-2 gap-2.5">{[0, 1, 2, 3].map((i) => <span key={i} className="h-[86px] animate-pulse rounded-2xl bg-white/10" />)}</div>
+        </div>
+      </div>
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,20rem)_minmax(0,1fr)]">
+        <div className={cn(ORG_CARD, 'max-lg:hidden')}>
+          <div className="flex justify-between border-b border-slate-100 px-5 py-3.5 dark:border-slate-800"><span className={cn('h-3 w-20', bar)} /><span className={cn('h-3 w-12', bar)} /></div>
+          <div className="space-y-1 p-3">
+            {[0, 1].map((c) => (
+              <div key={c} className="space-y-1">
+                <div className="flex items-center gap-3 rounded-xl p-2"><span className="h-10 w-10 animate-pulse rounded-xl bg-slate-200 dark:bg-slate-700" /><span className="flex-1 space-y-1.5"><span className={cn('block h-3.5 w-32', bar)} /><span className={cn('block h-2.5 w-24', bar)} /></span></div>
+                {[0, 1, 2].map((t) => <div key={t} className="ml-8 flex items-center gap-2 py-2"><span className="h-2 w-2 rounded-full bg-slate-200 dark:bg-slate-700" /><span className={cn('h-3 flex-1', bar)} /><span className={cn('h-3 w-5', bar)} /></div>)}
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className={cn(ORG_CARD, 'lg:hidden')}><div className="flex gap-2 overflow-hidden p-2">{[0, 1].map((i) => <span key={i} className="h-14 w-48 shrink-0 animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800" />)}</div></div>
+        <div className={ORG_CARD}>
+          <div className="relative flex items-center gap-4 overflow-hidden bg-brand-900 p-5">
+            <div className="absolute inset-0" style={ORG_PINSTRIPE} aria-hidden />
+            <span className="relative h-16 w-16 animate-pulse rounded-2xl bg-white/15" />
+            <span className="relative flex-1 space-y-2"><span className="block h-3 w-16 animate-pulse rounded bg-white/15" /><span className="block h-6 w-48 animate-pulse rounded bg-white/15" /><span className="block h-4 w-40 animate-pulse rounded-full bg-white/10" /></span>
+          </div>
+          <div className="grid grid-cols-2 gap-3 p-5 sm:grid-cols-4">{[0, 1, 2, 3].map((i) => <span key={i} className="h-20 animate-pulse rounded-2xl bg-slate-100 dark:bg-slate-800" />)}</div>
+          <div className="grid gap-3 px-5 pb-5 sm:grid-cols-2">{[0, 1, 2, 3].map((i) => <span key={i} className="h-[70px] animate-pulse rounded-2xl bg-slate-100 dark:bg-slate-800" />)}</div>
+        </div>
       </div>
     </div>
   );

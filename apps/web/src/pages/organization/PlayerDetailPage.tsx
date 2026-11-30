@@ -128,7 +128,7 @@ export function PlayerDetailPage() {
       {/* ---- the member record: who they are to this organisation ---- */}
       <section className={cn(ORG_CARD, 'grid grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]')}>
         <div className="relative flex items-center gap-3 overflow-hidden bg-gradient-to-br from-brand-50 via-white to-white px-4 py-3 sm:px-5 dark:from-brand-500/15 dark:via-slate-900 dark:to-slate-900">
-          <div className="pointer-events-none absolute inset-0 opacity-40 [background-image:radial-gradient(var(--color-brand-200,#bfdbfe)_1px,transparent_1px)] [background-size:14px_14px] dark:opacity-10" aria-hidden />
+          <div className="pointer-events-none absolute inset-0 opacity-80 [background-image:radial-gradient(var(--color-brand-300,#93c5fd)_1.2px,transparent_1.2px)] [background-size:14px_14px] dark:opacity-20" aria-hidden />
           <span className="relative grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-brand-500 to-brand-700 text-base font-black text-white shadow-md shadow-brand-900/20 ring-2 ring-white dark:ring-slate-900" aria-hidden>
             {p.avatar_url ? <img src={p.avatar_url} alt="" className="h-full w-full rounded-xl object-cover" /> : initials}
             {verification === 'verified' && <span className="absolute -bottom-1 -right-1 grid h-5 w-5 place-items-center rounded-full bg-emerald-500 text-white ring-2 ring-white dark:ring-slate-900" title="Verified"><BadgeCheck size={11} /></span>}
@@ -144,7 +144,7 @@ export function PlayerDetailPage() {
           </div>
         </div>
         {/* Facts the institution holds about them, not things the player wrote. */}
-        <dl className="grid grid-cols-2 content-center gap-x-4 gap-y-2.5 border-slate-100 px-4 py-3 max-lg:border-t sm:grid-cols-3 sm:px-5 lg:border-l dark:border-slate-800">
+        <dl className="grid grid-cols-2 content-center gap-x-4 gap-y-3 border-slate-100 px-4 py-3 max-lg:border-t sm:px-5 lg:border-l dark:border-slate-800">
           <Fact icon={Fingerprint} label="Sportagon ID">
             {p.sportagon_id ? (
               <button type="button" title="Copy" onClick={async () => { try { await navigator.clipboard.writeText(p.sportagon_id!); toast.success('ID copied'); } catch { /* clipboard blocked */ } }}
@@ -152,9 +152,9 @@ export function PlayerDetailPage() {
             ) : <NotSet>-</NotSet>}
           </Fact>
           <Fact icon={Hash} label="Member code">{member?.member_code ? <span className="font-mono text-[12px]">{member.member_code}</span> : <NotSet>Not given</NotSet>}</Fact>
-          <Fact icon={Mail} label="Email" wide>{p.email ? <a href={`mailto:${p.email}`} className="truncate hover:text-brand-700 hover:underline dark:hover:text-brand-300">{p.email}</a> : <NotSet>-</NotSet>}</Fact>
           <Fact icon={Phone} label="Phone">{p.phone ?? <NotSet>-</NotSet>}</Fact>
           <Fact icon={Trophy} label="Plays">{member?.sports ? `${member.sports} ${member.sports === 1 ? 'sport' : 'sports'}` : <NotSet>-</NotSet>}</Fact>
+          <Fact icon={Mail} label="Email" wide>{p.email ? <a href={`mailto:${p.email}`} className="truncate hover:text-brand-700 hover:underline dark:hover:text-brand-300">{p.email}</a> : <NotSet>-</NotSet>}</Fact>
         </dl>
         {units.length > 0 && <UnitStrip units={units} />}
       </section>
@@ -168,6 +168,13 @@ export function PlayerDetailPage() {
               <span className="bg-emerald-500" style={{ width: `${(o.won / played) * 100}%` }} />
               <span className="bg-slate-300 dark:bg-slate-600" style={{ width: `${(o.drew / played) * 100}%` }} />
               <span className="bg-rose-400" style={{ width: `${(o.lost / played) * 100}%` }} />
+            </span>
+          )}
+          {played > 0 && (
+            <span className="mt-1.5 flex flex-wrap gap-x-2.5 text-[10.5px] font-bold text-slate-500 dark:text-slate-400">
+              <span className="inline-flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden />{o.won} won</span>
+              <span className="inline-flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-slate-300 dark:bg-slate-600" aria-hidden />{o.drew} drawn</span>
+              <span className="inline-flex items-center gap-1"><span className="h-1.5 w-1.5 rounded-full bg-rose-400" aria-hidden />{o.lost} lost</span>
             </span>
           )}
         </Tile>
@@ -309,6 +316,17 @@ function Fact({ icon: Icon, label, children, wide }: { icon: typeof Mail; label:
 }
 
 /** Every unit up front; only when they overflow two lines does a "Show all" toggle appear. */
+/** Units as campus + its teams. Teams follow the campus listed before them (the list is campus-first). */
+function campusGroups(units: Array<{ id: string; name: string; type: string }>) {
+  const out: Array<{ key: string; campus: string | null; teams: string[] }> = [];
+  for (const u of units) {
+    if (u.type === 'campus') out.push({ key: u.id, campus: u.name, teams: [] });
+    else if (out.length) out[out.length - 1].teams.push(u.name);
+    else out.push({ key: u.id, campus: null, teams: [u.name] });
+  }
+  return out;
+}
+
 function UnitStrip({ units }: { units: Array<{ id: string; name: string; type: string }> }) {
   const ref = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
@@ -325,15 +343,23 @@ function UnitStrip({ units }: { units: Array<{ id: string; name: string; type: s
   return (
     <div className="flex items-start gap-2 border-t border-slate-100 px-4 py-2.5 sm:px-5 lg:col-span-2 dark:border-slate-800">
       <span className="mt-1 shrink-0 text-[10px] font-black uppercase tracking-[0.12em] text-slate-400">Placed in</span>
-      <div ref={ref} className={cn('flex min-w-0 flex-1 flex-wrap items-center gap-1.5', !open && 'max-h-[3.25rem] overflow-hidden')}>
-        {units.map((u, i) => (
-          <span key={u.id} className="contents">
-            <span className={cn('inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-semibold',
-              u.type === 'campus' ? 'bg-brand-600 text-white shadow-sm' : 'bg-white text-slate-600 ring-1 ring-slate-200 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-700')}>
-              {u.type === 'campus' ? <Building2 size={11} aria-hidden /> : <Layers size={11} aria-hidden />}{u.name}
+      <div ref={ref} className={cn('min-w-0 flex-1 space-y-1.5', !open && 'max-h-[3.6rem] overflow-hidden')}>
+        {campusGroups(units).map((g) => (
+          <div key={g.key} className="flex min-w-0 items-start gap-2 text-[13px]">
+            {g.campus && (
+              <span className="inline-flex shrink-0 items-center gap-1 font-bold text-slate-900 dark:text-slate-100">
+                <Building2 size={13} className="text-brand-600 dark:text-brand-300" aria-hidden />{g.campus}
+              </span>
+            )}
+            <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-slate-600 dark:text-slate-300">
+              {g.teams.map((t, i) => (
+                <span key={t + i} className="inline-flex items-center gap-1.5">
+                  {i > 0 && <span className="h-1 w-1 rounded-full bg-slate-300 dark:bg-slate-600" aria-hidden />}{t}
+                </span>
+              ))}
+              {g.teams.length === 0 && <span className="text-slate-400">Whole {g.campus ? 'campus' : 'organisation'}</span>}
             </span>
-            {u.type === 'campus' && units[i + 1] && units[i + 1].type !== 'campus' && <ChevronRight size={12} className="text-slate-300" aria-hidden />}
-          </span>
+          </div>
         ))}
       </div>
       {(overflows || open) && (

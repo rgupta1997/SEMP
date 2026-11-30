@@ -9,7 +9,7 @@ import { useWorkspace } from '../../lib/useWorkspace';
 import { eventStatusLook } from '../../lib/eventStatus';
 import { usePageTitle } from '../../lib/pageTitle';
 import { InvitationsInbox } from '../../components/InvitationsInbox';
-import { EmptyState, PillPagination, SearchInput, cn, toast } from '../../components/ui';
+import { EmptyState, PillPagination, SearchInput, cn, toast, confirmDialog } from '../../components/ui';
 import { ORG_CARD, ORG_HERO_GHOST, ORG_HERO_PRIMARY, OrgHero, OrgHeroFilter } from '../../features/organization/OrgParts';
 
 // Organisation > Events (F-068).
@@ -222,7 +222,11 @@ export function OrgEventsPage() {
                       <ul className="grid gap-3 lg:grid-cols-2">
                         {g.rows.map((r) => (
                           <EventCard key={r.id} row={r} organiser={iOrganise.has(r.id)} onOpen={() => open(r)} retrieving={retrieve.isPending}
-                            onRetrieve={() => retrieve.mutate(r.id, { onSuccess: () => toast.success(`${r.name} retrieved`), onError: (e: any) => toast.error(e.message) })} />
+                            onRetrieve={async () => {
+                              // Retrieving brings it back for everyone, so ask first.
+                              const ok = await confirmDialog({ title: `Retrieve ${r.name}?`, message: 'It comes back out of the archive with its results, entries and teams, and shows up in event lists again.', confirmLabel: 'Retrieve' });
+                              if (ok) retrieve.mutate(r.id, { onSuccess: () => toast.success(`${r.name} retrieved`), onError: (e: any) => toast.error(e.message) });
+                            }} />
                         ))}
                       </ul>
                     </section>
