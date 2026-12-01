@@ -1,4 +1,13 @@
-import { beforeEach, describe, it, expect } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
+
+// Personal plans are switched off in production (PERSONAL_PLANS_ON). These tests
+// keep covering the ladder as it behaves when switched on; the last block covers off.
+const personal = vi.hoisted(() => ({ on: true }));
+vi.mock('../core/index.js', async (orig) => ({
+  ...(await orig<typeof import('../core/index.js')>()),
+  get PERSONAL_PLANS_ON() { return personal.on; },
+}));
+
 import {
   assertCapability,
   CapabilityRequiredError,
@@ -188,5 +197,20 @@ describe('the platform-wide plans switch', () => {
     clearPlanEnforcementCache();
     const broken = { ...fakePrisma(), platform_settings: { async findUnique(): Promise<never> { throw new Error('no table'); } } };
     expect(await plansEnforced(broken)).toBe(true);
+  });
+});
+
+describe('while personal plans are not on sale', () => {
+  beforeEach(() => { personal.on = false; });
+  afterEach(() => { personal.on = true; });
+
+  it('grants every personal capability to everyone, without reading the plan', async () => {
+    const p = fakePrisma({ orgs: { iimb: 'free' }, users: { akash: 'free' } });
+    expect(await personalTier(p, 'akash')).toBe('max');
+    expect(await hasCapability(p, 'advanced_stats', { userId: 'akash' })).toBe(true);
+    expect(await hasCapability(p, 'ai_coach', { userId: 'akash', organizationId: 'iimb' })).toBe(true);
+    // The org ladder is untouched.
+    expect(await hasCapability(p, 'audit_logs', { userId: 'akash', organizationId: 'iimb' })).toBe(false);
+    expect(p.calls).not.toContain('user:akash');
   });
 });

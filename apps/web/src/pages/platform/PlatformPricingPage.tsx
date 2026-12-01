@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Lock, RotateCcw } from 'lucide-react';
+import { PERSONAL_PLANS_ON } from '@semp/entitlements';
 import { api } from '../../lib/api';
 import { useApi, useApiMutation } from '../../lib/hooks';
 import { Badge, Button, Card, confirmDialog, Field, Input, Modal, Select, Spinner, Tabs, Textarea, toast, Toggle } from '../../components/ui';
@@ -70,7 +71,7 @@ function PlansTab({ cat }: { cat: Catalog }) {
     <div>
       <div className="mb-4 flex gap-2">
         <Button size="sm" variant={ladder === 'org' ? 'primary' : 'outline'} onClick={() => setLadder('org')}>Organisation plans</Button>
-        <Button size="sm" variant={ladder === 'personal' ? 'primary' : 'outline'} onClick={() => setLadder('personal')}>Personal plans</Button>
+        {PERSONAL_PLANS_ON && <Button size="sm" variant={ladder === 'personal' ? 'primary' : 'outline'} onClick={() => setLadder('personal')}>Personal plans</Button>}
       </div>
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         {slots.map((s) => <SlotCard key={`${ladder}-${s.tier}-${cat.version}`} slot={s} limits={limits} />)}
@@ -175,7 +176,7 @@ function FeaturesTab({ cat }: { cat: Catalog }) {
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <div className="flex gap-2">
           <Button size="sm" variant={ladder === 'org' ? 'primary' : 'outline'} onClick={() => setLadder('org')}>Organisation</Button>
-          <Button size="sm" variant={ladder === 'personal' ? 'primary' : 'outline'} onClick={() => setLadder('personal')}>Personal</Button>
+          {PERSONAL_PLANS_ON && <Button size="sm" variant={ladder === 'personal' ? 'primary' : 'outline'} onClick={() => setLadder('personal')}>Personal</Button>}
         </div>
         <Button
           disabled={!dirty || save.isPending}
@@ -400,7 +401,7 @@ function CouponModal({ coupon, cat, onClose }: { coupon: Coupon | null; cat: Cat
       <div className="grid grid-cols-2 gap-3">
         <Field label="Type"><Select className="w-full" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value as 'percent' | 'flat' })}><option value="percent">Percentage</option><option value="flat">Flat amount</option></Select></Field>
         <Field label={f.kind === 'percent' ? 'Percent off' : '₹ off'}><Input inputMode="decimal" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></Field>
-        {!coupon && <Field label="Ladder"><Select className="w-full" value={f.ladder} onChange={(e) => setF({ ...f, ladder: e.target.value as Ladder, tiers: [] })}><option value="org">Organisation</option><option value="personal">Personal</option></Select></Field>}
+        {!coupon && <Field label="Ladder"><Select className="w-full" value={f.ladder} onChange={(e) => setF({ ...f, ladder: e.target.value as Ladder, tiers: [] })}><option value="org">Organisation</option>{PERSONAL_PLANS_ON && <option value="personal">Personal</option>}</Select></Field>}
         <Field label="Max uses" hint="blank = unlimited"><Input inputMode="numeric" value={f.max} onChange={(e) => setF({ ...f, max: e.target.value })} /></Field>
         <Field label="Valid until" hint="blank = no end"><Input type="date" value={f.valid_until} onChange={(e) => setF({ ...f, valid_until: e.target.value })} /></Field>
       </div>

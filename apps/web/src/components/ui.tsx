@@ -757,12 +757,17 @@ export function StatCard({
 }
 
 /* ----------------------------- Avatar ----------------------------- */
-export function Avatar({ name, size = 36 }: { name?: string | null; size?: number }) {
+export function Avatar({ name, size = 36, tone = 'soft' }: { name?: string | null; size?: number;
+  /** 'brand' = the page-hero gradient (brand-600 -> brand-900), for spots where the soft tint washes out. */
+  tone?: 'soft' | 'brand' }) {
   const initials = (name ?? '?')
     .split(' ').filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('') || '?';
   return (
     <span
-      className="inline-grid flex-none place-items-center rounded-full bg-brand-100 font-semibold text-brand-700 dark:bg-brand-500/20 dark:text-brand-200"
+      className={cn('inline-grid flex-none place-items-center rounded-full font-semibold',
+        tone === 'brand'
+          ? 'bg-gradient-to-br from-brand-600 via-brand-700 to-brand-900 text-white shadow-sm'
+          : 'bg-brand-100 text-brand-700 dark:bg-brand-500/20 dark:text-brand-200')}
       style={{ width: size, height: size, fontSize: size * 0.4 }}
     >
       {initials}

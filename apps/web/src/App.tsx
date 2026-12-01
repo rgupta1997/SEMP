@@ -7,7 +7,9 @@ import { ConfirmProvider, ToastProvider } from './components/ui';
 import { SportsLoader } from './components/SportsLoader';
 import { TourProvider } from './components/onboarding/Tour';
 import { HelpPage } from './pages/HelpPage';
+import { PERSONAL_PLANS_ON } from '@semp/entitlements';
 import { PlanPage } from './pages/PlanPage';
+import { PaymentResultPage } from './pages/PaymentResultPage';
 import { AuthPage } from './pages/AuthPage';
 import { ChangePasswordPage } from './pages/ChangePasswordPage';
 
@@ -176,7 +178,9 @@ function AuthenticatedRoutes() {
 
         {/* Notifications + help + design system - any authenticated user */}
         <Route path="/notifications" element={<NotificationsPage />} />
-        <Route path="/plans" element={<PlanPage />} />
+        {/* Personal plans are not on sale - /plans goes home until they are. */}
+        <Route path="/plans" element={PERSONAL_PLANS_ON ? <PlanPage /> : <Navigate to="/home" replace />} />
+        <Route path="/billing/payment/:orderId" element={<PaymentResultPage />} />
         <Route path="/help" element={<HelpPage />} />
         <Route path="/design" element={<DesignShowcase />} />
 

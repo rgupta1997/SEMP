@@ -208,6 +208,63 @@ export async function settleOrder(
   }
 }
 
+// ---------------------------------------------------------------------------
+// Reading payments back
+// ---------------------------------------------------------------------------
+
+type OrderRow = Awaited<ReturnType<Prisma['payment_orders']['findUnique']>> & {};
+
+/** One payment attempt as the billing page shows it. Money as numbers (paise). */
+export function serialisePayment(o: OrderRow, invoiceNumber: string | null) {
+  return {
+    orderId: o.provider_order_id,
+    paymentId: o.provider_payment_id,
+    ladder: o.ladder,
+    organizationId: o.organization_id,
+    plan: o.plan,
+    period: o.period,
+    listPrice: Number(o.list_price_paise),
+    discount: Number(o.discount_paise),
+    couponCode: o.coupon_code,
+    total: Number(o.total_paise),
+    // created | paid | expired | settle_failed
+    status: o.status,
+    error: o.status === 'settle_failed' ? o.error : null,
+    invoiceId: o.invoice_id,
+    invoiceNumber,
+    createdAt: o.created_at,
+    paidAt: o.paid_at,
+  };
+}
+
+/** The holder's payment attempts, newest first, with their invoice numbers. */
+export async function paymentsFor(prisma: Prisma, holder: Holder, take = 24) {
+  const rows = await prisma.payment_orders.findMany({
+    where: holder.ladder === 'org' ? { organization_id: holder.organizationId } : { user_id: holder.userId },
+    orderBy: { created_at: 'desc' },
+    take,
+  });
+  const invoiceIds = rows.map((r) => r.invoice_id).filter((x): x is string => !!x);
+  const numbers = invoiceIds.length
+    ? new Map((await prisma.invoices.findMany({ where: { id: { in: invoiceIds } }, select: { id: true, number: true } }))
+        .map((i) => [i.id, i.number]))
+    : new Map<string, string>();
+  return rows.map((r) => serialisePayment(r, r.invoice_id ? numbers.get(r.invoice_id) ?? null : null));
+}
+
+/**
+ * Settle one order now if Razorpay says it was paid - the payment result page
+ * asks this while it shows "confirming", rather than waiting for the general
+ * reconcile delay. Safe to call repeatedly (settleOrder is idempotent).
+ */
+export async function reconcileOne(prisma: Prisma, orderId: string): Promise<SettleOutcome | null> {
+  if (!publicKeyId()) return null;
+  const payments = await paymentsForOrder(orderId);
+  const captured = payments.find((p) => p.status === 'captured');
+  if (!captured) return null;
+  return settleOrder(prisma, { orderId, paymentId: captured.id, amountPaid: captured.amount, source: 'reconcile' });
+}
+
 /** An order is left alone this long, so the browser callback gets to settle it first. */
 const RECONCILE_AFTER_MS = 60_000;
 /** Never paid after this long: swept to 'expired' (still honoured if a payment turns up). */

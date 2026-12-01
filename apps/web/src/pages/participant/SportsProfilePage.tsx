@@ -3,6 +3,7 @@ import { SportStatsPanel } from '../../features/stats/SportStatsPanel';
 import { AtSign, Award, BarChart3, Check, ChevronDown, ChevronUp, Copy, Download, ExternalLink, Eye, Globe, History, LayoutGrid, Lock, Medal, Pencil, Share2, ShieldCheck, Trophy, Users, X } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import { JERSEY_NUMBER_MAX, JERSEY_NUMBER_MIN, isJerseyNumber } from '@semp/shared';
+import { PERSONAL_PLANS_ON } from '@semp/entitlements';
 import { api } from '../../lib/api';
 import { useApi } from '../../lib/hooks';
 import { titleCase } from '../../lib/format';
@@ -770,7 +771,8 @@ export function SportsProfilePage() {
   if (isLoading || !id) return <PageSkeleton />;
 
   const active = (TABS.find((t) => t.key === params.get('tab')) ?? TABS[0]);
-  const isLocked = (t: typeof TABS[number]) => !!t.needs && !ws.granted.has(t.needs);
+  // Personal plans are not sold, so nothing on a player's own profile is locked.
+  const isLocked = (t: typeof TABS[number]) => PERSONAL_PLANS_ON && !!t.needs && !ws.granted.has(t.needs);
   const locked = isLocked(active);
   const share = async () => {
     if (!id.public_url) return;

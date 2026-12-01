@@ -2,6 +2,7 @@ import {
   granted,
   grantedCapabilities,
   CAPABILITIES,
+  PERSONAL_PLANS_ON,
   PLANS_ENFORCED_SETTING,
   UNENFORCED_TIER,
   type CapabilityKey,
@@ -107,6 +108,8 @@ export async function personalTier(
   prisma: EntitlementsPrisma,
   userId: string,
 ): Promise<Tier> {
+  // No personal plans are sold, so nobody is held below the top of the ladder.
+  if (!PERSONAL_PLANS_ON) return 'max';
   if (!(await plansEnforced(prisma))) return UNENFORCED_TIER;
   const row = await prisma.users.findUnique({
     where: { id: userId },

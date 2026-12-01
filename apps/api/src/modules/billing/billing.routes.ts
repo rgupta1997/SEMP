@@ -15,6 +15,7 @@ import {
   capabilitiesOn,
   GST_RATE_BP,
   LIMITS,
+  PERSONAL_PLANS_ON,
   planFor,
   planLadder,
   priceOf,
@@ -31,7 +32,16 @@ import { requireSuperAdmin } from '../../http/middleware/auth.js';
 import { can } from '../../http/middleware/can.js';
 import { BusinessRuleError, ForbiddenError, NotFoundError } from '../../shared/errors.js';
 import { gatewayEnabled, verifyCheckoutSignature, verifyWebhookSignature } from './razorpay.js';
-import { priceCheckout, reconcileOpenOrders, settleOrder, startCheckout, type SettleOutcome } from './payments.service.js';
+import {
+  paymentsFor,
+  priceCheckout,
+  reconcileOne,
+  reconcileOpenOrders,
+  serialisePayment,
+  settleOrder,
+  startCheckout,
+  type SettleOutcome,
+} from './payments.service.js';
 import { serialiseInvoice } from './invoice.js';
 import { orgUsage } from './usage.js';
 import { couponProblem, discountFor, normaliseCode, type CouponRow } from './coupons.js';
@@ -39,6 +49,7 @@ import {
   applyDuePlanChanges,
   cancelScheduledDowngrade,
   liveSubscription,
+  renewalInfo,
   resolvedTier,
   scheduleDowngrade,
   subscribe,
@@ -130,6 +141,7 @@ export function makeBillingRouter(prisma: Prisma): Router {
   /** What a purchase would cost, tax included. The checkout screen's only sum. */
   router.get('/quote', asyncHandler(async (req, res) => {
     const ladder = req.query.ladder === 'personal' ? 'personal' : 'org';
+    if (ladder === 'personal' && !PERSONAL_PLANS_ON) throw new NotFoundError('Plan');
     const tier = String(req.query.plan ?? '') as Tier;
     const period = (req.query.period === 'annual' ? 'annual' : 'monthly') as BillingPeriod;
     if (!(PLAN_TIERS as readonly string[]).includes(tier)) throw new NotFoundError('Plan');
@@ -186,7 +198,7 @@ export function makeBillingRouter(prisma: Prisma): Router {
     // that does not depend on it then goes out together.
     const subscription = await liveSubscription(prisma, holder);
 
-    const [usage, invoices, history, mayBuy] = await Promise.all([
+    const [usage, invoices, history, mayBuy, payments] = await Promise.all([
       orgUsage(prisma, organizationId, org.plan as Tier),
       prisma.invoices.findMany({
         where: { organization_id: organizationId },
@@ -211,14 +223,19 @@ export function makeBillingRouter(prisma: Prisma): Router {
           select: { id: true },
         })),
       }),
+      paymentsFor(prisma, holder),
     ]);
 
     res.json({
       ladder: 'org',
       tier: org.plan,
       subscription,
+      renewal: renewalInfo(subscription),
       usage,
-      invoices: invoices.map(serialiseInvoice),
+      // What the institution spends is for the people who may spend it - the
+      // same rule the single-invoice read applies.
+      invoices: mayBuy ? invoices.map(serialiseInvoice) : [],
+      payments: mayBuy ? payments : [],
       history,
       contact: {
         billing_name: org.billing_name, billing_email: org.billing_email,
@@ -318,12 +335,20 @@ export function makeBillingRouter(prisma: Prisma): Router {
 
   // ---- the personal ladder ----------------------------------------------
 
+  // Personal plans are not on sale (PERSONAL_PLANS_ON). Everything that would buy
+  // or change one is refused; reading back /billing/me still works for history.
+  const personalOff: RequestHandler = (_req, _res, next) => {
+    if (!PERSONAL_PLANS_ON) return next(new BusinessRuleError('Personal plans are not available.'));
+    next();
+  };
+  router.use(['/me/subscribe', '/me/checkout', '/me/schedule-downgrade'], personalOff);
+
   router.get('/me', asyncHandler(async (req, res) => {
     const holder: Holder = { ladder: 'personal', userId: req.user!.id };
     await applyDuePlanChanges(prisma, { userId: req.user!.id });
     await reconcileOpenOrders(prisma, { userId: req.user!.id }).catch(() => []);
 
-    const [tier, subscription, invoices] = await Promise.all([
+    const [tier, subscription, invoices, payments] = await Promise.all([
       resolvedTier(prisma, holder),
       liveSubscription(prisma, holder),
       prisma.invoices.findMany({
@@ -331,17 +356,28 @@ export function makeBillingRouter(prisma: Prisma): Router {
         orderBy: { issued_at: 'desc' },
         take: 24,
       }),
+      paymentsFor(prisma, holder),
     ]);
+    const history = subscription
+      ? await prisma.subscription_events.findMany({
+          where: { subscription_id: subscription.id },
+          orderBy: { created_at: 'desc' },
+          take: 12,
+        })
+      : [];
 
     res.json({
       ladder: 'personal',
       tier,
       subscription,
+      renewal: renewalInfo(subscription),
+      payments,
+      history,
       // The personal plans set no ceilings, so there is nothing to meter. Sent
       // as an empty list rather than omitted, so the client renders one shape.
       usage: [],
       invoices: invoices.map(serialiseInvoice),
-      mayBuy: true,
+      mayBuy: PERSONAL_PLANS_ON,
       gateway: gatewayEnabled() ? 'razorpay' : 'none',
     });
   }));
@@ -397,30 +433,79 @@ export function makeBillingRouter(prisma: Prisma): Router {
    * `billing.manage`, not membership: what the institution spends is not
    * everybody's business, and the reading rule has to match the buying one.
    */
+  /**
+   * May this caller read a billing record belonging to (user_id | organization_id)?
+   * Not-found rather than forbidden on refusal, at every call site: whether a
+   * given invoice or payment exists is itself information about somebody else's
+   * account.
+   */
+  async function mayReadBillingRecord(
+    user: { id: string; isSuperAdmin: boolean },
+    rec: { user_id: string | null; organization_id: string | null },
+  ): Promise<boolean> {
+    if (user.isSuperAdmin) return true;
+    if (rec.user_id) return rec.user_id === user.id;
+    if (!rec.organization_id) return false;
+    return can(prisma, 'billing.manage', {
+      user,
+      scope: { organizationId: rec.organization_id },
+      fallback: async () => !!(await prisma.organization_members.findFirst({
+        where: {
+          user_id: user.id, organization_id: rec.organization_id!,
+          status: 'active', role: { in: ['owner', 'admin'] },
+        },
+        select: { id: true },
+      })),
+    });
+  }
+
   router.get('/invoices/:id', asyncHandler(async (req, res) => {
     const inv = await prisma.invoices.findUnique({ where: { id: req.params.id } });
     if (!inv) throw new NotFoundError('Invoice');
+    if (!(await mayReadBillingRecord(req.user!, inv))) throw new NotFoundError('Invoice');
+    res.json(serialiseInvoice(inv));
+  }));
 
-    if (inv.user_id) {
-      if (inv.user_id !== req.user!.id && !req.user!.isSuperAdmin) throw new NotFoundError('Invoice');
-    } else if (inv.organization_id) {
-      const allowed = req.user!.isSuperAdmin || await can(prisma, 'billing.manage', {
-        user: { id: req.user!.id, isSuperAdmin: req.user!.isSuperAdmin },
-        scope: { organizationId: inv.organization_id },
-        fallback: async () => !!(await prisma.organization_members.findFirst({
-          where: {
-            user_id: req.user!.id, organization_id: inv.organization_id!,
-            status: 'active', role: { in: ['owner', 'admin'] },
-          },
-          select: { id: true },
-        })),
-      });
-      // Not-found rather than forbidden: whether a given invoice exists is
-      // itself information about somebody else's account.
-      if (!allowed) throw new NotFoundError('Invoice');
+  // ---- one payment (the page shown after paying) -------------------------
+
+  /**
+   * The payment result page polls this. While the order is still 'created' it
+   * asks Razorpay directly, so a payment whose browser callback was lost (tab
+   * closed, network dropped after paying) is settled here within seconds rather
+   * than waiting for the webhook or the reconcile sweep.
+   */
+  router.get('/payments/:orderId', asyncHandler(async (req, res) => {
+    const find = () => prisma.payment_orders.findUnique({
+      where: { provider_provider_order_id: { provider: 'razorpay', provider_order_id: req.params.orderId } },
+    });
+    let order = await find();
+    if (!order || !(await mayReadBillingRecord(req.user!, order))) throw new NotFoundError('Payment');
+
+    if (order.status === 'created' || order.status === 'expired') {
+      const outcome = await reconcileOne(prisma, order.provider_order_id).catch(() => null);
+      if (outcome) {
+        await announceSettled(prisma, [outcome], req.user!.id);
+        order = (await find())!;
+      }
     }
 
-    res.json(serialiseInvoice(inv));
+    const [invoice, subscription] = await Promise.all([
+      order.invoice_id
+        ? prisma.invoices.findUnique({ where: { id: order.invoice_id }, select: { id: true, number: true } })
+        : Promise.resolve(null),
+      order.subscription_id
+        ? prisma.subscriptions.findUnique({
+            where: { id: order.subscription_id },
+            select: { current_period_start: true, current_period_end: true, status: true },
+          })
+        : Promise.resolve(null),
+    ]);
+
+    res.json({
+      ...serialisePayment(order, invoice?.number ?? null),
+      planName: planFor(order.ladder as 'org' | 'personal', order.plan as Tier).name,
+      subscription,
+    });
   }));
 
   // ---- the safety net ----------------------------------------------------
@@ -585,7 +670,7 @@ export async function planCatalogPayload(prisma: Prisma) {
   }).catch(() => []);
   return {
     org: ladder('org'),
-    personal: ladder('personal'),
+    personal: PERSONAL_PLANS_ON ? ladder('personal') : [],
     // So the client can label a meter without a second registry.
     limits: LIMITS,
     taxRateBp: GST_RATE_BP,

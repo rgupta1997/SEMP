@@ -3,6 +3,7 @@ import {
   isUpgrade,
   planFor,
   priceOf,
+  withGst,
   type BillingPeriod,
   type Ladder,
   type Tier,
@@ -12,6 +13,7 @@ import type { Prisma } from '../../infra/prisma.js';
 import { BusinessRuleError, NotFoundError } from '../../shared/errors.js';
 import { issueInvoice } from './invoice.js';
 import { redeemCoupon } from './coupons.js';
+import { gatewayEnabled } from './razorpay.js';
 
 // The subscription lifecycle. Four things happen to a plan and this module owns
 // all four: it is bought, it is moved up, it is scheduled to move down, and the
@@ -82,6 +84,72 @@ export async function resolvedTier(prisma: Prisma, holder: Holder): Promise<Tier
   return u.personal_plan as Tier;
 }
 
+// ---------------------------------------------------------------------------
+// Renewal
+// ---------------------------------------------------------------------------
+//
+// Renewal is MANUAL. A plan paid through Razorpay is not rolled forward for
+// free at its period end: the holder renews (pays again) from RENEW_WINDOW_DAYS
+// before the due date, or within `graceDays` after it, and otherwise drops to
+// free. Everything else - complimentary/admin grants, and plans granted while
+// no gateway was connected (provider 'none') - keeps renewing at no charge, as
+// it always has.
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/** How early a renewal may be paid. Early renewal keeps the remaining days. */
+export const RENEW_WINDOW_DAYS = 7;
+
+/** Whether moving `ladder`'s holder onto `plan` for another `period` costs money. */
+function renewalCosts(ladder: string, plan: Tier, period: BillingPeriod): number {
+  if (plan === 'free') return 0;
+  try {
+    return priceOf(planFor(ladder as Ladder, plan), period) ?? 0;
+  } catch {
+    return 0;
+  }
+}
+
+/** True when this subscription's next period must be paid for rather than rolled forward. */
+export function renewalNeedsPayment(row: Pick<SubscriptionRow, 'ladder' | 'provider' | 'period'>, plan: Tier): boolean {
+  return row.provider === 'razorpay' && gatewayEnabled() && renewalCosts(row.ladder, plan, row.period) > 0;
+}
+
+export function graceEndsAt(periodEndAt: Date): Date {
+  return new Date(periodEndAt.getTime() + catalogSettings().graceDays * DAY_MS);
+}
+
+export type RenewalView =
+  /** Nothing to pay: free, or no subscription. */
+  | { state: 'none' }
+  /** Complimentary / pre-gateway plan: rolls forward at no charge. */
+  | { state: 'auto'; at: Date }
+  /** Cancelled or moving down: the current plan runs until `at`, then `toPlan`. */
+  | { state: 'ending'; at: Date; toPlan: Tier }
+  /** A payment is coming up. `opensAt` is when Renew becomes available. */
+  | { state: 'upcoming' | 'open' | 'overdue'; dueAt: Date; opensAt: Date; graceEndsAt: Date; plan: Tier; period: BillingPeriod; amount: number };
+
+/** What the billing page says about the next payment. */
+export function renewalInfo(live: SubscriptionRow | null, now = new Date()): RenewalView {
+  if (!live || live.plan === 'free') return { state: 'none' };
+  if (live.status === 'pending_downgrade' && live.pending_plan) {
+    return { state: 'ending', at: live.pending_effective_at ?? live.current_period_end, toPlan: live.pending_plan };
+  }
+  if (!renewalNeedsPayment(live, live.plan)) return { state: 'auto', at: live.current_period_end };
+
+  const dueAt = live.current_period_end;
+  const opensAt = new Date(dueAt.getTime() - RENEW_WINDOW_DAYS * DAY_MS);
+  const state = now >= dueAt ? 'overdue' : now >= opensAt ? 'open' : 'upcoming';
+  return {
+    state,
+    dueAt,
+    opensAt,
+    graceEndsAt: graceEndsAt(dueAt),
+    plan: live.plan,
+    period: live.period,
+    amount: withGst(renewalCosts(live.ladder, live.plan, live.period)).total,
+  };
+}
+
 /** One period forward from `from`. Calendar months, not 30 days. */
 export function periodEnd(from: Date, period: BillingPeriod): Date {
   const d = new Date(from);
@@ -142,10 +210,25 @@ export async function preparePurchase(
   if (input.plan === from) {
     const live = await liveSubscription(prisma, holder);
     // Same tier, different cycle, is a real request - monthly to annual is how
-    // most people take the discount. Same tier and same cycle is a no-op, and
-    // charging for one would be indefensible.
+    // most people take the discount. Same tier and same cycle is a RENEWAL,
+    // allowed only for a plan that is paid for (see renewalInfo) and only once
+    // its window has opened; otherwise it is a no-op, and charging for one
+    // would be indefensible.
     if (live && live.period === input.period) {
-      throw new BusinessRuleError(`You are already on ${plan.name}, billed ${input.period}.`);
+      const renewal = renewalInfo(live);
+      if (renewal.state === 'ending') {
+        throw new BusinessRuleError(
+          `Your ${plan.name} plan is set to end. Choose "Keep my plan" first, then renew.`,
+        );
+      }
+      if (renewal.state === 'upcoming') {
+        throw new BusinessRuleError(
+          `You are already on ${plan.name}. Renewal opens on ${renewal.opensAt.toDateString()}.`,
+        );
+      }
+      if (renewal.state !== 'open' && renewal.state !== 'overdue') {
+        throw new BusinessRuleError(`You are already on ${plan.name}, billed ${input.period}.`);
+      }
     }
   } else if (!isUpgrade(from, input.plan)) {
     throw new BusinessRuleError(
@@ -208,6 +291,15 @@ export async function grantPurchase(
     });
   }
 
+  // A renewal - same plan, same cycle - continues from where the paid period
+  // ends, so paying a week early loses nothing and paying during grace does not
+  // gift the grace days. Only if the old period ended longer ago than grace
+  // (nobody opened the account to lapse it) does the new one start today.
+  const renewal = !!previous && previous.plan === input.plan && previous.period === input.period;
+  const start = renewal && previous!.current_period_end.getTime() >= now.getTime() - catalogSettings().graceDays * DAY_MS
+    ? previous!.current_period_end
+    : now;
+
   const created = await tx.subscriptions.create({
     data: {
       ladder: holder.ladder,
@@ -216,8 +308,8 @@ export async function grantPurchase(
       plan: input.plan,
       period: input.period,
       status: 'active',
-      current_period_start: now,
-      current_period_end: periodEnd(now, input.period),
+      current_period_start: start,
+      current_period_end: periodEnd(start, input.period),
       provider: payment?.provider ?? 'none',
       provider_ref: payment?.ref ?? null,
       created_by: actorId,
@@ -227,11 +319,11 @@ export async function grantPurchase(
   await tx.subscription_events.create({
     data: {
       subscription_id: created.id,
-      kind: previous ? 'upgraded' : 'subscribed',
+      kind: renewal ? 'renewed' : previous ? 'upgraded' : 'subscribed',
       from_plan: from,
       to_plan: input.plan,
       actor_id: actorId,
-      effective_at: now,
+      effective_at: start,
     },
   });
 
@@ -418,6 +510,13 @@ export async function applyDuePlanChanges(
     const nextStart = row.current_period_end;
     const nextEnd = periodEnd(nextStart, row.period);
 
+    // A paid plan does not roll forward for free (see "Renewal" above).
+    if (renewalNeedsPayment(row, target)) {
+      const change = await settleUnpaidPeriodEnd(prisma, row, holder, { fromPlan, target, hadPendingDowngrade, now });
+      if (change) applied.push(change);
+      continue;
+    }
+
     const claimed = await prisma.subscriptions.updateMany({
       // The claim: only a row still sitting on the period end we read gets
       // moved, so two concurrent sweeps cannot both advance it.
@@ -459,6 +558,75 @@ export async function applyDuePlanChanges(
   }
 
   return applied;
+}
+
+/**
+ * A paid period ended and nobody has renewed it.
+ *
+ *  - A queued move down to a cheaper PAID plan lands now, without extending the
+ *    period: the renewal now due is for the plan they chose.
+ *  - Inside the grace window, nothing else happens - the plan keeps working and
+ *    the billing page shows the payment as overdue.
+ *  - After grace, the subscription expires and the holder drops to free.
+ *
+ * Each write is claimed on (period end, status) like the roll-forward, so
+ * concurrent sweeps cannot both apply it.
+ */
+async function settleUnpaidPeriodEnd(
+  prisma: Prisma,
+  row: SubscriptionRow,
+  holder: Holder,
+  ctx: { fromPlan: Tier; target: Tier; hadPendingDowngrade: boolean; now: Date },
+): Promise<AppliedChange | null> {
+  const { fromPlan, target, hadPendingDowngrade, now } = ctx;
+  const base = {
+    subscriptionId: row.id,
+    ladder: row.ladder as Ladder,
+    organizationId: row.organization_id,
+    userId: row.user_id,
+    from: fromPlan,
+  };
+
+  if (hadPendingDowngrade) {
+    const landed = await prisma.$transaction(async (txRaw) => {
+      const tx = txRaw as unknown as Prisma;
+      const claimed = await tx.subscriptions.updateMany({
+        where: { id: row.id, current_period_end: row.current_period_end, status: row.status },
+        data: { plan: target, status: 'active', pending_plan: null, pending_effective_at: null, updated_at: now },
+      });
+      if (claimed.count === 0) return false;
+      await tx.subscription_events.create({
+        data: {
+          subscription_id: row.id, kind: 'downgrade_applied',
+          from_plan: fromPlan, to_plan: target, actor_id: null, effective_at: row.current_period_end,
+        },
+      });
+      await writeResolvedTier(tx, holder, target);
+      return true;
+    });
+    return landed && target !== fromPlan ? { ...base, to: target } : null;
+  }
+
+  if (now < graceEndsAt(row.current_period_end)) return null;
+
+  const lapsed = await prisma.$transaction(async (txRaw) => {
+    const tx = txRaw as unknown as Prisma;
+    const claimed = await tx.subscriptions.updateMany({
+      where: { id: row.id, current_period_end: row.current_period_end, status: row.status },
+      data: { status: 'expired', cancelled_at: now, updated_at: now },
+    });
+    if (claimed.count === 0) return false;
+    await tx.subscription_events.create({
+      data: {
+        subscription_id: row.id, kind: 'lapsed',
+        from_plan: fromPlan, to_plan: 'free', actor_id: null,
+        note: 'Not renewed by the end of the grace period', effective_at: now,
+      },
+    });
+    await writeResolvedTier(tx, holder, 'free');
+    return true;
+  });
+  return lapsed ? { ...base, to: 'free' } : null;
 }
 
 // ---------------------------------------------------------------------------

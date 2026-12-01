@@ -44,3 +44,12 @@ export const TIER_LABEL: Record<Ladder, Record<Tier, string>> = {
  * spelled with the same three words.
  */
 export type Ladder = 'org' | 'personal';
+
+/**
+ * Personal plans are not on sale. While this is false every person is treated as
+ * holding the top personal tier - nothing on a player's own profile is locked -
+ * and the personal checkout routes, plan page and console controls are hidden.
+ * The catalogue rows, `users.personal_plan` and the code paths are kept so this
+ * can be flipped back without a migration.
+ */
+export const PERSONAL_PLANS_ON: boolean = false;

@@ -99,12 +99,56 @@ export interface SubscriptionEventView {
   created_at: string;
 }
 
+/** The next payment, as the server works it out (see renewalInfo in the API). */
+export type RenewalView =
+  | { state: 'none' }
+  | { state: 'auto'; at: string }
+  | { state: 'ending'; at: string; toPlan: Tier }
+  | {
+      state: 'upcoming' | 'open' | 'overdue';
+      dueAt: string;
+      opensAt: string;
+      graceEndsAt: string;
+      plan: Tier;
+      period: BillingPeriod;
+      /** Paise, GST included. */
+      amount: number;
+    };
+
+/** One payment attempt (a Razorpay order). Money in paise. */
+export interface PaymentView {
+  orderId: string;
+  paymentId: string | null;
+  ladder: 'org' | 'personal';
+  organizationId: string | null;
+  plan: Tier;
+  period: BillingPeriod;
+  listPrice: number;
+  discount: number;
+  couponCode: string | null;
+  total: number;
+  status: 'created' | 'paid' | 'expired' | 'settle_failed';
+  error: string | null;
+  invoiceId: string | null;
+  invoiceNumber: string | null;
+  createdAt: string;
+  paidAt: string | null;
+}
+
+/** GET /billing/payments/:orderId - what the payment result page shows. */
+export interface PaymentDetail extends PaymentView {
+  planName: string;
+  subscription: { current_period_start: string; current_period_end: string; status: string } | null;
+}
+
 export interface BillingState {
   ladder: 'org' | 'personal';
   tier: Tier;
   subscription: SubscriptionView | null;
+  renewal?: RenewalView;
   usage: UsageMeter[];
   invoices: InvoiceView[];
+  payments?: PaymentView[];
   history?: SubscriptionEventView[];
   contact?: BillingContact;
   /** Whether THIS person may buy. False for anyone without billing.manage. */
@@ -211,4 +255,19 @@ export const EVENT_LABEL: Record<string, string> = {
   downgrade_applied: 'Moved down',
   renewed: 'Renewed',
   cancelled: 'Cancelled',
+  lapsed: 'Ended - not renewed',
 };
+
+/** A payment's status as a person reads it, and the badge tone for it. */
+export function paymentStatus(p: Pick<PaymentView, 'status' | 'createdAt'>): { label: string; tone: 'green' | 'amber' | 'rose' | 'slate' } {
+  switch (p.status) {
+    case 'paid': return { label: 'Paid', tone: 'green' };
+    case 'settle_failed': return { label: 'Needs attention', tone: 'rose' };
+    case 'expired': return { label: 'Not completed', tone: 'slate' };
+    default:
+      // An order nobody paid within the hour was almost certainly abandoned.
+      return Date.now() - new Date(p.createdAt).getTime() > 60 * 60 * 1000
+        ? { label: 'Not completed', tone: 'slate' }
+        : { label: 'Processing', tone: 'amber' };
+  }
+}

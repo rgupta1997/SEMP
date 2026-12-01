@@ -23,11 +23,7 @@ export function BillingPanel({ orgId }: { orgId: string }) {
   const statePath = `/billing/org/${orgId}`;
   const state = useApi<BillingState>(statePath);
 
-  return (
-    <div className="flex flex-col gap-5">
-      <PlanSurface ladder="org" statePath={statePath} actionPath={statePath} />
-
-      {state.data?.contact && (
+  const contactCard = state.data?.contact && (
         <Card>
           <CardBody>
             <div className="flex flex-wrap items-start justify-between gap-3">
@@ -56,7 +52,12 @@ export function BillingPanel({ orgId }: { orgId: string }) {
             </dl>
           </CardBody>
         </Card>
-      )}
+  );
+
+  return (
+    <div className="flex flex-col gap-5">
+      {/* The billing contact sits on the Overview, beside the plan it pays for. */}
+      <PlanSurface ladder="org" statePath={statePath} actionPath={statePath} overviewExtra={contactCard || undefined} />
 
       {editing && state.data?.contact && (
         <ContactModal

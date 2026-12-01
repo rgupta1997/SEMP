@@ -158,7 +158,7 @@ function PendingSection({ memberships }: { memberships: OrgMembership[] }) {
   return (
     <section>
       <SectionTitle title="Requested · awaiting approval" count={memberships.length} />
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">
         {memberships.map((m) => (
           <ClubCard key={m.id} m={m} stub="bg-amber-500"
             chips={<span className={cn(CHIP, CHIP_AMBER)}>Pending</span>}
@@ -190,7 +190,7 @@ function Section({ title, memberships, past = false }: { title: string; membersh
   return (
     <section>
       <SectionTitle title={title} count={memberships.length} />
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">
         {memberships.map((m) => {
           const canManage = ADMIN_ROLES.includes(m.role);
           // Only owners and admins still see an archived organisation - it is theirs to retrieve.

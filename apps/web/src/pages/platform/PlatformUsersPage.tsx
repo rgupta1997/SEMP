@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { CreditCard, Pencil } from 'lucide-react';
 import { hasPlaceholderContact, isPlaceholderEmail, isPlaceholderPhone } from '@semp/shared';
+import { PERSONAL_PLANS_ON } from '@semp/entitlements';
 import { api } from '../../lib/api';
 import { fmtDate, useApi, useApiMutation, useTableControls } from '../../lib/hooks';
 import {
@@ -110,7 +111,7 @@ export function PlatformUsersPage() {
                 <th className="px-4 py-2">Contact</th>
                 <th className="px-4 py-2">Organization</th>
                 <th className="px-4 py-2">Joined</th>
-                <th className="px-4 py-2">Plan</th>
+                {PERSONAL_PLANS_ON && <th className="px-4 py-2">Plan</th>}
                 <th className="px-4 py-2"></th>
               </tr>
             </thead>
@@ -136,11 +137,13 @@ export function PlatformUsersPage() {
                   </td>
                   <td className="px-4 py-2 text-slate-600 dark:text-slate-300">{u.organizations?.name ?? '-'}</td>
                   <td className="px-4 py-2 whitespace-nowrap text-slate-600 dark:text-slate-300">{fmtDate(u.created_at)}</td>
-                  <td className="px-4 py-2"><Badge tone={u.personal_plan && u.personal_plan !== 'free' ? 'brand' : 'slate'}>{PERSONAL_LABEL[u.personal_plan ?? 'free'] ?? u.personal_plan}</Badge></td>
+                  {PERSONAL_PLANS_ON && <td className="px-4 py-2"><Badge tone={u.personal_plan && u.personal_plan !== 'free' ? 'brand' : 'slate'}>{PERSONAL_LABEL[u.personal_plan ?? 'free'] ?? u.personal_plan}</Badge></td>}
                   <td className="px-4 py-2 text-right whitespace-nowrap">
-                    <Button size="sm" variant="ghost" onClick={() => setPlanFor(u)} aria-label={`Change plan for ${u.name}`} title="Change personal plan">
-                      <CreditCard size={14} />
-                    </Button>
+                    {PERSONAL_PLANS_ON && (
+                      <Button size="sm" variant="ghost" onClick={() => setPlanFor(u)} aria-label={`Change plan for ${u.name}`} title="Change personal plan">
+                        <CreditCard size={14} />
+                      </Button>
+                    )}
                     <Button size="sm" variant="ghost" onClick={() => setEditing(u)} aria-label={`Edit ${u.name}`} title="Edit">
                       <Pencil size={14} />
                     </Button>

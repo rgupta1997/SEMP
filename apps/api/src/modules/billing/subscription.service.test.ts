@@ -1,11 +1,20 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { planFor, priceOf, withGst } from '@semp/entitlements';
+
+// The gateway switch, controllable per test: renewal rules only bite when
+// Razorpay is actually connected.
+const gateway = vi.hoisted(() => ({ on: false }));
+vi.mock('./razorpay.js', () => ({ gatewayEnabled: () => gateway.on }));
 import {
   adminSetPlan,
   applyDuePlanChanges,
   grantDefaultOrgPlan,
   cancelScheduledDowngrade,
+  grantPurchase,
   liveSubscription,
   periodEnd,
+  preparePurchase,
+  renewalInfo,
   scheduleDowngrade,
   subscribe,
   type Holder,
@@ -434,6 +443,147 @@ describe('applyDuePlanChanges', () => {
     // "The system did this on schedule" and "somebody chose this" are different
     // answers to the same question, and the audit trail has to tell them apart.
     expect(last.actor_id).toBeNull();
+  });
+});
+
+// ---- manual renewal (paid through Razorpay) -----------------------------
+
+describe('manual renewal', () => {
+  const DAY = 86_400_000;
+  beforeEach(() => { gateway.on = true; });
+  afterEach(() => { gateway.on = false; });
+
+  /** A plan bought through the gateway - provider 'razorpay', like a real settlement. */
+  async function paidSub(prisma: any, plan: 'starter' | 'pro', period: 'monthly' | 'annual' = 'annual') {
+    const price = priceOf(planFor('org', plan), period) ?? 0;
+    return grantPurchase(prisma, orgHolder, { plan, period }, ACTOR, {
+      from: 'free', price,
+      payment: { provider: 'razorpay', ref: `pay_${plan}`, listPrice: price, discount: null },
+    });
+  }
+
+  /** Put the live subscription's period end `daysAgo` days in the past (negative = future). */
+  async function endedDaysAgo(prisma: any, daysAgo: number) {
+    const live = await liveSubscription(prisma, orgHolder);
+    const row = prisma.store.subscriptions.find((r: any) => r.id === live!.id);
+    row.current_period_end = new Date(Date.now() - daysAgo * DAY);
+    row.current_period_start = new Date(row.current_period_end.getTime() - 365 * DAY);
+    return row;
+  }
+
+  it('reports the next payment: upcoming, then open a week before, then overdue', async () => {
+    const prisma = fakePrisma(freshStore());
+    await paidSub(prisma, 'pro');
+    const amount = withGst(priceOf(planFor('org', 'pro'), 'annual')!).total;
+
+    await endedDaysAgo(prisma, -30);
+    expect(renewalInfo(await liveSubscription(prisma, orgHolder))).toMatchObject({ state: 'upcoming', plan: 'pro', amount });
+    await endedDaysAgo(prisma, -5);
+    expect(renewalInfo(await liveSubscription(prisma, orgHolder)).state).toBe('open');
+    await endedDaysAgo(prisma, 1);
+    expect(renewalInfo(await liveSubscription(prisma, orgHolder)).state).toBe('overdue');
+  });
+
+  it('keeps the plan through grace without rolling the period forward for free', async () => {
+    const prisma = fakePrisma(freshStore());
+    await paidSub(prisma, 'pro');
+    const row = await endedDaysAgo(prisma, 1);
+    const end = row.current_period_end.getTime();
+
+    expect(await applyDuePlanChanges(prisma)).toEqual([]);
+    expect(prisma.store.orgs[ORG].plan).toBe('pro');
+    const live = await liveSubscription(prisma, orgHolder);
+    expect(live!.current_period_end.getTime()).toBe(end);
+  });
+
+  it('lapses to free once grace runs out - once', async () => {
+    const prisma = fakePrisma(freshStore());
+    await paidSub(prisma, 'pro');
+    await endedDaysAgo(prisma, 5);
+
+    const applied = await applyDuePlanChanges(prisma);
+    expect(applied).toEqual([expect.objectContaining({ from: 'pro', to: 'free', organizationId: ORG })]);
+    expect(prisma.store.orgs[ORG].plan).toBe('free');
+    expect(await liveSubscription(prisma, orgHolder)).toBeNull();
+    expect(prisma.store.events.at(-1)).toMatchObject({ kind: 'lapsed', to_plan: 'free', actor_id: null });
+    expect(await applyDuePlanChanges(prisma)).toEqual([]);
+  });
+
+  it('a renewal paid during grace continues from the old period end, and stops the lapse', async () => {
+    const prisma = fakePrisma(freshStore());
+    await paidSub(prisma, 'pro');
+    const oldEnd = (await endedDaysAgo(prisma, 1)).current_period_end.getTime();
+
+    await paidSub(prisma, 'pro');
+    const live = await liveSubscription(prisma, orgHolder);
+    expect(live!.current_period_start.getTime()).toBe(oldEnd);
+    expect(live!.current_period_end.getTime()).toBe(periodEnd(new Date(oldEnd), 'annual').getTime());
+    expect(prisma.store.events.at(-1).kind).toBe('renewed');
+
+    expect(await applyDuePlanChanges(prisma)).toEqual([]);
+    expect(prisma.store.orgs[ORG].plan).toBe('pro');
+  });
+
+  it('opens renewal checkout only inside the window', async () => {
+    const prisma = fakePrisma(freshStore());
+    await paidSub(prisma, 'pro');
+
+    await endedDaysAgo(prisma, -30);
+    await expect(preparePurchase(prisma, orgHolder, { plan: 'pro', period: 'annual' })).rejects.toThrow(/Renewal opens/);
+    await endedDaysAgo(prisma, -3);
+    await expect(preparePurchase(prisma, orgHolder, { plan: 'pro', period: 'annual' })).resolves.toMatchObject({ from: 'pro' });
+  });
+
+  it('refuses to renew a cancelled plan until the cancellation is called off', async () => {
+    const prisma = fakePrisma(freshStore());
+    await paidSub(prisma, 'pro');
+    await endedDaysAgo(prisma, -3);
+    await scheduleDowngrade(prisma, orgHolder, { plan: 'free' }, ACTOR);
+    await expect(preparePurchase(prisma, orgHolder, { plan: 'pro', period: 'annual' })).rejects.toThrow(/Keep my plan/);
+  });
+
+  it('a cancelled plan ends at the period end and asks for nothing', async () => {
+    const prisma = fakePrisma(freshStore());
+    await paidSub(prisma, 'pro');
+    await scheduleDowngrade(prisma, orgHolder, { plan: 'free' }, ACTOR);
+    expect(renewalInfo(await liveSubscription(prisma, orgHolder))).toMatchObject({ state: 'ending', toPlan: 'free' });
+    await endedDaysAgo(prisma, 1);
+
+    expect(await applyDuePlanChanges(prisma)).toEqual([expect.objectContaining({ from: 'pro', to: 'free' })]);
+    expect(prisma.store.orgs[ORG].plan).toBe('free');
+  });
+
+  it('a move down to a cheaper PAID plan lands, and its payment is then due', async () => {
+    const prisma = fakePrisma(freshStore());
+    await paidSub(prisma, 'pro');
+    await scheduleDowngrade(prisma, orgHolder, { plan: 'starter' }, ACTOR);
+    const end = (await endedDaysAgo(prisma, 1)).current_period_end.getTime();
+
+    expect(await applyDuePlanChanges(prisma)).toEqual([expect.objectContaining({ from: 'pro', to: 'starter' })]);
+    expect(prisma.store.orgs[ORG].plan).toBe('starter');
+    const live = await liveSubscription(prisma, orgHolder);
+    // Not extended: the starter period has to be paid for.
+    expect(live!.current_period_end.getTime()).toBe(end);
+    expect(renewalInfo(live)).toMatchObject({ state: 'overdue', plan: 'starter' });
+  });
+
+  it('still rolls forward for free when the gateway is off', async () => {
+    gateway.on = false;
+    const prisma = fakePrisma(freshStore());
+    await paidSub(prisma, 'pro');
+    await endedDaysAgo(prisma, 5);
+    expect(await applyDuePlanChanges(prisma)).toEqual([]);
+    expect(prisma.store.orgs[ORG].plan).toBe('pro');
+    expect((await liveSubscription(prisma, orgHolder))!.current_period_end.getTime()).toBeGreaterThan(Date.now());
+  });
+
+  it('leaves plans that were never paid through the gateway rolling as before', async () => {
+    const prisma = fakePrisma(freshStore());
+    await subscribe(prisma, orgHolder, { plan: 'pro', period: 'annual' }, ACTOR); // provider 'none'
+    await endedDaysAgo(prisma, 5);
+    expect(renewalInfo(await liveSubscription(prisma, orgHolder)).state).toBe('auto');
+    expect(await applyDuePlanChanges(prisma)).toEqual([]);
+    expect(prisma.store.orgs[ORG].plan).toBe('pro');
   });
 });
 

@@ -395,14 +395,14 @@ export function AppShell() {
                 </button>
                 <button onClick={() => setDeskMenuOpen((o) => !o)} aria-label="Account menu" aria-expanded={deskMenuOpen}
                   className="mt-1 rounded-full ring-2 ring-transparent transition hover:ring-[var(--sidebar-active)]" title={ctx.user.name}>
-                  <Avatar name={ctx.user.name} size={30} />
+                  <Avatar name={ctx.user.name} size={30} tone="brand" />
                 </button>
               </div>
             ) : (
               <div className="flex items-center gap-0.5 rounded-xl bg-[var(--sidebar-active)]/60 p-1">
                 <button onClick={() => setDeskMenuOpen((o) => !o)} aria-label="Account menu" aria-expanded={deskMenuOpen}
                   className="flex min-w-0 flex-1 items-center gap-2 rounded-lg p-1 text-left transition-colors hover:bg-[var(--sidebar-active)]">
-                  <Avatar name={ctx.user.name} size={28} />
+                  <Avatar name={ctx.user.name} size={28} tone="brand" />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[13px] font-semibold leading-tight text-[var(--sidebar-fg-strong)]">{ctx.user.name}</span>
                     <span className="block truncate text-[10.5px] leading-tight text-[var(--sidebar-muted)]">{ctx.user.email}</span>
@@ -459,7 +459,7 @@ export function AppShell() {
           {/* pb-24 below md clears the tab bar; the bar carries its own
               safe-area padding for the home indicator beneath it. */}
           <main className={cn('min-h-0 flex-1 overflow-auto bg-[var(--canvas)] p-4 pb-24 sm:p-6 md:pb-6 dark:bg-slate-950', scoring && 'max-md:p-2 max-md:pb-2')}>
-            <div key={pathname} className={cn('mx-auto', isWorkspaceSwitch ? 'animate-workspace-enter' : 'animate-page-enter', !eventId && 'max-w-6xl')}>
+            <div key={pathname} className={cn('mx-auto', isWorkspaceSwitch ? 'animate-workspace-enter' : 'animate-page-enter', !eventId && ws.active?.kind === 'org' && 'max-w-6xl')}>
               <HeaderFilters />
               <Outlet />
             </div>

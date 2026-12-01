@@ -71,6 +71,9 @@ export function createOrder(input: { amount: number; receipt: string; notes: Rec
     currency: 'INR',
     receipt: input.receipt.slice(0, 40),
     notes: input.notes,
+    // Capture on the order itself rather than relying on the account's
+    // dashboard capture setting: an 'authorized' payment is never settled.
+    payment_capture: true,
   });
 }
 

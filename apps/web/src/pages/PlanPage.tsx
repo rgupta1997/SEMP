@@ -32,7 +32,13 @@ export function PlanPage() {
             : 'What your plan includes, and what the others do.'
         }
       />
-      <PlanSurface ladder="personal" statePath="/billing/me" actionPath="/billing/me" />
+      {/* Arriving from a wall means "what would unlock this?" - open on the plans. */}
+      <PlanSurface
+        ladder="personal"
+        statePath="/billing/me"
+        actionPath="/billing/me"
+        defaultView={blocked ? 'plans' : 'overview'}
+      />
     </>
   );
 }

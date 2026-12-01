@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Info, Lock, ShieldCheck } from 'lucide-react';
 import { api } from '../lib/api';
 import { CheckoutCancelled, payWithRazorpay, type RazorpayOrderHandoff } from '../lib/razorpay';
@@ -33,13 +34,17 @@ export interface CheckoutModalProps {
   subscribePath: string;
   /** Where to PATCH the billing contact, when it can be edited from here. */
   contactPath?: string;
+  /** Paying for another period of the plan already held, rather than buying one. */
+  renewal?: boolean;
   onClose: () => void;
   onDone: () => void;
 }
 
 export function CheckoutModal({
-  plan, period, ladder, contact, subscribePath, contactPath, onClose, onDone,
+  plan, period, ladder, contact, subscribePath, contactPath, renewal, onClose, onDone,
 }: CheckoutModalProps) {
+  const navigate = useNavigate();
+  const location = useLocation();
   // The total comes from the server. The client never computes a price - see the
   // note in lib/billing.ts for why that is not merely tidiness.
   // A coupon is checked by the quote (never redeemed there) and redeemed by the
@@ -85,7 +90,15 @@ export function CheckoutModal({
           setStage('paying');
           const paid = await payWithRazorpay(out);
           setStage('confirming');
-          await api('POST', '/billing/checkout/verify', paid);
+          // Money has moved. Whatever verify says, the result page is where the
+          // buyer goes next: it shows the receipt on success, and on a failed or
+          // lost confirmation it keeps checking with Razorpay and says so -
+          // far better than a toast that vanishes over a payment that went out.
+          await api('POST', '/billing/checkout/verify', paid).catch(() => undefined);
+          onDone();
+          const back = encodeURIComponent(location.pathname + location.search);
+          navigate(`/billing/payment/${encodeURIComponent(paid.orderId)}?back=${back}`);
+          return;
         }
       } else {
         await api('POST', subscribePath, body);
@@ -106,7 +119,7 @@ export function CheckoutModal({
 
   return (
     <Modal
-      title={`Subscribe to ${plan.name}`}
+      title={renewal ? `Renew ${plan.name}` : `Subscribe to ${plan.name}`}
       onClose={onClose}
       dismissible={!busy}
       footer={

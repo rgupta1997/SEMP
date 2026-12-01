@@ -398,7 +398,14 @@ export function buildApp(prisma: Prisma) {
    */
   const landDuePlanChanges: RequestHandler = (req, _res, next) => {
     if (!req.user) return next();
-    applyDuePlanChanges(prisma, { userId: req.user.id, organizationId: req.user.organizationId ?? undefined })
+    // Two passes, not one scope with both ids: the scope ANDs its fields, and no
+    // subscription row carries a user id AND an org id, so a combined scope
+    // matched nothing and the institution's plan was never landed here.
+    const orgId = req.user.organizationId;
+    Promise.all([
+      applyDuePlanChanges(prisma, { userId: req.user.id }),
+      orgId ? applyDuePlanChanges(prisma, { organizationId: orgId }) : Promise.resolve([]),
+    ])
       .then(() => next())
       .catch(() => next());
   };
