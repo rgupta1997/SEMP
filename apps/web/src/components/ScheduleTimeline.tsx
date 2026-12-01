@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState, type DragEvent } from 'react';
 import { fmtDate, fmtDateTime } from '../lib/hooks';
-import { Badge, Button, EmptyState, Field, Modal, Segmented, Select, cn, toast } from './ui';
+import { Badge, Button, EmptyState, Field, Modal, Select, cn, toast } from './ui';
 import { TBD_LABEL } from '@semp/shared';
+import { CalendarClock, CheckCircle2, Info } from 'lucide-react';
+import { ViewTabs } from '../features/schedule/ScheduleParts';
 
 export interface DisciplineRow {
   id: string;            // tournament_discipline_id
@@ -44,14 +46,26 @@ const QUARTER_PX = HOUR_PX / 4; // a 15-minute slot
 const LANE_PX = 56;
 const ROW_PAD = 8;
 const CARD_GAP = 14; // vertical gap between stacked lanes, so cards never touch
-const LABEL_W = 172;
-const HEADER_H = 34;
+const LABEL_W = 200;
+const HEADER_H = 40;
 const QUARTERS = [0, 1, 2, 3] as const;
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const dayKey = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const hhmm = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+/** 12-hour labels: "8 AM" on the ruler, "8:30 AM" on cards. */
+const hour12 = (h: number) => `${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`;
+const clock12 = (d: Date) => `${d.getHours() % 12 || 12}:${pad(d.getMinutes())} ${d.getHours() < 12 ? 'AM' : 'PM'}`;
+/** Day tab label: "Tue 17 Nov". */
+const dayTab = (key: string) => { const [y, m, d] = key.split('-').map(Number); return new Date(y, m - 1, d).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }); };
 const fixtureDuration = (f: GridFixture) => (f.duration_minutes && f.duration_minutes > 0 ? f.duration_minutes : DEFAULT_DURATION);
+
+/** Card face: organisation short names ("IIMB v IIMK"); the tooltip keeps the full names. */
+const sideShort = (t?: TimelineTeam | null) => t?.organizations?.short_name || t?.name || TBD_LABEL;
+function cardLabel(f: GridFixture): string {
+  if (f.home || f.away) return `${sideShort(f.home)} v ${sideShort(f.away)}`;
+  return f.round || 'Match';
+}
 
 function matchLabel(f: GridFixture): string {
   if (f.home || f.away) return `${f.home?.name ?? TBD_LABEL} v ${f.away?.name ?? TBD_LABEL}`;
@@ -82,13 +96,13 @@ function TeamWithOrg({ team }: { team?: TimelineTeam | null }) {
   );
 }
 
-// "09:00–09:45" range label from a fixture's start + duration.
+// "9:00 AM - 9:45 AM" range label from a fixture's start + duration.
 function timeRange(f: GridFixture): string {
   if (!f.scheduled_at) return '';
   const start = new Date(f.scheduled_at);
   const mins = fixtureDuration(f);
   const end = new Date(start.getTime() + mins * 60000);
-  return `${hhmm(start)}–${hhmm(end)} · ${mins}m`;
+  return `${clock12(start)} - ${clock12(end)} · ${mins}m`;
 }
 
 // Knockout-stage matches carry a bracket position (QF/SF/final/round-of-N) or a
@@ -165,11 +179,11 @@ function isLiveNow(f: GridFixture, now: number): boolean {
 // labelled, not just colour-coded). Returns null for the default "scheduled" look.
 function statusChip(status: string): { text: string; cls: string } | null {
   switch (status) {
-    case 'completed': return { text: 'Completed', cls: 'text-emerald-700 dark:text-emerald-400' };
-    case 'walkover': return { text: 'Walkover', cls: 'text-emerald-700 dark:text-emerald-400' };
-    case 'postponed': return { text: 'Postponed', cls: 'text-slate-500 dark:text-slate-400' };
-    case 'cancelled': return { text: 'Cancelled', cls: 'text-slate-500 dark:text-slate-400' };
-    case 'bye': return { text: 'Bye', cls: 'text-slate-500 dark:text-slate-400' };
+    case 'completed': return { text: 'Done', cls: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300' };
+    case 'walkover': return { text: 'Walkover', cls: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300' };
+    case 'postponed': return { text: 'Postponed', cls: 'bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300' };
+    case 'cancelled': return { text: 'Cancelled', cls: 'bg-rose-100 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300' };
+    case 'bye': return { text: 'Bye', cls: 'bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300' };
     default: return null; // scheduled, or live-but-outside-its-window
   }
 }
@@ -177,18 +191,18 @@ function statusChip(status: string): { text: string; cls: string } | null {
 // Status → card tint. `live` (the start+end window is current AND recording) wins; then
 // resolved states read green/grey, and everything else is the "to-do" amber.
 function cardTint(status: string, live: boolean): string {
-  if (live) return 'border-rose-300 bg-rose-50 dark:border-rose-500/40 dark:bg-rose-500/10';
+  if (live) return 'border-rose-200 bg-rose-50 before:bg-rose-500 dark:border-rose-500/40 dark:bg-rose-500/10';
   switch (status) {
     case 'completed':
     case 'walkover':
-      return 'border-emerald-200 bg-emerald-50 dark:border-emerald-500/30 dark:bg-emerald-500/10';
+      return 'border-emerald-200/80 bg-emerald-50/70 before:bg-emerald-500 dark:border-emerald-500/30 dark:bg-emerald-500/10';
     case 'bye':
-      return 'border-dashed border-slate-300 bg-slate-50 dark:border-slate-600 dark:bg-slate-800/60';
+      return 'border-dashed border-slate-300 bg-slate-50 before:bg-slate-300 dark:border-slate-600 dark:bg-slate-800/60';
     case 'postponed':
     case 'cancelled':
-      return 'border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-800/60';
+      return 'border-slate-200 bg-slate-50 before:bg-slate-400 dark:border-slate-700 dark:bg-slate-800/60';
     default:
-      return 'border-amber-200 bg-amber-50 dark:border-amber-500/30 dark:bg-amber-500/10';
+      return 'border-brand-100 bg-white before:bg-brand-500 dark:border-brand-500/30 dark:bg-slate-900';
   }
 }
 
@@ -254,6 +268,12 @@ export function ScheduleTimeline({ rows, fixtures, days, canManage, canManageRow
   }, []);
 
   const unscheduledCount = useMemo(() => fixtures.filter((f) => !f.scheduled_at).length, [fixtures]);
+  // Each row's sport icon, taken from its own matches.
+  const rowIcon = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const f of fixtures) if (f.sport_icon && !m.has(f.tournament_discipline_id)) m.set(f.tournament_discipline_id, f.sport_icon);
+    return m;
+  }, [fixtures]);
 
   // Hour columns to render: the default 8–20 window, widened to cover any match that
   // starts earlier or runs later on the active day.
@@ -280,6 +300,10 @@ export function ScheduleTimeline({ rows, fixtures, days, canManage, canManageRow
   }, [fixtures, activeDay]);
   const startHour = hours[0] ?? DEFAULT_START_HOUR;
   const trackW = hours.length * HOUR_PX;
+  // Red "now" line on today's grid, only while the clock is inside the shown hours.
+  const nowD = new Date(now);
+  const nowLeft = ((nowD.getHours() * 60 + nowD.getMinutes() - startHour * 60) / 60) * HOUR_PX;
+  const showNow = activeDay === dayKey(nowD) && nowLeft >= 0 && nowLeft <= trackW;
 
   const dayFixtures = (rowId: string) => fixtures.filter((f) => {
     if (f.tournament_discipline_id !== rowId || !f.scheduled_at) return false;
@@ -321,25 +345,30 @@ export function ScheduleTimeline({ rows, fixtures, days, canManage, canManageRow
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         {days.length > 1 ? (
-          <Segmented value={activeDay} onChange={setDay} options={days.map((d) => ({ value: d, label: fmtDate(d) }))} />
-        ) : <div className="text-sm font-semibold text-slate-600 dark:text-slate-300">{activeDay ? fmtDate(activeDay) : 'Schedule'}</div>}
-        <span className="text-xs font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500">Unscheduled: {unscheduledCount}</span>
+          <div className="-mx-1 max-w-full overflow-x-auto px-1 pb-1 [scrollbar-width:thin]">
+            <ViewTabs size="sm" value={activeDay} onChange={setDay} options={days.map((d) => ({ value: d, label: dayTab(d) }))} />
+          </div>
+        ) : <div className="text-sm font-bold text-slate-700 dark:text-slate-200">{activeDay ? dayTab(activeDay) : 'Schedule'}</div>}
+        {unscheduledCount > 0
+          ? <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-bold text-amber-700 ring-1 ring-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/30"><CalendarClock size={13} aria-hidden />{unscheduledCount} without a time</span>
+          : <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30"><CheckCircle2 size={13} aria-hidden />All matches have a time</span>}
       </div>
 
       {/* Single scroll box so the header row and discipline column can stay pinned. */}
       <div className="max-h-[68vh] overflow-auto rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
         <div style={{ width: LABEL_W + trackW }}>
           {/* Header: sticky on vertical scroll; the corner cell also sticks left. */}
-          <div className="sticky top-0 z-30 flex border-b border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-            <div className="sticky left-0 z-10 flex items-center border-r border-slate-200 bg-white px-3 text-[11px] font-semibold uppercase tracking-wide text-slate-400 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-500"
+          <div className="sticky top-0 z-30 flex border-b border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-950">
+            <div className="sticky left-0 z-10 flex items-center border-r border-slate-200 bg-slate-50 px-4 text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-500"
               style={{ width: LABEL_W, minWidth: LABEL_W, height: HEADER_H }}>
-              Discipline / time
+              Discipline
             </div>
             <div className="relative" style={{ width: trackW, height: HEADER_H }}>
               {hours.map((h, hi) => (
-                <div key={h} className="absolute top-0 flex h-full items-center justify-center border-l border-slate-100 text-xs font-bold text-slate-500 dark:border-slate-800 dark:text-slate-400"
-                  style={{ left: hi * HOUR_PX, width: HOUR_PX }}>{pad(h)}:00</div>
+                <div key={h} className="absolute top-0 flex h-full items-center border-l border-slate-200 pl-2 text-xs font-bold tabular-nums text-slate-600 dark:border-slate-800 dark:text-slate-300"
+                  style={{ left: hi * HOUR_PX, width: HOUR_PX }}>{hour12(h)}</div>
               ))}
+              {showNow && <span className="absolute bottom-0 z-10 -translate-x-1/2 rounded-t bg-rose-500 px-1 text-[9px] font-black uppercase tracking-wider text-white" style={{ left: nowLeft }}>Now</span>}
             </div>
           </div>
 
@@ -349,9 +378,13 @@ export function ScheduleTimeline({ rows, fixtures, days, canManage, canManageRow
             const rowH = lanes * LANE_PX + ROW_PAD * 2;
             return (
               <div key={row.id} className="flex border-b border-slate-100 last:border-0 dark:border-slate-800/60">
-                <div className="sticky left-0 z-20 border-r border-slate-200 bg-white px-3 py-2 dark:border-slate-800 dark:bg-slate-900" style={{ width: LABEL_W, minWidth: LABEL_W }}>
-                  <div className="text-sm font-semibold text-slate-800 dark:text-slate-200">{row.sport} · {row.discipline}</div>
-                  <div className="text-xs text-slate-400 dark:text-slate-500">{row.format ?? row.entry_type ?? ''}</div>
+                <div className="sticky left-0 z-20 flex items-start gap-2.5 border-r border-slate-200 bg-white px-3 py-2.5 dark:border-slate-800 dark:bg-slate-900" style={{ width: LABEL_W, minWidth: LABEL_W }}>
+                  <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-slate-100 text-base dark:bg-slate-800" aria-hidden>{rowIcon.get(row.id) ?? '🏅'}</span>
+                  <span className="min-w-0">
+                    <span className="block truncate text-sm font-bold text-slate-800 dark:text-slate-100" title={`${row.sport} · ${row.discipline}`}>{row.discipline}</span>
+                    <span className="block truncate text-[11px] font-semibold text-slate-500 dark:text-slate-400">{row.sport}</span>
+                    {(row.format ?? row.entry_type) && <span className="mt-1 inline-block max-w-full truncate rounded-full bg-slate-100 px-1.5 py-px text-[10px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-400">{row.format ?? row.entry_type}</span>}
+                  </span>
                 </div>
                 <div className="relative" style={{ width: trackW, height: rowH }}>
                   {/* 15-minute slots: click to schedule, or drop a match here. */}
@@ -378,6 +411,7 @@ export function ScheduleTimeline({ rows, fixtures, days, canManage, canManageRow
                     )
                   )))}
 
+                  {showNow && <span className="pointer-events-none absolute inset-y-0 z-20 w-0.5 -translate-x-1/2 bg-rose-500/70" style={{ left: nowLeft }} aria-hidden />}
                   {/* Placed matches: width = duration, lane = overlap row. */}
                   {placed.map(({ f, start, lane }) => {
                     const left = ((start - startHour * 60) / 60) * HOUR_PX;
@@ -393,22 +427,23 @@ export function ScheduleTimeline({ rows, fixtures, days, canManage, canManageRow
                         onClick={mayRow(f.tournament_discipline_id) ? () => setEditing(f) : undefined}
                         title={`${matchLabelWithOrg(f)} · ${timeRange(f)} · ${live ? 'live' : f.status}`}
                         className={cn(
-                          'absolute z-10 flex flex-col justify-center overflow-hidden rounded-lg border px-1.5',
+                          // before: is the status bar down the card's left edge.
+                          'absolute z-10 flex flex-col justify-center overflow-hidden rounded-lg border pl-2.5 pr-1.5 shadow-sm before:absolute before:inset-y-0 before:left-0 before:w-1',
                           cardTint(f.status, live),
                           mayRow(f.tournament_discipline_id) && 'cursor-pointer hover:shadow-sm hover:brightness-95',
                         )}
                         style={{ left, width, top: ROW_PAD + lane * LANE_PX, height: LANE_PX - CARD_GAP }}
                       >
                         <div className="flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                          <span>{f.sport_icon ?? '•'}</span><span className="truncate">{f.round || 'Match'}</span>
+                          <span className="truncate">{f.round || 'Match'}</span>
                           {live ? (
-                            <span className="ml-auto flex shrink-0 items-center gap-0.5 text-[9px] text-rose-600 dark:text-rose-400"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-rose-500" />LIVE</span>
+                            <span className="ml-auto flex shrink-0 items-center gap-1 rounded-full bg-rose-500 px-1.5 text-[9px] font-black text-white"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" />LIVE</span>
                           ) : wide && chip ? (
-                            <span className={cn('ml-auto shrink-0 text-[9px] font-bold', chip.cls)}>{chip.text}</span>
+                            <span className={cn('ml-auto shrink-0 rounded-full px-1.5 text-[9px] font-bold', chip.cls)}>{chip.text}</span>
                           ) : null}
                         </div>
-                        <div className="truncate text-xs font-medium text-slate-700 dark:text-slate-200">{matchLabel(f)}</div>
-                        {wide && <div className="truncate text-[10px] text-slate-400 dark:text-slate-500">{timeRange(f)}</div>}
+                        <div className="truncate text-[13px] font-bold text-slate-800 dark:text-slate-100">{cardLabel(f)}</div>
+                        {wide && <div className="truncate text-[10px] font-medium tabular-nums text-slate-500 dark:text-slate-400">{timeRange(f)}</div>}
                       </div>
                     );
                   })}
@@ -420,9 +455,10 @@ export function ScheduleTimeline({ rows, fixtures, days, canManage, canManageRow
       </div>
 
       {canManage && (
-        <p className="text-xs text-slate-400 dark:text-slate-500">
-          Time runs left to right - each hour column is split into four 15-minute slots, so a match's width is its duration (a 60-minute match fills an hour, a 15-minute one a quarter). Tap an empty slot to schedule a match, drag a placed match to move it, or click it to change its time, duration or unschedule it.
-        </p>
+        <details className="rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-500 dark:bg-slate-800/40 dark:text-slate-400">
+          <summary className="flex cursor-pointer list-none items-center gap-1.5 font-semibold text-slate-600 dark:text-slate-300"><Info size={13} aria-hidden />How the timeline works</summary>
+          <p className="mt-1.5 leading-relaxed">Each hour is split into four 15-minute slots, so a match's width is its length. Tap an empty slot to schedule a match, drag a match to move it, or click it to change its time or length, or unschedule it.</p>
+        </details>
       )}
 
       {slot && (

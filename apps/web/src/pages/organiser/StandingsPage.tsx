@@ -11,7 +11,7 @@ import { StandingsAdjustments, StandingsCalculation } from '../../components/Sta
 import { rankMedals } from '../../components/StandingsMedalTable';
 import { RANK_COLORS, RankBadge } from '../../components/RankBadge';
 import { SportChips, SportsDecor, StandingsBoardSkeleton, TeamAvatar, ViewTabs } from '../../features/schedule/ScheduleParts';
-import { HEAD_ROW, Pts } from '../../components/GroupTables';
+import { HEAD_ROW, Pts, REC_LOST, REC_MUTED, REC_WON } from '../../components/GroupTables';
 
 interface StandingRow {
   /**
@@ -122,13 +122,13 @@ interface BoardRow {
   id: string; pos: number; name: string; short: string | null; parent: string | null;
   /** Desktop number columns (P W D L, or the three medals). */
   cells: React.ReactNode[];
-  /** The muted column before the main figure: gap to the leader, or points. */
-  aside: React.ReactNode;
+  /** Optional muted column before the main figure (points, on the medal table). */
+  aside?: React.ReactNode;
   main: React.ReactNode;
   /** Phone: the line under the name, standing in for the columns. */
   line: React.ReactNode;
 }
-interface BoardCols { cells: React.ReactNode[]; aside: string; main: string }
+interface BoardCols { cells: React.ReactNode[]; aside?: string; main: string }
 
 /** Every place gets a circle: medal colours for the top three, grey after. */
 function Rank({ pos }: { pos: number }) {
@@ -140,7 +140,7 @@ function Leaderboard({ rows, cols, expanded, onToggle, breakdown }: {
   rows: BoardRow[]; cols: BoardCols; expanded: string | null; onToggle: (id: string) => void; breakdown: (id: string) => React.ReactNode;
 }) {
   // One grid for the header and every row, so the columns line up.
-  const grid = { gridTemplateColumns: `2.25rem minmax(0,1fr) repeat(${cols.cells.length}, 2.75rem) 4.5rem 3.5rem 1.25rem` };
+  const grid = { gridTemplateColumns: `2.25rem minmax(0,1fr) repeat(${cols.cells.length}, 2.75rem)${cols.aside ? ' 4.5rem' : ''} 3.5rem 1.25rem` };
   // Columns need ~45rem; narrower screens get the two-line rows.
   const desk = 'hidden items-center gap-x-2 lg:grid';
   return (
@@ -148,7 +148,7 @@ function Leaderboard({ rows, cols, expanded, onToggle, breakdown }: {
       <div className={cn(desk, HEAD_ROW, 'px-4 py-2')} style={grid}>
         <span>#</span><span>Team</span>
         {cols.cells.map((h, i) => <span key={i} className="text-center">{h}</span>)}
-        <span className="text-right">{cols.aside}</span><span className="text-center">{cols.main}</span><span />
+        {cols.aside && <span className="text-right">{cols.aside}</span>}<span className="text-center">{cols.main}</span><span />
       </div>
       <ol>
         {rows.map((r) => {
@@ -168,7 +168,7 @@ function Leaderboard({ rows, cols, expanded, onToggle, breakdown }: {
                     {r.parent && <span className="truncate text-xs text-slate-400">{r.parent}</span>}
                   </span>
                   {r.cells.map((c, i) => <span key={i} className="text-center tabular-nums">{c}</span>)}
-                  <span className="text-right text-xs font-semibold tabular-nums text-slate-400">{r.aside}</span>
+                  {cols.aside && <span className="text-right text-xs font-semibold tabular-nums text-slate-400">{r.aside}</span>}
                   <span className="text-center">{r.main}</span>
                   <ChevronDown size={15} className={cn('text-slate-400 transition-transform', open && 'rotate-180')} />
                 </span>
@@ -193,9 +193,9 @@ function Leaderboard({ rows, cols, expanded, onToggle, breakdown }: {
   );
 }
 
-const muted = 'text-slate-500 dark:text-slate-400';
-const won = 'font-semibold text-emerald-600 dark:text-emerald-400';
-const lost = 'text-rose-500 dark:text-rose-400';
+const muted = REC_MUTED;
+const won = REC_WON;
+const lost = REC_LOST;
 const MEDAL_KEYS = ['gold', 'silver', 'bronze'] as const;
 const MEDAL_EMOJI: Record<string, string> = { gold: '🥇', silver: '🥈', bronze: '🥉' };
 const pip = (k: string) => <span role="img" aria-label={k} className="text-base leading-none">{MEDAL_EMOJI[k]}</span>;
@@ -282,7 +282,6 @@ export function StandingsPage() {
     }
     const [first, second] = rows;
     const gap = first && second ? first.points - second.points : 0;
-    const top = first?.points ?? 0;
     return {
       eyebrow: `${scopeName} standings`,
       headline: first ? first.short_name || first.name : 'No results yet',
@@ -291,19 +290,17 @@ export function StandingsPage() {
         : gap > 0 ? `On top with ${formatPoints(first.points)} points, ${formatPoints(gap)} clear of ${second.short_name || second.name}`
         : `Level on ${formatPoints(first.points)} points with ${second.short_name || second.name}`,
       podium: rows.slice(0, 3).map((r, i) => ({ id: r.entity_id, name: r.name, short: r.short_name, place: r.rank ?? i + 1, value: `${formatPoints(r.points)} pts` })),
-      cols: { cells: ['P', 'W', 'D', 'L'], aside: 'Behind', main: 'Pts' } as BoardCols,
+      cols: { cells: ['P', 'W', 'D', 'L'], main: 'Pts' } as BoardCols,
       rows: rows.map((r, i): BoardRow => ({
         id: r.entity_id, pos: r.rank ?? i + 1, name: r.name, short: r.short_name, parent: r.org_unit?.parent ?? null,
         cells: [
           <span className={muted}>{r.played}</span>, <span className={won}>{r.won}</span>,
           <span className={muted}>{r.drawn}</span>, <span className={lost}>{r.lost}</span>,
         ],
-        aside: i === 0 ? 'Leader' : `-${formatPoints(top - r.points)}`,
         main: <Pts v={r.points} />,
         line: (
           <span className={cn('flex items-center gap-2 text-[11px] font-semibold tabular-nums', muted)}>
             <span>P{r.played}</span><span className={won}>W{r.won}</span><span>D{r.drawn}</span><span className={lost}>L{r.lost}</span>
-            {i > 0 && <span className="text-slate-400">· -{formatPoints(top - r.points)}</span>}
           </span>
         ),
       })),

@@ -368,13 +368,14 @@ export function SportChips({ sports, value, onChange, allLabel = 'All sports', a
     // A sport toggles in or out of the set; "All sports" empties it.
     const toggle = () => onChange(!id ? [] : active ? value.filter((v) => v !== id) : [...value, id]);
     return (
-      <button key={id || 'all'} type="button" aria-pressed={active} onClick={toggle}
+      <button key={id || 'all'} type="button" aria-pressed={active} onClick={toggle} title={label}
         className={cn('flex shrink-0 items-center gap-2 rounded-full border px-3 py-1.5 text-sm font-semibold shadow-sm transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400',
           active
             ? 'border-brand-600 bg-brand-600 text-white dark:border-brand-500 dark:bg-brand-500'
             : 'border-slate-200 bg-white text-slate-700 hover:border-brand-300 hover:text-brand-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-brand-500/50 dark:hover:text-brand-300')}>
         <span className="text-base leading-none" aria-hidden>{icon}</span>
-        {label}
+        {/* Phones: a sport is its icon; the name stays for screen readers and the tooltip. */}
+        <span className={cn(id && 'max-sm:sr-only')}>{label}</span>
         {live > 0
           ? <span className={cn('flex items-center gap-1 rounded-full px-1.5 text-[11px] font-bold', active ? 'bg-white/20 text-white' : 'bg-rose-50 text-rose-600 dark:bg-rose-500/15 dark:text-rose-300')}><LiveDot className="h-1.5 w-1.5" />{live}</span>
           : showCounts && <span className={cn('rounded-full px-1.5 text-[11px] font-bold', active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400')}>{total}</span>}
@@ -865,6 +866,28 @@ export function SetupSkeleton() {
           ))}
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Event settings overview: title, then the section cards in two columns (archive full width). */
+export function SettingsSkeleton() {
+  const card = (key: number, wide = false) => (
+    <div key={key} aria-hidden className={'space-y-3 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900' + (wide ? ' md:col-span-2' : '')}>
+      <div className="flex items-start gap-3">
+        <Skel className="h-11 w-11 rounded-2xl" />
+        <div className="flex-1 space-y-1.5"><Skel className="h-4 w-32" /><Skel className="h-3 w-56 max-w-[80%]" /></div>
+        <Skel className="h-3 w-10" />
+      </div>
+      <div className="grid grid-cols-2 gap-2 border-t border-slate-100 pt-3 sm:grid-cols-3 dark:border-slate-800">
+        {Array.from({ length: wide ? 2 : 3 }, (_, i) => <div key={i} className="space-y-1.5"><Skel className="h-2.5 w-14" /><Skel className="h-3.5 w-24" /></div>)}
+      </div>
+    </div>
+  );
+  return (
+    <div role="status" aria-label="Loading" className="space-y-5">
+      <div className="space-y-2"><Skel className="h-7 w-32" /><Skel className="h-3.5 w-80 max-w-full" /></div>
+      <div className="grid gap-4 md:grid-cols-2">{[0, 1, 2, 3].map((i) => card(i))}{card(4, true)}</div>
     </div>
   );
 }

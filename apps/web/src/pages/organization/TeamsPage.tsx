@@ -1,7 +1,7 @@
 import { useMemo, useState, useEffect } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { Building2, ChevronDown } from 'lucide-react';
+import { AlertTriangle, Building2, Check, CheckCircle2, Clock, Layers, Plus, Shield, Trophy, Users, X } from 'lucide-react';
 import { useAuth } from '../../lib/auth';
 import { suggestShort, titleCase } from '../../lib/format';
 import { usePermissions } from '../../lib/permissions';
@@ -12,7 +12,11 @@ import { pluralise } from '@semp/shared';
 import { useOrgUnits, unitPath } from '../../lib/units';
 import { useOrgArchived } from '../../lib/useOrgArchived';
 import { newTeamIds as newTeamIdsStorage } from '../../lib/browserStorage';
-import { Badge, Button, Card, Checkbox, cn, EmptyState, Field, Input, ListToolbar, Modal, PageHeader, Pagination, SearchableSelect, SearchInput, Select, Skeleton, SortDirButton, Spinner, StatusBadge, Tabs, INSET} from '../../components/ui';
+import { Badge, Button, Card, cn, EmptyState, Input, Modal, PILL_PICK, PillPagination, SearchableSelect, SearchInput, Skeleton } from '../../components/ui';
+import { MODAL_HINT, MODAL_LABEL, ModalFooter, ModalPreview } from '../../features/organization/ModalParts';
+import { PickList } from '../../components/PickList';
+import { usePageTitle } from '../../lib/pageTitle';
+import { ORG_CARD, ORG_PINSTRIPE, OrgHeroStat, OrgSportFilter } from '../../features/organization/OrgParts';
 
 
 /** A toolbar Select that fills its grid cell on a phone (Select's own wrapper never stretches). */
@@ -47,24 +51,30 @@ function teamTournaments(team: any): { id: string; name: string }[] {
   return [...map.entries()].map(([id, name]) => ({ id, name }));
 }
 
+// The championship is already picked above the list, so rows lead with sport + discipline.
 function drawLabel(d: any): string {
-  const tournament = d.tournament_sports?.tournaments?.name;
   const sport = d.tournament_sports?.sports?.name ?? 'Sport';
   const disc = d.disciplines?.name;
-  const sportDisc = disc ? `${sport} · ${disc}` : sport;
-  return tournament ? `${tournament} · ${sportDisc}` : sportDisc;
+  return disc ? `${sport} · ${disc}` : sport;
 }
 
 // Discipline meta shown in team-entry pickers: squad range + (effective) format.
 function squadText(d: any): string {
   const min = d.squad_min ?? d.disciplines?.squad_min ?? 1;
   const max = d.squad_max ?? d.disciplines?.squad_max ?? 15;
-  return `squad ${min}–${max}`;
+  return `squad ${min}-${max}`;
 }
 function drawFormatName(d: any, formats: any[]): string | null {
   const id = d.format_id ?? d.tournament_sports?.format_id;
   return formats.find((f) => f.id === id)?.name ?? null;
 }
+
+// Bulk-entry modal styling, defined once.
+const BULK_PICK = cn(PILL_PICK, 'w-full !h-10');
+const BULK_CHIP = 'inline-flex h-5 max-w-full items-center truncate rounded-full bg-slate-100 px-2 text-[10.5px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300';
+const BULK_ROW = 'flex cursor-pointer items-center gap-2.5 rounded-xl px-2.5 py-2 ring-1 transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500';
+const BULK_ROW_ON = 'bg-brand-50/70 ring-brand-300 dark:bg-brand-500/10 dark:ring-brand-500/40';
+const BULK_ROW_OFF = 'bg-white ring-slate-200 hover:ring-slate-300 dark:bg-slate-900 dark:ring-slate-700 dark:hover:ring-slate-600';
 
 // Enter one team for every selected discipline in a single action.
 function BulkCreateTeamsModal({ approved, organization, kind, defaultEnrollmentId, onClose, markNewTeams }:
@@ -247,173 +257,166 @@ function BulkCreateTeamsModal({ approved, organization, kind, defaultEnrollmentI
     }
   };
 
+  const confirmLabel = reuseCount === 0 ? `Create ${selected.size || ''} team${selected.size === 1 ? '' : 's'}`
+    : reuseCount === selected.size ? `Enter ${selected.size} team${selected.size === 1 ? '' : 's'}`
+      : `Create ${selected.size - reuseCount} & enter ${reuseCount}`;
+  const unitOptions = kind === 'campus'
+    ? pickable.map((u) => ({ value: u.id, label: u.name }))
+    : campusTree.flatMap((c) => (c.children ?? []).map((d) => ({ value: d.id, label: d.name, group: c.name })));
+
   return (
     <Modal
       title="Enter multiple teams"
       onClose={onClose}
       wide
       footer={(
-        <>
+        <div className="w-full">
           {error && <p className="mb-2.5 text-sm text-rose-600 dark:text-rose-400">{error}</p>}
-          <div className="flex items-center justify-between gap-3">
-            <span className="t-meta">
-              {selected.size} selected{reuseCount > 0 ? ` · ${reuseCount} existing, ${selected.size - reuseCount} new` : ''}
-            </span>
-            <div className="flex gap-2">
-              <Button variant="ghost" onClick={onClose}>Cancel</Button>
-              <Button disabled={selected.size === 0 || submitting} onClick={submit}>
-                {submitting ? 'Saving…'
-                  : reuseCount === 0 ? `Create ${selected.size || ''} team${selected.size === 1 ? '' : 's'}`
-                    : reuseCount === selected.size ? `Enter ${selected.size} team${selected.size === 1 ? '' : 's'}`
-                      : `Create ${selected.size - reuseCount} & enter ${reuseCount}`}
-              </Button>
-            </div>
-          </div>
-        </>
+          <ModalFooter
+            onCancel={onClose}
+            onConfirm={submit}
+            disabled={selected.size === 0}
+            busy={submitting}
+            confirmLabel={confirmLabel}
+            note={`${selected.size} selected${reuseCount > 0 ? ` · ${reuseCount} existing, ${selected.size - reuseCount} new` : ''}`}
+          />
+        </div>
       )}
     >
-      <div className="space-y-5">
+      <ModalPreview
+        badge={<Trophy size={20} aria-hidden />}
+        title={enrollment?.championships?.name ?? 'Pick a championship'}
+        sub={(
+          <>
+            Entering as <b>{short}</b>
+            {eventId && tournamentNames.length > 0 && ` · Season${tournamentNames.length > 1 ? 's' : ''}: ${tournamentNames.join(', ')}`}
+          </>
+        )}
+      />
+
+      <div className="space-y-4">
         <div className="grid gap-3.5 sm:grid-cols-2">
-          <Field label="Championship">
-            <Select value={enrollmentId} onChange={(e) => { setEnrollmentId(e.target.value); setSelected(new Set()); setReuseTeam({}); }}>
-              {/* `label` is the server's own "Championship · Campus", so an
-                  organisation holding one entry per campus does not render the same
-                  championship name three times with nothing to choose between them. */}
-              {approved.map((e) => <option key={e.id} value={e.id}>{e.championships?.name ?? 'Championship'}</option>)}
-            </Select>
-          </Field>
+          <div className="min-w-0">
+            <span className={MODAL_LABEL}>Championship</span>
+            {/* `label` is the server's own "Championship · Campus", so an
+                organisation holding one entry per campus does not render the same
+                championship name three times with nothing to choose between them. */}
+            <PickList
+              className={BULK_PICK}
+              ariaLabel="Championship"
+              value={enrollmentId}
+              onChange={(v) => { setEnrollmentId(v); setSelected(new Set()); setReuseTeam({}); }}
+              options={approved.map((e) => ({ value: e.id, label: e.championships?.name ?? 'Championship' }))}
+            />
+          </div>
 
           {/* WHICH one - never which kind. Hidden entirely when there is one possible
               answer, which is preselected above. */}
           {kind !== 'organization' && pickable.length > 1 && (
-            <Field label={unitNoun} hint={`These squads all play for the ${unitNoun.toLowerCase()} you choose.`}>
-              <Select value={bulkUnitId} onChange={(e) => { setBulkUnitId(e.target.value); setReuseTeam({}); }}>
-                <option value="">- select a {unitNoun.toLowerCase()} -</option>
-                {kind === 'campus'
-                  ? pickable.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)
-                  : campusTree.map((c) => (
-                    <optgroup key={c.id} label={c.name}>
-                      {(c.children ?? []).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-                    </optgroup>
-                  ))}
-              </Select>
-            </Field>
+            <div className="min-w-0">
+              <span className={MODAL_LABEL}>{unitNoun}</span>
+              <PickList
+                className={BULK_PICK}
+                ariaLabel={unitNoun}
+                placeholder={`Select a ${unitNoun.toLowerCase()}`}
+                value={bulkUnitId}
+                onChange={(v) => { setBulkUnitId(v); setReuseTeam({}); }}
+                options={unitOptions}
+              />
+              <p className={MODAL_HINT}>These squads all play for the {unitNoun.toLowerCase()} you choose.</p>
+            </div>
           )}
         </div>
 
         <div>
-          <div className="mb-2 flex items-center justify-between gap-3">
-            <span className="t-eyebrow">Disciplines</span>
-            <div className="flex items-center gap-3">
-              {eventId && tournamentNames.length > 0 && (
-                <span className="t-meta truncate">
-                  Season{tournamentNames.length > 1 ? 's' : ''}:{' '}
-                  <span className="font-semibold text-slate-700 dark:text-slate-200">{tournamentNames.join(', ')}</span>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className={cn(MODAL_LABEL, '!mb-0')}>Disciplines</span>
+            {available.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setSelected(allChecked ? new Set() : new Set(available.map((d) => d.id)))}
+                className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-white pl-1 pr-3 text-[12px] font-bold text-brand-700 ring-1 ring-brand-200 transition hover:bg-brand-50 dark:bg-slate-900 dark:text-brand-200 dark:ring-brand-500/30 dark:hover:bg-brand-500/10"
+              >
+                <span className={cn('grid h-5 min-w-5 place-items-center rounded-full px-1.5 text-[10px] font-black',
+                  selected.size ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400')}>
+                  {selected.size}
                 </span>
-              )}
-              {available.length > 0 && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="subtle"
-                  className="shrink-0"
-                  onClick={() => setSelected(allChecked ? new Set() : new Set(available.map((d) => d.id)))}
-                >
-                  {allChecked ? 'Clear all' : `Select all (${available.length})`}
-                </Button>
-              )}
-            </div>
+                {allChecked ? 'Clear' : `Select all ${available.length}`}
+              </button>
+            )}
           </div>
 
           {isLoading ? (
-            <div className="grid place-items-center py-8"><Spinner /></div>
+            <div className="space-y-1.5" aria-busy>
+              {[0, 1, 2].map((i) => <Skeleton key={i} className="h-[4.5rem] w-full" rounded="rounded-xl" />)}
+            </div>
           ) : available.length === 0 ? (
-            <p className={`${INSET} bg-slate-50 px-4 py-6 text-center text-sm text-slate-400 dark:bg-slate-800/60 dark:text-slate-500`}>
+            <p className="rounded-xl bg-slate-50 px-4 py-6 text-center text-sm text-slate-500 dark:bg-slate-800/40 dark:text-slate-400">
               {draws.length === 0 ? 'No disciplines configured for this championship yet. The organiser must add draws in Setup before teams can be entered.' : 'You have already entered every available discipline.'}
             </p>
           ) : (
-            <div className={`max-h-80 divide-y divide-slate-100 overflow-y-auto dark:divide-slate-800 ${INSET}`}>
+            <div className="max-h-[min(22rem,50vh)] space-y-1.5 overflow-y-auto overscroll-contain p-0.5">
               {available.map((d) => {
                 const candidates = reuseCandidates.get(d.id) ?? [];
                 const isSelected = selected.has(d.id);
                 const reused = reuseTeam[d.id];
                 const reusedName = reused ? candidates.find((t: any) => t.id === reused)?.name : null;
+                const format = drawFormatName(d, formats);
                 return (
                   <div
                     key={d.id}
-                    className={`flex items-center gap-3 px-3.5 py-3 transition-colors ${isSelected ? 'bg-brand-50/60 dark:bg-brand-500/10' : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'}`}
+                    role="checkbox"
+                    aria-checked={isSelected}
+                    tabIndex={0}
+                    onClick={() => toggle(d.id)}
+                    onKeyDown={(e) => {
+                      if (e.target !== e.currentTarget || (e.key !== ' ' && e.key !== 'Enter')) return;
+                      e.preventDefault(); toggle(d.id);
+                    }}
+                    className={cn(BULK_ROW, isSelected ? BULK_ROW_ON : BULK_ROW_OFF)}
                   >
-                    <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3">
-                      <Checkbox checked={isSelected} onChange={() => toggle(d.id)} />
-                      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-brand-50 text-base dark:bg-brand-500/10">
-                        {d.tournament_sports?.sports?.icon ?? '◇'}
+                    <span className={cn('grid h-5 w-5 shrink-0 place-items-center rounded-md ring-2 transition',
+                      isSelected ? 'bg-brand-600 text-white ring-brand-600' : 'bg-white ring-slate-300 dark:bg-slate-900 dark:ring-slate-600')} aria-hidden>
+                      {isSelected && <Check size={13} strokeWidth={3} />}
+                    </span>
+                    <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-brand-50 text-base dark:bg-brand-500/10" aria-hidden>
+                      {d.tournament_sports?.sports?.icon ?? '◇'}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+                      <span className="truncate text-[13.5px] font-bold text-slate-800 dark:text-slate-100">{drawLabel(d)}</span>
+                      <span className="flex flex-wrap gap-1">
+                        {d.entry_type && <span className={BULK_CHIP}>{titleCase(d.entry_type)}</span>}
+                        <span className={BULK_CHIP}>{squadText(d)}</span>
+                        {format && <span className={BULK_CHIP}>{format}</span>}
                       </span>
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate text-sm font-medium text-slate-800 dark:text-slate-200">{drawLabel(d)}</div>
-                        <div className="truncate t-meta">
-                          {d.entry_type} · {squadText(d)}{drawFormatName(d, formats) ? ` · ${drawFormatName(d, formats)}` : ''}
-                          {reusedName ? (
-                            <>
-                              {' · '}
-                              <span className="font-semibold text-brand-600 dark:text-brand-300">Existing:</span> {reusedName}
-                            </>
-                          ) : ` · ${autoName(d)}`}
+                      </div>
+                      <div className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
+                        {reusedName ? (
+                          <><span className="font-semibold text-brand-600 dark:text-brand-300">Existing:</span> {reusedName}</>
+                        ) : (
+                          <>New team: <span className="font-semibold text-slate-700 dark:text-slate-200">{autoName(d)}</span></>
+                        )}
+                      </div>
+                      {/* Only when this discipline is in the batch AND a roster of the
+                          right sport and unit exists to reuse; most disciplines have none. */}
+                      {isSelected && candidates.length > 0 && (
+                        // Stops clicks (incl. the portalled list) from toggling the row.
+                        <div className="mt-2 max-w-[16rem]" onClick={(e) => e.stopPropagation()}>
+                          <PickList
+                            className={cn(PILL_PICK, 'w-full !h-8 text-xs', reused && '!border-brand-300 !bg-brand-50 dark:!border-brand-500/40 dark:!bg-brand-500/10')}
+                            ariaLabel="Enter an existing team instead of creating a new one"
+                            value={reused ?? ''}
+                            onChange={(v) => setReuseTeam((m) => {
+                              const n = { ...m };
+                              if (v) n[d.id] = v; else delete n[d.id];
+                              return n;
+                            })}
+                            options={[{ value: '', label: 'New team' }, ...candidates.map((t: any) => ({ value: t.id, label: t.name }))]}
+                          />
                         </div>
-                      </div>
-                    </label>
-                    {/* Only when this discipline is actually in the batch, and only
-                        when there's a pre-existing roster of the right sport and unit
-                        to reuse - most disciplines have none, and the row stays
-                        exactly as it was before this existed.
-
-                        A bespoke control, not the shared `Select` - that one is
-                        styled as a full form field (solid fill, heavy border), which
-                        reads as a prominent button fighting the row's own text for
-                        attention. This is meant to look like a quiet, optional
-                        toggle: ghost by default, only picking up real color once a
-                        team is actually chosen.
-
-                        The options are left with NO dark-mode text class, unlike
-                        every other Tailwind class in this file. The open list is a
-                        native browser popup with its own white background regardless
-                        of the app's theme - `dark:text-slate-100` (light text) is
-                        exactly right for a dark PAGE background and exactly wrong on
-                        that native white one, which is what made the unselected rows
-                        unreadable. A plain, unconditional dark colour is what every
-                        other <option> in this codebase already relies on. */}
-                    {isSelected && candidates.length > 0 && (
-                      <div className="relative shrink-0">
-                        <select
-                          value={reused ?? ''}
-                          onClick={(e) => e.stopPropagation()}
-                          onChange={(e) => setReuseTeam((m) => {
-                            const n = { ...m };
-                            if (e.target.value) n[d.id] = e.target.value; else delete n[d.id];
-                            return n;
-                          })}
-                          title="Enter an existing team instead of creating a new one"
-                          className={cn(
-                            'w-36 appearance-none rounded-full border py-1.5 pl-3 pr-7 text-xs font-medium transition-colors focus:outline-none focus:ring-2',
-                            reused
-                              ? 'border-brand-300 bg-brand-50 text-brand-700 focus:ring-brand-400/30 dark:border-brand-500/40 dark:bg-brand-500/10 dark:text-brand-300'
-                              : 'border-slate-300 bg-transparent text-slate-500 hover:border-slate-400 focus:ring-slate-400/20 dark:border-slate-700 dark:text-slate-400 dark:hover:border-slate-600',
-                          )}
-                        >
-                          <option value="" className="text-slate-900">New team</option>
-                          {candidates.map((t: any) => (
-                            <option key={t.id} value={t.id} className="text-slate-900">{t.name}</option>
-                          ))}
-                        </select>
-                        <ChevronDown
-                          size={12}
-                          aria-hidden
-                          className={cn(
-                            'pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2',
-                            reused ? 'text-brand-500 dark:text-brand-300' : 'text-slate-400 dark:text-slate-500',
-                          )}
-                        />
-                      </div>
-                    )}
+                      )}
+                    </div>
                   </div>
                 );
               })}
@@ -494,105 +497,100 @@ function InlineCreateTeam({ institutionId, kind, onClose }: {
     }, { onError: (e: any) => setError(e.message) });
   };
 
+  const KindIcon = kind === 'organization' ? Shield : kind === 'campus' ? Building2 : Layers;
+  const sport = sports.find((x) => x.id === sportId);
+  const unitName = units.find((u) => u.id === playsFor)?.name;
+  const unitOptions = kind === 'campus'
+    ? units.map((u) => ({ value: u.id, label: u.name }))
+    : campusTree.flatMap((c) => (c.children ?? []).map((d) => ({ value: d.id, label: d.name, group: c.name })));
+  const LBL = 'mb-1 block text-[11px] font-bold text-slate-500 dark:text-slate-400';
+  // Pill fields, matching the pickers beside them.
+  const FIELD = '!h-9 !rounded-full !px-4 shadow-sm';
+  const scope = kind === 'organization' ? 'Whole institution' : unitName ?? `One ${noun.toLowerCase()}`;
+  const badgeShort = shortName || suggestShort(name) || 'ABC';
+  const hasUnit = kind !== 'organization' && units.length > 1;
+
   return (
-    <Card className="mb-4 p-5 ring-1 ring-brand-200 dark:ring-brand-500/30">
-      <div className="mb-1 flex items-center justify-between">
-        <h3 className="font-semibold text-slate-900 dark:text-slate-100">
-          {kind === 'organization' ? 'Create a team' : `Create a ${noun.toLowerCase()} squad`}
-        </h3>
-        <button onClick={onClose} className="text-sm text-slate-500 hover:underline dark:text-slate-400">Cancel</button>
+    <section className={cn(ORG_CARD, 'mb-4 grid grid-cols-[minmax(0,1fr)] ring-1 ring-brand-200 md:grid-cols-[11rem_minmax(0,1fr)] dark:ring-brand-500/30')}>
+      {/* Live badge: bright org colour with dots, so it reads apart from the dark striped page hero. */}
+      <div className="relative flex items-center gap-3 overflow-hidden bg-gradient-to-br from-brand-500 to-brand-700 p-3 text-white md:flex-col md:justify-center md:gap-1.5 md:text-center">
+        <div className="pointer-events-none absolute inset-0 opacity-25 [background-image:radial-gradient(rgba(255,255,255,.55)_1px,transparent_1px)] [background-size:12px_12px]" aria-hidden />
+        <span className="relative grid h-11 w-11 shrink-0 place-items-center rounded-xl rounded-b-[1.1rem] bg-white text-2xl text-brand-700 shadow-md shadow-brand-900/30" aria-hidden>
+          {sport?.icon ?? <KindIcon size={20} />}
+        </span>
+        <span className="relative min-w-0 max-md:flex-1">
+          <span className="block truncate font-mono text-lg font-black tracking-wider">{badgeShort}</span>
+          <span className="block truncate text-[11px] text-white/80">{name || 'Your team name'}</span>
+        </span>
+        <span className="relative inline-flex max-w-full items-center gap-1 truncate rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-bold ring-1 ring-white/25"><KindIcon size={10} className="shrink-0" aria-hidden />{scope}</span>
       </div>
-      <p className="mb-4 text-sm text-slate-500 dark:text-slate-400">
-        {kind === 'organization'
-          ? 'Add a team for your organization, then enter it into a championship & pick a discipline when you’re ready.'
-          : `Add a ${noun.toLowerCase()} squad, then enter it into one of this organisation's internal championships when you’re ready.`}
-      </p>
-      {/* Top-aligned, not bottom-aligned: the Short name column carries an extra hint
-          line under its input that the other columns don't have, and `items-end`
-          would push everyone's INPUT down to keep BOTTOMS level - which is what was
-          making Team name and Sport visibly sag below Short name. Top-aligning keeps
-          every label (and so every input) on the same line regardless of what any
-          one column has underneath it. */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start">
-        <label className="block min-w-[12rem] flex-1">
-          <span className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-slate-300">Team name</span>
-          <Input
-            value={name}
-            autoFocus
-            onChange={(e) => {
-              setName(e.target.value);
-              // A head start, not an answer: it tracks the name until somebody
-              // types their own, then stops.
-              if (!shortTouched) setShortName(suggestShort(e.target.value));
-            }}
-            placeholder="e.g. VJTI Titans"
-            onKeyDown={(e) => { if (e.key === 'Enter') submit(); }}
-          />
-        </label>
-        <label className="block sm:w-40">
-          <span className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-slate-300">
-            Short name <span className="text-rose-500">*</span>
-          </span>
-          <Input
-            value={shortName}
-            onChange={(e) => { setShortTouched(true); setShortName(e.target.value.toUpperCase().slice(0, 12)); }}
-            placeholder="VJTI"
-            maxLength={12}
-            className="font-mono uppercase tracking-wide"
-            aria-describedby="short-name-hint"
-            onKeyDown={(e) => { if (e.key === 'Enter') submit(); }}
-          />
-          <span id="short-name-hint" className="mt-1 block text-xs text-slate-400 dark:text-slate-500">
-            Shown on scoreboards and phones
-          </span>
-        </label>
-        <label className="block sm:w-56">
-          <span className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-slate-300">Sport</span>
-          <SearchableSelect
-            value={sportId}
-            onChange={setSportId}
-            options={sports.map((s) => ({ id: s.id, label: s.name, icon: s.icon }))}
-            placeholder="- select a sport -"
-            searchPlaceholder="Search sports…"
-            emptyLabel="No sports match"
-            className="w-full"
-          />
-        </label>
-        {/* Which one - never which KIND. The tab answered that, and a picker with a
-            single option is a question not worth putting on the screen, so it is
-            preselected above. Batches are grouped by campus because two campuses can
-            each have a "2026". */}
-        {kind !== 'organization' && units.length > 1 && (
-          <label className="block min-w-0 sm:w-60">
-            <span className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-slate-300">{noun}</span>
-            {/* w-full: fills its 15rem slot. Sized to its longest option, a long
-                department name pushed the Create team button off the row. */}
-            <Select className="w-full truncate" value={playsFor} onChange={(e) => setPlaysFor(e.target.value)}>
-              <option value="">- select a {noun.toLowerCase()} -</option>
-              {kind === 'campus'
-                ? units.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)
-                : campusTree.map((c) => (
-                  <optgroup key={c.id} label={c.name}>
-                    {(c.children ?? []).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-                  </optgroup>
-                ))}
-            </Select>
+
+      <div className="min-w-0">
+        <div className="flex items-center gap-3 px-4 pt-3 sm:px-5">
+          <div className="min-w-0 flex-1">
+            <h3 className="text-[15px] font-black leading-tight text-slate-900 dark:text-slate-100">
+              {kind === 'organization' ? 'Create a team' : `Create a ${noun.toLowerCase()} squad`}
+            </h3>
+            <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+              {kind === 'organization'
+                ? `Plays other institutions, so it cannot enter a championship between your own ${pluralise(labels.campus).toLowerCase()}.`
+                : `Plays championships between ${pluralise(noun).toLowerCase()}; only its own people can be picked.`}
+            </p>
+          </div>
+          <button type="button" onClick={onClose} aria-label="Close"
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200">
+            <X size={16} aria-hidden />
+          </button>
+        </div>
+
+        {/* One row on desktop; on phones the name takes a line, then short name + sport share one. */}
+        <div className={cn('grid grid-cols-[7.5rem_minmax(0,1fr)] gap-x-3 gap-y-2.5 px-4 pt-3 sm:px-5',
+          hasUnit ? 'lg:grid-cols-[minmax(0,1fr)_7.5rem_12rem_12rem]' : 'lg:grid-cols-[minmax(0,1fr)_7.5rem_13rem]')}>
+          <label className="col-span-2 block min-w-0 lg:col-span-1">
+            <span className={LBL}>Team name</span>
+            <Input value={name} autoFocus placeholder="e.g. VJTI Titans" className={FIELD} onKeyDown={(e) => { if (e.key === 'Enter') submit(); }}
+              onChange={(e) => {
+                setName(e.target.value);
+                // A head start, not an answer: it tracks the name until somebody types their own.
+                if (!shortTouched) setShortName(suggestShort(e.target.value));
+              }} />
           </label>
-        )}
-        <div className="block shrink-0">
-          {/* Matches the real labels' height so the button lines up with the inputs,
-              not with the labels above them. */}
-          <span aria-hidden="true" className="invisible mb-1.5 block text-xs font-semibold">Create</span>
-          <Button disabled={!name.trim() || !sportId || create.isPending} onClick={submit}>{create.isPending ? 'Creating…' : 'Create team'}</Button>
+          <label className="block" title="Shown on scoreboards and phones">
+            <span className={LBL}>Short name <span className="text-rose-500">*</span></span>
+            <Input value={shortName} placeholder="VJTI" maxLength={12} className={cn(FIELD, 'font-mono uppercase tracking-wide')}
+              onChange={(e) => { setShortTouched(true); setShortName(e.target.value.toUpperCase().slice(0, 12)); }}
+              onKeyDown={(e) => { if (e.key === 'Enter') submit(); }} />
+          </label>
+          <div className="min-w-0">
+            <span className={LBL}>Sport</span>
+            {/* Portalled list: a card's clipped overflow can't cut it off. */}
+            <PickList className={cn(PILL_PICK, 'w-full')} ariaLabel="Sport" value={sportId} onChange={setSportId}
+              placeholder="Select a sport" searchPlaceholder="Search sports..."
+              options={sports.map((x) => ({ value: x.id, label: x.name, icon: <span aria-hidden>{x.icon}</span> }))} />
+          </div>
+          {/* Which one - never which KIND: the tab answered that, and a lone option is preselected. */}
+          {hasUnit && (
+            <div className="col-span-2 min-w-0 lg:col-span-1">
+              <span className={LBL}>Plays for</span>
+              <PickList className={cn(PILL_PICK, 'w-full')} ariaLabel={`Which ${noun.toLowerCase()}`} value={playsFor} onChange={setPlaysFor}
+                options={[{ value: '', label: `Select a ${noun.toLowerCase()}` }, ...unitOptions]} />
+            </div>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 px-4 pb-3 pt-3 sm:px-5">
+          {error
+            ? <p className="min-w-0 flex-1 text-xs font-semibold text-rose-600 dark:text-rose-400" role="alert">{error}</p>
+            : <p className="min-w-0 flex-1 text-[11px] text-slate-400 max-sm:basis-full">The short name is what scoreboards show.</p>}
+          <button type="button" onClick={onClose}
+            className="inline-flex h-9 items-center rounded-full px-4 text-[13px] font-bold text-slate-600 ring-1 ring-slate-200 transition hover:bg-slate-50 max-sm:flex-1 max-sm:justify-center dark:text-slate-300 dark:ring-slate-700 dark:hover:bg-slate-800">Cancel</button>
+          <button type="button" onClick={submit} disabled={!name.trim() || !sportId || create.isPending}
+            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-brand-600 px-4 text-[13px] font-bold text-white shadow-sm shadow-brand-900/20 transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50 max-sm:flex-1 max-sm:justify-center">
+            <Plus size={14} strokeWidth={2.75} aria-hidden />{create.isPending ? 'Creating...' : kind === 'organization' ? 'Create team' : 'Create squad'}
+          </button>
         </div>
       </div>
-      <p className="mt-2.5 text-xs text-slate-500 dark:text-slate-400">
-        {kind === 'organization'
-          ? `This squad represents the whole institution and plays other institutions. It cannot enter a championship contested between your own ${pluralise(labels.campus).toLowerCase()}.`
-          : `This squad represents one ${noun.toLowerCase()}${playsFor ? ` - ${units.find((u) => u.id === playsFor)?.name ?? ''}` : ''}. It plays championships contested between ${pluralise(noun).toLowerCase()}, and only people who belong to it can be picked.`}
-      </p>
-      {error && <p className="mt-3 text-sm text-rose-600 dark:text-rose-400">{error}</p>}
-    </Card>
+    </section>
   );
 }
 
@@ -689,16 +687,6 @@ export function TeamsPage() {
     return [...map.entries()].map(([id, name]) => ({ id, name }));
   }, [eventId, eventTournaments, teams]);
 
-  // Sports narrow to the selected championship + tournament (cascading); published to header.
-  const sportOptions = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const t of teams) {
-      if (eventId && !teamChampIds(t).includes(eventId)) continue;
-      if (tournamentFilter !== 'all' && !teamTournaments(t).some((x) => x.id === tournamentFilter)) continue;
-      if (t.sport_id) map.set(t.sport_id, t.sports?.name ?? 'Sport');
-    }
-    return [...map.entries()].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
-  }, [teams, eventId, tournamentFilter]);
 
   // `eventId` is shared, app-wide state - with no header dropdown on this tab to
   // show or clear it, a selection left over from another page (say, Events) must
@@ -729,9 +717,10 @@ export function TeamsPage() {
   // Register the shared Sport filter; read back the active sport. The championship
   // filter is deliberately not published here - this tab's teams are scoped to the
   // organisation, and a header dropdown for it read as an extra, unwanted control.
-  const { sportId } = usePageFilters({
-    sports: sportOptions.length ? sportOptions : undefined,
-  });
+  // Sports filter in the page as chips; nothing is published to the header (it drew a
+  // native dropdown there). The call still clears anything another page left behind.
+  usePageFilters({});
+  const [sportIds, setSportIds] = useState<string[]>([]);
 
   const { labels, units: campusTree } = useOrgUnits(institutionId);
   const statusOptions = useMemo(() => ['all', ...new Set(teams.map((t) => t.status).filter(Boolean))], [teams]);
@@ -780,11 +769,11 @@ export function TeamsPage() {
     let rows = teams;
     if (eventId) rows = rows.filter((t) => teamChampIds(t).includes(eventId));
     if (tournamentFilter !== 'all') rows = rows.filter((t) => teamTournaments(t).some((x) => x.id === tournamentFilter));
-    if (sportId) rows = rows.filter((t) => t.sport_id === sportId);
+    if (sportIds.length) rows = rows.filter((t) => sportIds.includes(t.sport_id));
     if (status !== 'all') rows = rows.filter((t) => t.status === status);
     rows = rows.filter((t) => kindOf(t) === playsFor);
     return rows;
-  }, [teams, eventId, tournamentFilter, sportId, status, playsFor]);
+  }, [teams, eventId, tournamentFilter, sportIds, status, playsFor]);
   const tc = useTableControls(filtered, {
     // Name and sport only - matching on a team's championships too caused
     // unrelated teams to surface via shared words in championship names.
@@ -797,208 +786,188 @@ export function TeamsPage() {
     pageSize: 12,
   });
 
+  usePageTitle(activeEvent ? `${activeEvent.championships?.name ?? 'Championship'} teams` : 'Teams');
+  const kindNoun = playsFor === 'organization' ? 'team' : `${(playsFor === 'campus' ? labels.campus : labels.department).toLowerCase()} squad`;
+  // Sports present in this tab, with how many squads each has - the chip rail reads it.
+  const tabSports = useMemo(() => {
+    const m = new Map<string, { id: string; name: string; icon?: string | null; live: number; total: number }>();
+    for (const t of teams) {
+      if (kindOf(t) !== playsFor || !t.sport_id) continue;
+      const cur = m.get(t.sport_id) ?? { id: t.sport_id, name: t.sports?.name ?? 'Sport', icon: t.sports?.icon, live: 0, total: 0 };
+      cur.total += 1; m.set(t.sport_id, cur);
+    }
+    return [...m.values()].sort((x, y) => x.name.localeCompare(y.name));
+  }, [teams, playsFor]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Chips left over from another tab would filter to nothing.
+  useEffect(() => { setSportIds([]); }, [playsFor]);
+  const tabStats = useMemo(() => {
+    const inTab = teams.filter((t) => kindOf(t) === playsFor);
+    const entered = inTab.filter((t) => teamEntries(t).length > 0).length;
+    // Distinct people across this kind's squads - one player in two squads counts once.
+    const players = new Set(inTab.flatMap((t) => (t.team_members ?? []).map((m: any) => m.user_id ?? m.users?.id))).size;
+    return { squads: inTab.length, entered, notEntered: inTab.length - entered, players };
+  }, [teams, playsFor]); // eslint-disable-line react-hooks/exhaustive-deps
+  const enterTitle = frozenTitle ?? (canEnterTeams ? undefined
+    : approved.length === 0 ? 'You have no approved championship entry yet.'
+      : 'This championship has no discipline draws yet - set up its sports first.');
+
   return (
-    <div>
-      <PageHeader inTopBar
-        title={activeEvent ? `${activeEvent.championships?.name ?? 'Championship'} teams` : 'Teams'}
-        subtitle={activeEvent ? 'Teams entered for this championship.' : 'Enter and manage teams across your approved championships.'}
-      >
-      </PageHeader>
+    <div className="space-y-4 pb-12">
+      {/* ---- hero: the actions, the squad kind, and how this kind is doing ---- */}
+      <section className="relative overflow-hidden rounded-3xl bg-brand-900 text-white shadow-lg shadow-brand-900/20">
+        <div className="absolute inset-0" style={ORG_PINSTRIPE} aria-hidden />
+        <div className="absolute -left-16 -bottom-28 h-72 w-72 rounded-full bg-brand-500/30 blur-3xl" aria-hidden />
+        <Shield className="absolute -right-10 -top-6 h-40 w-40 text-white/[0.05] lg:-right-8 lg:top-1/2 lg:h-60 lg:w-60 lg:-translate-y-1/2" strokeWidth={1} aria-hidden />
+        <div className="relative grid gap-4 p-5 sm:gap-5 sm:p-6 lg:grid-cols-[minmax(0,1fr)_20rem] lg:items-center">
+          <div className="min-w-0">
+            <div className="flex items-center gap-3">
+              <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-white/10 ring-1 ring-white/20 backdrop-blur-sm sm:hidden" aria-hidden><Shield size={20} /></span>
+              <div className="min-w-0">
+            <div className="text-[10px] font-bold uppercase tracking-[0.16em] text-brand-200 sm:text-[11px]">Squads</div>
+            <h1 className="text-2xl font-black tracking-tight sm:mt-1 sm:text-3xl">{activeEvent ? `${activeEvent.championships?.name ?? 'Championship'} teams` : 'Teams'}</h1>
+            <p className="mt-0.5 text-[13px] text-brand-100/85 sm:text-sm">{activeEvent ? 'Teams entered for this championship.' : 'Build squads once, then enter them into your championships.'}</p>
+              </div>
+            </div>
 
-      {/* Hidden entirely until the organisation has a structure. Without campuses
-          there is only one kind of squad, and a two-tab strip where one tab can
-          never fill is a question with one answer. */}
-      {campusTree.length > 0 && (
-        <div className="mb-4">
-          <Tabs
-            active={playsFor}
-            onChange={setPlaysFor}
-            tabs={kindTabs.map((t) => ({
-              id: t.id,
-              label: t.label,
-              badge: (
-                <span className="rounded-full bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                  {t.n}
-                </span>
-              ),
-            }))}
-          />
-          <div className="mt-2 flex flex-wrap items-start justify-between gap-3">
-            <p className="max-w-prose text-[12.5px] text-slate-500 dark:text-slate-400">
-              {playsFor === 'organization'
-                ? 'These squads represent the whole institution against other institutions. They play in open championships.'
-                : `Each of these represents one ${(playsFor === 'campus' ? labels.campus : labels.department).toLowerCase()}, and plays in championships run inside this organisation. Only people who belong to it can be picked.`}
-            </p>
+            {/* Without campuses there is only one kind of squad, so no switch is drawn. */}
+            {campusTree.length > 0 && (
+              <div className="mt-4 grid w-full grid-cols-3 gap-1.5 rounded-2xl bg-white/10 p-1 ring-1 ring-white/15 backdrop-blur-sm sm:inline-grid sm:w-auto sm:auto-cols-max sm:grid-flow-col sm:grid-cols-none" role="tablist" aria-label="Kind of squad">
+                {kindTabs.map((k) => {
+                  const on = playsFor === k.id;
+                  const Icon = k.id === 'organization' ? Trophy : k.id === 'campus' ? Building2 : Layers;
+                  return (
+                    <button key={k.id} type="button" role="tab" aria-selected={on} onClick={() => setPlaysFor(k.id)} title={k.label}
+                      className={cn('relative flex min-w-0 items-center justify-center gap-1 rounded-xl px-1.5 py-2.5 text-[11.5px] font-bold tracking-tight transition sm:tracking-normal sm:gap-2 sm:px-3 sm:py-2 sm:text-[13px]',
+                        on ? 'bg-white text-brand-900 shadow-sm' : 'text-white/80 hover:bg-white/10 hover:text-white')}>
+                      {/* Icon and name in a row; on phones the count rides the corner so the name has room. */}
+                      <Icon size={15} className="shrink-0" aria-hidden /><span className="min-w-0 truncate">{k.label}</span>
+                      <span className={cn('shrink-0 rounded-full px-1.5 text-[11px] font-black tabular-nums max-sm:absolute max-sm:-right-1 max-sm:-top-1.5 max-sm:ring-2 max-sm:ring-brand-900', on ? 'bg-brand-100 text-brand-800' : 'bg-white/15 text-white')}>{k.n}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {campusTree.length > 0 && (
+              <p className="mt-2 text-xs text-brand-100/75 max-sm:hidden">
+                {playsFor === 'organization'
+                  ? 'Represent the whole institution against other institutions, in open championships.'
+                  : `Each represents one ${(playsFor === 'campus' ? labels.campus : labels.department).toLowerCase()}, inside this organisation. Only people who belong to it can be picked.`}
+              </p>
+            )}
 
-            {/* The actions live HERE, inside the tab, rather than in the page
-                header. Standing in a tab already answers "what kind of squad", so
-                the create form below never asks - which is the whole reason they
-                moved. A header button would have to ask, because a header belongs
-                to no tab. */}
+            {/* The kind is already chosen above, so the create form never has to ask. */}
             {canManage && (
-              <div className="flex flex-none flex-wrap gap-2">
-                <Button
-                  variant="outline"
-                  onClick={() => setBulkCreating(true)}
-                  disabled={!canEnterTeams || frozen}
-                  title={frozenTitle ?? (canEnterTeams ? undefined
-                    : approved.length === 0
-                      ? 'You have no approved championship entry yet.'
-                      : 'This championship has no discipline draws yet - set up its sports first.')}
-                >+ Enter multiple</Button>
-                <Button disabled={frozen} title={frozenTitle} onClick={() => setCreating(true)}>
-                  + Create {playsFor === 'organization' ? 'team' : (playsFor === 'campus' ? labels.campus : labels.department).toLowerCase() + ' squad'}
-                </Button>
+              <div className="mt-4 flex gap-2 max-sm:[&>button]:flex-1 max-sm:[&>button]:justify-center">
+                <button type="button" disabled={frozen} title={frozenTitle} onClick={() => setCreating(true)}
+                  className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-white px-4 py-2 text-[13px] font-bold text-brand-800 shadow-lg shadow-black/20 transition hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-50">
+                  <Plus size={15} strokeWidth={2.75} className="shrink-0" aria-hidden /><span className="sm:hidden">Create {playsFor === 'organization' ? 'team' : 'squad'}</span><span className="max-sm:hidden">Create {kindNoun}</span>
+                </button>
+                <button type="button" onClick={() => setBulkCreating(true)} disabled={!canEnterTeams || frozen} title={enterTitle}
+                  className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-white/10 px-3.5 py-2 text-[13px] font-semibold text-white ring-1 ring-white/15 backdrop-blur-sm transition hover:bg-white/20 disabled:cursor-not-allowed disabled:opacity-50">
+                  <Layers size={14} aria-hidden />Enter multiple
+                </button>
               </div>
             )}
           </div>
-        </div>
-      )}
 
-      {/* With no structure there is only one kind of squad, so no tab strip is
-          drawn - but the actions still have to be somewhere. */}
-      {campusTree.length === 0 && canManage && (
-        <div className="mb-4 flex flex-wrap gap-2">
-          <Button variant="outline" onClick={() => setBulkCreating(true)} disabled={!canEnterTeams || frozen} title={frozenTitle}>+ Enter multiple</Button>
-          <Button disabled={frozen} title={frozenTitle} onClick={() => setCreating(true)}>+ Create team</Button>
+          {/* Live summary of the selected kind. */}
+          <div className="grid grid-cols-2 gap-2 sm:gap-2.5">
+            <OrgHeroStat icon={Shield} tone="glass" value={isLoading ? null : tabStats.squads} label={tabStats.squads === 1 ? 'Squad' : 'Squads'} />
+            <OrgHeroStat icon={CheckCircle2} tone="green" value={isLoading ? null : tabStats.entered} label="Entered" />
+            <OrgHeroStat icon={Clock} tone={tabStats.notEntered > 0 ? 'amber' : 'glass'} value={isLoading ? null : tabStats.notEntered} label="Not entered" />
+            <OrgHeroStat icon={Users} tone="sky" value={isLoading ? null : tabStats.players} label="Players" />
+          </div>
         </div>
-      )}
+      </section>
 
-      {/* The commonest reason teams cannot be created, stated where it is hit.
-          Entrants can be in and squads still impossible, because a team is entered
-          into a DRAW and the draws come from Setup → Sports. */}
+      {/* Why squads can't be entered yet, said where it's hit. */}
       {approved.length > 0 && !canEnterTeams && (
-        <p className="mb-4 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-700 dark:bg-amber-500/10 dark:text-amber-300">
-          This championship has no discipline draws yet, so there is nothing to enter a team into.
-          Add its sports and disciplines under <strong>Setup → Sports</strong> first.
-        </p>
+        <Notice>This championship has no discipline draws yet, so there is nothing to enter a team into. Add its sports and disciplines under <b>Setup → Sports</b> first.</Notice>
       )}
-
-      {/* Says where a CAMPUS squad is entered, which is not here. Without this the
-          Teams page silently omits the internal championship an organiser has just
-          set up, and the only clue is an absence. */}
-      {/* Scoped to the tab, because `approved` now is. Standing in Campuses with no
-          campus-level championship is a different sentence from standing in
-          Organisation with no open one - and pointing somebody at "Browse
-          championships" when what they need is an internal event nobody has created
-          would send them out of the product for something that is not there. */}
+      {/* Scoped to the tab: no internal championship is a different sentence from no open one. */}
       {approved.length === 0 && (
-        <p className="mb-4 rounded-xl bg-amber-50 dark:bg-amber-500/10 px-4 py-3 text-sm text-amber-700 dark:text-amber-300">
+        <Notice>
           {playsFor === 'organization'
-            ? 'You need an approved championship registration before entering teams. Apply via “Browse championships”.'
-            : `No championship is being contested between your ${pluralise(playsFor === 'campus' ? labels.campus : labels.department).toLowerCase()} yet. You can still build squads here - they can be entered once one exists and this ${(playsFor === 'campus' ? labels.campus : labels.department).toLowerCase()} is added to it.`}
-        </p>
+            ? 'You need an approved championship registration before entering teams. Apply via "Browse championships".'
+            : `No championship is being contested between your ${pluralise(playsFor === 'campus' ? labels.campus : labels.department).toLowerCase()} yet. You can still build squads here - they can be entered once one exists.`}
+        </Notice>
       )}
       {approved.length > 0 && eventId && eventDraws.length === 0 && (
-        <p className="mb-4 rounded-xl bg-amber-50 dark:bg-amber-500/10 px-4 py-3 text-sm text-amber-700 dark:text-amber-300">
-          No disciplines are configured for this championship yet. The organiser must add discipline draws in Setup before you can enter teams or assign players.
-        </p>
+        <Notice>No disciplines are configured for this championship yet. The organiser must add discipline draws in Setup before you can enter teams or assign players.</Notice>
       )}
 
       {creating && institutionId && (
-        <InlineCreateTeam
-          institutionId={institutionId}
-          kind={playsFor as 'organization' | 'campus' | 'department'}
-          onClose={() => setCreating(false)}
-        />
+        <InlineCreateTeam institutionId={institutionId} kind={playsFor as 'organization' | 'campus' | 'department'} onClose={() => setCreating(false)} />
       )}
 
       {isLoading ? (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {Array.from({ length: 6 }).map((_, i) => (
-            <Card key={i} className="space-y-3 p-4">
-              <div className="flex items-start justify-between"><Skeleton className="h-10 w-10" rounded="rounded-xl" /><Skeleton className="h-5 w-16" rounded="rounded-full" /></div>
-              <Skeleton className="h-4 w-2/3" />
-              <Skeleton className="h-3 w-1/2" />
-            </Card>
+            <div key={i} className={cn(ORG_CARD, 'space-y-3 p-4')}>
+              <div className="flex items-start gap-3"><Skeleton className="h-11 w-11" rounded="rounded-xl" /><span className="flex-1 space-y-2"><Skeleton className="h-4 w-2/3" /><Skeleton className="h-3 w-1/3" /></span></div>
+              <Skeleton className="h-8 w-full" rounded="rounded-lg" />
+            </div>
           ))}
         </div>
       ) : teams.length === 0 && !eventId ? (
-        <EmptyState icon="⚇" title="No teams yet" description="Create a team for your organization, then assign it to a championship."
-          action={canManage ? <Button disabled={frozen} title={frozenTitle} onClick={() => setCreating(true)}>+ Create team</Button> : undefined} />
+        <section className={ORG_CARD}>
+          <EmptyState icon={<Shield size={24} />} title="No teams yet" description="Create a team for your organisation, then enter it into a championship."
+            action={canManage ? <Button disabled={frozen} title={frozenTitle} onClick={() => setCreating(true)}>Create team</Button> : undefined} />
+        </section>
       ) : (
         <>
-          {/* Phone only: search on its own row, then the filters as equal columns -
-              stacked at their own widths they read ragged. From sm: unchanged. */}
-          <ListToolbar className="max-sm:grid max-sm:grid-cols-2">
-            <SearchInput value={tc.query} onChange={tc.setQuery} placeholder="Search teams…" className="w-full sm:w-64 max-sm:col-span-2" />
-            {tournamentOptions.length > 0 && (
-              <div className={PHONE_FILL}>
-                <Select value={tournamentFilter} onChange={(e) => setTournamentFilter(e.target.value)} className="w-auto min-w-[11rem] max-sm:min-w-0">
-                  <option value="all">All seasons</option>
-                  {tournamentOptions.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-                </Select>
-              </div>
-            )}
-            {statusOptions.length > 2 && (
-              <div className={PHONE_FILL}>
-                <Select value={status} onChange={(e) => setStatus(e.target.value)} className="w-auto max-sm:min-w-0">
-                  {statusOptions.map((s) => <option key={s} value={s}>{s === 'all' ? 'All statuses' : titleCase(String(s))}</option>)}
-                </Select>
-              </div>
-            )}
-            {/* Sort and its direction stay together in one cell. */}
-            <div className="flex min-w-0 items-center gap-2">
-              <div className={cn(PHONE_FILL, 'max-sm:flex-1')}>
-                <Select value={tc.sortKey} onChange={(e) => tc.setSortKey(e.target.value)} className="w-auto max-sm:min-w-0">
-                  <option value="name">Sort: Name</option>
-                  <option value="championship">Sort: Championship</option>
-                </Select>
-              </div>
-              <SortDirButton dir={tc.dir} onToggle={() => tc.setDir(tc.dir === 'asc' ? 'desc' : 'asc')} />
+          {/* ---- filters ---- */}
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="min-w-0 flex-1 basis-64"><SearchInput pill value={tc.query} onChange={tc.setQuery} placeholder="Search teams or sports..." className="w-full" /></div>
+              {tournamentOptions.length > 0 && (
+                <PickList className={cn(PILL_PICK, 'min-w-0 flex-1 basis-[calc(50%-0.25rem)] sm:w-44 sm:flex-none sm:basis-auto')} ariaLabel="Season" value={tournamentFilter} onChange={setTournamentFilter}
+                  options={[{ value: 'all', label: 'All seasons' }, ...tournamentOptions.map((t) => ({ value: t.id, label: t.name }))]} />
+              )}
+              {statusOptions.length > 2 && (
+                <PickList className={cn(PILL_PICK, 'min-w-0 flex-1 basis-[calc(50%-0.25rem)] sm:w-40 sm:flex-none sm:basis-auto')} ariaLabel="Status" value={status} onChange={setStatus}
+                  options={statusOptions.map((x) => ({ value: x, label: x === 'all' ? 'All statuses' : titleCase(String(x)) }))} />
+              )}
             </div>
-          </ListToolbar>
+            <OrgSportFilter sports={tabSports.map((x) => ({ id: x.id, name: x.name, icon: x.icon, count: x.total }))} value={sportIds} onChange={setSportIds} />
+          </div>
+
           {tc.total === 0 ? (
-            <EmptyState
-              icon="⚇"
-              title={eventId || tournamentFilter !== 'all' ? 'No teams match these filters' : 'No matching teams'}
-              description={eventId ? 'Enter a team to participate in this championship, or try a different filter.' : 'Try a different search or filter.'}
-              action={canManage && tournamentFilter === 'all' ? (
-                <div className="flex flex-wrap justify-center gap-2">
-                  <Button disabled={frozen} title={frozenTitle} onClick={() => setCreating(true)}>+ Create team</Button>
-                  {eventId && canEnterTeams && <Button variant="outline" disabled={frozen} title={frozenTitle} onClick={() => setBulkCreating(true)}>+ Enter multiple</Button>}
-                </div>
-              ) : undefined}
-            />
+            <section className={ORG_CARD}>
+              <EmptyState
+                icon={<Shield size={24} />}
+                title={eventId || tournamentFilter !== 'all' ? 'No teams match these filters' : 'No matching teams'}
+                description={eventId ? 'Enter a team to participate in this championship, or try a different filter.' : 'Try a different search or filter.'}
+                action={canManage && tournamentFilter === 'all' ? (
+                  <div className="flex flex-wrap justify-center gap-2">
+                    <Button disabled={frozen} title={frozenTitle} onClick={() => setCreating(true)}>Create team</Button>
+                    {eventId && canEnterTeams && <Button variant="outline" disabled={frozen} title={frozenTitle} onClick={() => setBulkCreating(true)}>Enter multiple</Button>}
+                  </div>
+                ) : undefined}
+              />
+            </section>
           ) : (
             <>
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                {tc.view.map((t) => (
-                  <Card key={t.id} className="cursor-pointer p-4 transition hover:border-brand-300 dark:hover:border-brand-500/50 hover:shadow-md" onClick={() => navigate(`/organizations/${institutionId}/teams/${t.id}`)}>
-                    <div className="flex items-start justify-between">
-                      <span className="grid h-10 w-10 place-items-center rounded-xl bg-brand-50 dark:bg-brand-500/10 text-lg">{t.sports?.icon ?? '◇'}</span>
-                      <div className="flex items-center gap-1.5">
-                        {newTeamIds.has(t.id) && <Badge tone="green">New</Badge>}
-                        <StatusBadge status={t.status} />
-                      </div>
+              {/* Grouped by sport: an organisation thinks "our badminton squads", not "squad 7". */}
+              <div className="space-y-5">
+                {groupBySport(tc.view).map(([key, group]) => (
+                  <section key={key} aria-label={group[0].sports?.name ?? 'Sport'}>
+                    <div className="mb-2.5 flex items-center gap-2.5">
+                      <span className="grid h-8 w-8 place-items-center rounded-lg bg-brand-900 text-base" aria-hidden>{group[0].sports?.icon ?? '🏅'}</span>
+                      <span className="text-sm font-black text-slate-900 dark:text-slate-100">{group[0].sports?.name ?? 'Sport'}</span>
+                      <span className="h-px flex-1 bg-slate-200 dark:bg-slate-800" aria-hidden />
+                      <span className="text-[11px] font-bold tabular-nums text-slate-400">{group.length}</span>
                     </div>
-                    <h3 className="mt-3 font-semibold text-slate-900 dark:text-slate-100">{t.name}</h3>
-                    <p className="text-sm text-slate-500 dark:text-slate-400">{t.sports?.name}</p>
-                    {/* The line that stops two identically-named squads being
-                        mistaken for each other. Absent for an organisation team,
-                        because "the organisation" is the default and saying it on
-                        every card is noise. */}
-                    {(t as any).org_units && (
-                      <p className="mt-0.5 flex items-center gap-1.5 text-[12px] font-medium text-brand-700 dark:text-brand-300">
-                        <Building2 size={11} className="flex-none" aria-hidden />
-                        {(t as any).org_units.name}
-                        <span className="font-mono text-[8.5px] uppercase tracking-[0.12em] opacity-70">
-                          {(t as any).org_units.type === 'campus' ? labels.campus : labels.department}
-                        </span>
-                      </p>
-                    )}
-                    <div className="mt-1.5">
-                      {teamEntries(t).length === 0
-                        ? <span className="text-xs text-amber-600 dark:text-amber-400">Not entered yet</span>
-                        : <span className="text-xs text-slate-500 dark:text-slate-400">Entered in {teamEntries(t).length} championship{teamEntries(t).length === 1 ? '' : 's'}</span>}
-                    </div>
-                    <div className="mt-2">
-                      <p className="text-xs text-slate-400 dark:text-slate-500">{t.team_members?.length ?? 0} member{(t.team_members?.length ?? 0) === 1 ? '' : 's'}</p>
-                    </div>
-                  </Card>
+                    <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                      {group.map((t) => (
+                        <TeamCard key={t.id} team={t} isNew={newTeamIds.has(t.id)} labels={labels}
+                          onOpen={() => navigate(`/organizations/${institutionId}/teams/${t.id}`)} />
+                      ))}
+                    </ul>
+                  </section>
                 ))}
               </div>
-              <Pagination page={tc.page} pageCount={tc.pageCount} total={tc.total} pageSize={tc.pageSize} onPage={tc.setPage} />
+              <PillPagination page={tc.page} pageCount={tc.pageCount} total={tc.total} pageSize={tc.pageSize} onPage={tc.setPage} noun="team" />
             </>
           )}
         </>
@@ -1017,3 +986,77 @@ export function TeamsPage() {
     </div>
   );
 }
+
+
+function Notice({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+      <AlertTriangle size={16} className="mt-0.5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden />
+      <p>{children}</p>
+    </div>
+  );
+}
+
+/** Sport sections in the list's own order, so sorting still applies within each. */
+function groupBySport(rows: any[]): Array<[string, any[]]> {
+  const order: string[] = []; const m = new Map<string, any[]>();
+  for (const t of rows) {
+    const k = t.sport_id ?? 'none';
+    if (!m.has(k)) { m.set(k, []); order.push(k); }
+    m.get(k)!.push(t);
+  }
+  return order.sort((x, y) => String(m.get(x)![0].sports?.name ?? '').localeCompare(String(m.get(y)![0].sports?.name ?? ''))).map((k) => [k, m.get(k)!]);
+}
+
+const TEAM_STATUS: Record<string, string> = {
+  forming: 'bg-amber-50 text-amber-700 ring-amber-200 dark:bg-amber-500/15 dark:text-amber-300 dark:ring-amber-500/30',
+  active: 'bg-emerald-50 text-emerald-700 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30',
+  locked: 'bg-brand-50 text-brand-700 ring-brand-200 dark:bg-brand-500/15 dark:text-brand-200 dark:ring-brand-500/30',
+};
+
+/** A squad card: sport tile, name, where it plays, a member stack and its entries. */
+function TeamCard({ team: t, isNew, labels, onOpen }: { team: any; isNew: boolean; labels: { campus: string; department: string }; onOpen: () => void }) {
+  const members: any[] = t.team_members ?? [];
+  const entries = teamEntries(t).length;
+  const initialsOf = (n?: string | null) => (n ?? '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('');
+  return (
+    <li>
+      <button type="button" onClick={onOpen} className={cn(ORG_CARD, 'group flex h-full w-full flex-col text-left transition hover:-translate-y-0.5 hover:border-brand-300 hover:shadow-md dark:hover:border-brand-500/50')}>
+        <div className="flex flex-1 items-start gap-3 p-4">
+          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-brand-50 text-xl dark:bg-brand-500/15" aria-hidden>{t.sports?.icon ?? '🏅'}</span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[15px] font-black text-slate-900 group-hover:text-brand-700 dark:text-slate-100 dark:group-hover:text-brand-300" title={t.name}>{t.name}</span>
+            <span className="block truncate text-xs text-slate-500 dark:text-slate-400">{t.sports?.name ?? 'Sport'}</span>
+            {/* Where it plays: stops two identically named squads being mistaken for each other. */}
+            {t.org_units && (
+              <span className="mt-1.5 inline-flex max-w-full items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                {t.org_units.type === 'campus' ? <Building2 size={11} className="shrink-0 text-slate-400" aria-hidden /> : <Layers size={11} className="shrink-0 text-slate-400" aria-hidden />}
+                <span className="truncate">{t.org_units.name}</span>
+                <span className="shrink-0 text-[10px] text-slate-400">· {t.org_units.type === 'campus' ? labels.campus : labels.department}</span>
+              </span>
+            )}
+          </span>
+          <span className="flex shrink-0 flex-col items-end gap-1">
+            {t.status && <span className={cn('rounded-full px-2 py-0.5 text-[11px] font-bold ring-1', TEAM_STATUS[t.status] ?? 'bg-slate-100 text-slate-600 ring-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700')}>{titleCase(String(t.status))}</span>}
+            {isNew && <span className="rounded-full bg-emerald-500 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-white">New</span>}
+          </span>
+        </div>
+        <div className="flex items-center gap-3 border-t border-slate-100 bg-slate-50/60 px-4 py-2.5 dark:border-slate-800 dark:bg-slate-800/30">
+          <span className="flex -space-x-1.5" aria-hidden>
+            {members.slice(0, 4).map((m, i) => (
+              <span key={m.id ?? i} className="grid h-6 w-6 place-items-center rounded-full bg-gradient-to-br from-brand-100 to-brand-200 text-[9px] font-black text-brand-800 ring-2 ring-white dark:from-brand-500/40 dark:to-brand-500/20 dark:text-white dark:ring-slate-900">{initialsOf(m.users?.name)}</span>
+            ))}
+            {members.length > 4 && <span className="grid h-6 w-6 place-items-center rounded-full bg-slate-200 text-[9px] font-black text-slate-600 ring-2 ring-white dark:bg-slate-700 dark:text-slate-200 dark:ring-slate-900">+{members.length - 4}</span>}
+          </span>
+          <span className="text-[11px] text-slate-500 dark:text-slate-400"><b className="tabular-nums text-slate-800 dark:text-slate-100">{members.length}</b> {members.length === 1 ? 'member' : 'members'}</span>
+          <span className="ml-auto text-[11px] font-semibold">
+            {entries === 0
+              ? <span className="text-amber-600 dark:text-amber-400">Not entered yet</span>
+              : <span className="text-slate-500 dark:text-slate-400">In <b className="tabular-nums text-slate-800 dark:text-slate-100">{entries}</b> {entries === 1 ? 'championship' : 'championships'}</span>}
+          </span>
+        </div>
+      </button>
+    </li>
+  );
+}
+

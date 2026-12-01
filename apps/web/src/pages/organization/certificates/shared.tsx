@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { BadgeCheck, ShieldOff, TrendingDown, TrendingUp } from 'lucide-react';
 import { cn, toast } from '../../../components/ui';
 import { authHeader } from '../../../lib/browserStorage';
@@ -178,6 +178,26 @@ export function SheetPreview({ path, width, className = '' }: { path: string | n
             {error ? 'Preview unavailable' : 'Loading preview…'}
           </div>
         )}
+      </div>
+    </div>
+  );
+}
+
+/** The live render sized to whatever width its box gets, on a soft "desk" behind it. */
+export function FitPreview({ path, pad = 'p-3', className }: { path: string; pad?: string; className?: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [w, setW] = useState(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setW(Math.floor(e.contentRect.width)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return (
+    <div className={cn('min-w-0 bg-gradient-to-br from-slate-100 to-slate-50 dark:from-slate-800/60 dark:to-slate-900', pad, className)}>
+      <div ref={ref} className="w-full min-w-0 overflow-hidden">
+        {w > 0 && <SheetPreview path={path} width={w} className="shadow-lg shadow-slate-900/10" />}
       </div>
     </div>
   );

@@ -132,7 +132,7 @@ export function EventDashboard() {
           </div>
 
           {/* Scoreboard: how big the event is, how far along, and what is waiting. */}
-          <div className="mt-5 overflow-hidden rounded-xl bg-white/10 ring-1 ring-white/15">
+          <div className="mt-5 overflow-hidden rounded-xl bg-slate-950/40 ring-1 ring-white/15 backdrop-blur-sm">
             <div className="-ml-px -mt-px grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6">
               <Figure to={`${base}/setup?tab=sports`} loading={drawsLoading || tournamentsLoading} label="Sports" value={sportsCount}
                 sub={`${n(draws.length, 'discipline')} · ${n(tournaments.length, 'season')}`} />

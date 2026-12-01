@@ -892,7 +892,8 @@ export function EmptyState({ icon = <CircleDashed size={26} />, title, descripti
       <h3 className={cn('font-black text-slate-900 dark:text-slate-100', compact ? 'mt-4 text-base' : 'mt-5 text-lg')}>{title}</h3>
       {description && <p className="mt-1 max-w-md text-sm text-slate-500 dark:text-slate-400">{description}</p>}
       {/* Buttons here take the pill shape of the other page actions, whatever variant they are. */}
-      {action && <div className="mt-5 flex flex-wrap items-center justify-center gap-2 [&_button]:inline-flex [&_button]:items-center [&_button]:gap-1.5 [&_button]:whitespace-nowrap [&_button]:!min-h-0 [&_button]:!rounded-full [&_button]:!px-4 [&_button]:!py-1.5 [&_button]:!text-[13px] [&_button]:!font-semibold [&_button]:shadow-sm">{action}</div>}
+      {/* Links get the same pill as buttons: an action that navigates (Find an event) is a link, not a button. */}
+      {action && <div className="mt-5 flex flex-wrap items-center justify-center gap-2 [&_button]:inline-flex [&_button]:items-center [&_button]:gap-1.5 [&_button]:whitespace-nowrap [&_button]:!min-h-0 [&_button]:!rounded-full [&_button]:!px-4 [&_button]:!py-1.5 [&_button]:!text-[13px] [&_button]:!font-semibold [&_button]:shadow-sm [&_a]:inline-flex [&_a]:items-center [&_a]:gap-1.5 [&_a]:whitespace-nowrap [&_a]:rounded-full [&_a]:px-4 [&_a]:py-1.5 [&_a]:text-[13px] [&_a]:font-semibold [&_a]:shadow-sm">{action}</div>}
     </div>
   );
 }
@@ -1236,7 +1237,8 @@ export function Toast({ type, title, message, onClose }: { type: ToastType; titl
       <span className={cn('mt-0.5 flex-none rounded-sm p-1', m.chip)} aria-hidden>{m.icon}</span>
       <div className="min-w-0 flex-1">
         <div className="text-sm font-bold text-slate-900 dark:text-slate-100">{title}</div>
-        {message && <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">{message}</div>}
+        {/* Long unbroken text (a copied URL) wraps inside the toast, two lines at most. */}
+        {message && <div className="mt-0.5 line-clamp-2 text-xs text-slate-500 [overflow-wrap:anywhere] dark:text-slate-400" title={message}>{message}</div>}
       </div>
       {onClose && (
         <button onClick={onClose} aria-label="Dismiss" className="flex-none text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"><X size={14} /></button>

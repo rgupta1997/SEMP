@@ -563,15 +563,17 @@ export function makeCertificatesRouter(prisma: Prisma): Router {
     const access = await issueAccess(req, organizationId, query.championship_id);
     let where = registerWhere(organizationId, query) as any;
     // A sport organiser sees this event's certificates for their sports only.
+    let names: string[] | null = null;
     if (Array.isArray(access)) {
-      const names = (await prisma.sports.findMany({ where: { id: { in: access } }, select: { name: true } })).map((s) => s.name);
+      names = (await prisma.sports.findMany({ where: { id: { in: access } }, select: { name: true } })).map((s) => s.name);
       where = { AND: [where, { OR: names.map((n) => ({ payload: { path: ['sport'], equals: n } })) }] };
     }
 
     const pageSize = Math.min(Math.max(Number(query.page_size) || 25, 1), 200);
     const page = Math.max(Number(query.page) || 1, 1);
 
-    const [rows, matching, total, revoked, scans] = await Promise.all([
+    const champId = query.championship_id || null;
+    const [rows, matching, total, revoked, scans, sportRows] = await Promise.all([
       prisma.certificates.findMany({
         where, orderBy: [{ issued_at: 'desc' }],
         skip: (page - 1) * pageSize, take: pageSize, select: REGISTER_SELECT,
@@ -581,7 +583,15 @@ export function makeCertificatesRouter(prisma: Prisma): Router {
       prisma.certificates.count({ where: access === 'issuer' ? { organization_id: organizationId } : where }),
       prisma.certificates.count({ where: access === 'issuer' ? { organization_id: organizationId, revoked_at: { not: null } } : { AND: [where, { revoked_at: { not: null } }] } }),
       prisma.certificate_verifications.count({ where: { certificates: access === 'issuer' ? { organization_id: organizationId } : where } }),
+      // The sport picker's options: every sport in the register (this event's, if one is picked),
+      // not just the sports on the current page.
+      prisma.$queryRaw<Array<{ sport: string }>>`
+        select distinct payload->>'sport' as sport from certificates
+         where organization_id = ${organizationId}::uuid
+           and (${champId}::uuid is null or championship_id = ${champId}::uuid)
+           and coalesce(payload->>'sport', '') <> ''`,
     ]);
+    const sports = sportRows.map((r) => r.sport).filter((x) => !names || names.includes(x)).sort((a, b) => a.localeCompare(b));
 
     const byCert = await scanCounts(rows.map((r) => r.id));
     res.json({
@@ -596,6 +606,7 @@ export function makeCertificatesRouter(prisma: Prisma): Router {
       // 'issuer' = the institution's own issuer; otherwise an event organiser's slice.
       access: access === 'issuer' ? 'issuer' : Array.isArray(access) ? 'sports' : 'event',
       summary: { total, revoked, live: total - revoked, verification_scans: scans },
+      sports,
     });
   }));
 

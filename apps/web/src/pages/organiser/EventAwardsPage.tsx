@@ -171,10 +171,11 @@ export function EventAwardsPage() {
       </nav>
 
       <div className="grid gap-5 lg:grid-cols-[16rem_minmax(0,1fr)]">
-        {/* Desktop: the same places as a list beside the editor. */}
-        <nav aria-label="Where the award is given" className="hidden self-start overflow-hidden rounded-2xl border border-slate-200 bg-white lg:sticky lg:top-4 lg:block dark:border-slate-800 dark:bg-slate-900">
+        {/* Desktop: the places beside the editor. The editor sets the row height; the list scrolls inside it. */}
+        <nav aria-label="Where the award is given" className="hidden overflow-hidden rounded-2xl border border-slate-200 bg-white lg:flex lg:flex-col dark:border-slate-800 dark:bg-slate-900">
           <div className="px-4 pb-1 pt-3 text-[11px] font-bold uppercase tracking-wide text-slate-400">Give awards for</div>
-          <ul className="space-y-0.5 px-2 pb-2">
+          <div className="relative min-h-[16rem] flex-1">
+          <ul className="absolute inset-0 space-y-0.5 overflow-y-auto px-2 pb-2 [scrollbar-width:thin]">
             {scopes.map((s) => {
               const active = scopeKey(s) === scopeKey(selected);
               const n = countIn(s);
@@ -193,6 +194,7 @@ export function EventAwardsPage() {
               );
             })}
           </ul>
+          </div>
         </nav>
 
         {selected && (

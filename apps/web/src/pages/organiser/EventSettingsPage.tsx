@@ -365,11 +365,14 @@ function DangerZone({ eventId, name, onDelete, deleting }: {
       <>This championship is hidden from every list and will be permanently deleted on{' '}
         <span className="font-semibold text-slate-800 dark:text-slate-100">{fmtDate(data.purge_on!)}</span>{' '}
         ({archiveDaysLeft(data.archived_at)} days left) unless you retrieve it.</>,
-      <button type="button" disabled={retrieve.isPending} onClick={() => retrieve.mutate(undefined, {
-        onSuccess: () => toast.success('Championship retrieved'),
-        onError: (e: any) => toast.error(e.message),
-      })} className="inline-flex shrink-0 items-center rounded-full bg-brand-600 px-4 py-1.5 text-[13px] font-bold text-white shadow-sm hover:bg-brand-700 disabled:opacity-60">
-        {retrieve.isPending ? 'Retrieving…' : 'Retrieve'}
+      <button type="button" disabled={retrieve.isPending} onClick={async () => {
+        if (!(await confirmDialog({ title: `Retrieve ${name}?`, message: 'It comes back out of the archive with its results, entries and teams, and shows up in event lists again.', confirmLabel: 'Retrieve' }))) return;
+        retrieve.mutate(undefined, {
+          onSuccess: () => toast.success('Championship retrieved'),
+          onError: (e: any) => toast.error(e.message),
+        });
+      }} className="inline-flex shrink-0 items-center rounded-full bg-brand-600 px-4 py-1.5 text-[13px] font-bold text-white shadow-sm hover:bg-brand-700 disabled:opacity-60">
+        {retrieve.isPending ? 'Retrieving...' : 'Retrieve'}
       </button>);
   }
 

@@ -1,5 +1,5 @@
 import { Navigate, Outlet, useLocation, useOutletContext, useParams } from 'react-router-dom';
-import { OverviewSkeleton, PageSkeleton, ParticipantsSkeleton, SetupSkeleton, TeamSkeleton } from '../../features/schedule/ScheduleParts';
+import { OverviewSkeleton, PageSkeleton, ParticipantsSkeleton, SettingsSkeleton, SetupSkeleton, TeamSkeleton } from '../../features/schedule/ScheduleParts';
 import { api } from '../../lib/api';
 import { archiveDaysLeft, archivePurgeDate, citiesShort } from '@semp/shared';
 import { useApi, useApiMutation, fmtDate, fmtDateRange } from '../../lib/hooks';
@@ -7,7 +7,7 @@ import { usePageTitle } from '../../lib/pageTitle';
 import { usePermissions } from '../../lib/permissions';
 import { useWorkspace } from '../../lib/useWorkspace';
 import { mayOpenSegment, parseEventSegment } from '../../lib/championship-nav';
-import { BackButton, Button, EmptyState, Spinner, StatusBadge, toast } from '../../components/ui';
+import { BackButton, Button, EmptyState, Spinner, StatusBadge, toast, confirmDialog } from '../../components/ui';
 import { useEventPlan } from '../../lib/eventPlan';
 
 export interface EventDetail {
@@ -62,10 +62,14 @@ export const useEvent = () => useOutletContext<EventCtx>();
 /** Event pages that open on their own hero, without the back / status / lifecycle row. */
 const BARE_SEGMENTS = new Set(['schedule', 'results', 'standings', 'participants', 'organisers', 'setup', 'communications', 'certificates', 'awards', 'settings']);
 
-const NEXT_STATUS: Record<string, { to: string; label: string } | null> = {
-  draft: { to: 'registration_open', label: 'Open registration' },
-  registration_open: { to: 'ongoing', label: 'Start championship' },
-  ongoing: { to: 'completed', label: 'Mark completed' },
+// Each step says, before it happens, what it changes for everyone involved.
+const NEXT_STATUS: Record<string, { to: string; label: string; confirm: string } | null> = {
+  draft: { to: 'registration_open', label: 'Open registration',
+    confirm: 'The event becomes visible and organisations can start applying to enter. Check the setup is ready first.' },
+  registration_open: { to: 'ongoing', label: 'Start championship',
+    confirm: 'Registration closes and the championship goes live: scoring opens and schedules and results become public.' },
+  ongoing: { to: 'completed', label: 'Mark completed',
+    confirm: 'The championship ends. Results are treated as final and no more matches can be scored.' },
   completed: null,
 };
 
@@ -117,6 +121,7 @@ export function EventLayout() {
     if (seg === 'participants') return <ParticipantsSkeleton />;
     if (seg === 'organisers') return <TeamSkeleton />;
     if (seg === 'setup') return <SetupSkeleton />;
+    if (seg === 'settings') return <SettingsSkeleton />;
     if (seg === '') return <OverviewSkeleton />;
     return <Spinner />;
   }
@@ -231,7 +236,11 @@ export function EventLayout() {
         lifecycle: canManage && next ? {
           label: next.label,
           pending: statusMut.isPending,
-          advance: () => statusMut.mutate(next.to, { onSuccess: () => toast.success('Championship status updated'), onError: (e: any) => toast.error(e.message) }),
+          // A status change is a big step for everyone involved, so it is always confirmed.
+          advance: async () => {
+            const ok = await confirmDialog({ title: `${next.label}?`, message: next.confirm, confirmLabel: next.label });
+            if (ok) statusMut.mutate(next.to, { onSuccess: () => toast.success('Championship status updated'), onError: (e: any) => toast.error(e.message) });
+          },
         } : null,
       } satisfies EventCtx} />
     </div>

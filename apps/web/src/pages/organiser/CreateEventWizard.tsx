@@ -167,8 +167,10 @@ export function CreateEventWizard() {
   };
   const savingDraft = create.isPending || update.isPending;
 
-  const finish = (open: boolean) => {
+  const finish = async (open: boolean) => {
     if (!open) { navigate(`/championships/${eventId}`); return; }
+    // Opening registration makes the event visible, so it is confirmed like every status change.
+    if (!(await confirmDialog({ title: 'Open registration?', message: 'The event becomes visible and organisations can start applying to enter. Check the setup is ready first.', confirmLabel: 'Open registration' }))) return;
     openReg.mutate(undefined, {
       onSuccess: () => { toast.success('Registration opened'); navigate(`/championships/${eventId}`); },
       onError: (e: any) => toast.error(e.message),

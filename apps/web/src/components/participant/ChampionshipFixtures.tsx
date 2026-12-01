@@ -1,6 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
-import { Calendar, Flag, MapPin } from 'lucide-react';
+import { Calendar, Flag, ListOrdered, LogIn, MapPin, Medal, Table2, Undo2 } from 'lucide-react';
+import { ModalPreview } from '../../features/organization/ModalParts';
+
+// What signing in unlocks on a shared event page.
+const SIGN_IN_PERKS = [
+  { icon: Table2, title: 'Group tables', sub: 'Points, wins and positions in every pool' },
+  { icon: ListOrdered, title: 'Event standings', sub: 'Full order for ranking events' },
+  { icon: Medal, title: 'Title tallies', sub: 'Who is leading each sport overall' },
+];
 import { EARLY_END_LABEL, earlyEndOf, formatPoints, isGroupBye, isKnockoutRound, KHO_END_LABEL, KHO_END_SHORT, khoSettlementOf, shootoutLabel, shootoutOf, shootoutTerms, TBD_LABEL } from '@semp/shared';
 import { useApi } from '../../lib/hooks';
 import { Button, EmptyState, Modal, cn } from '../../components/ui';
@@ -9,6 +17,8 @@ import { EventTallyTable, TitleTallyCard, hasTally as sportHasTally, titleTallyP
 import { returnAfterLogin } from '../../lib/browserStorage';
 import { FitName } from '../FitName';
 import { Bracket } from '../Bracket';
+import { BrandMark } from '../BrandMark';
+import { RoundRobinGrid } from '../RoundRobinGrid';
 import { LiveDot, TeamAvatar, ViewTabs } from '../../features/schedule/ScheduleParts';
 import { SportFilterButton, SportFilterPanel } from '../../features/personal/SportFilter';
 
@@ -138,7 +148,7 @@ export function ChampionshipFixtures({ championshipId, mode, apiBase, tally }: {
   // Status filter ('' = all), from the tabs.
   const [status, setStatus] = useState('');
   // Groups shown as a bracket instead of a list (Schedule only), by group key.
-  const [asBracket, setAsBracket] = useState<Record<string, boolean>>({});
+  const [viewOf, setViewOf] = useState<Record<string, 'list' | 'pools' | 'bracket'>>({});
 
   // Team names by id, for the bracket - it is drawn from ids, not the row objects.
   const teamsById = useMemo(() => {
@@ -229,12 +239,26 @@ export function ChampionshipFixtures({ championshipId, mode, apiBase, tally }: {
       {askSignIn && (
         <Modal title="Sign in to see the point tally" onClose={() => setAskSignIn(null)}
           footer={(
-            <div className="flex justify-end gap-2">
-              <Link to="/login?mode=signup" onClick={() => returnAfterLogin.set(askSignIn)}><Button variant="outline">Sign up</Button></Link>
-              <Link to="/login" onClick={() => returnAfterLogin.set(askSignIn)}><Button>Sign in</Button></Link>
+            <div className="flex w-full flex-wrap items-center gap-2">
+              <span className="inline-flex min-w-0 flex-1 items-center gap-1.5 text-xs font-semibold text-slate-500 dark:text-slate-400"><Undo2 size={13} aria-hidden />You'll come straight back here</span>
+              <Link to="/login?mode=signup" onClick={() => returnAfterLogin.set(askSignIn)}
+                className="inline-flex h-9 items-center rounded-full px-4 text-[13px] font-bold text-slate-600 ring-1 ring-slate-200 transition hover:bg-slate-50 dark:text-slate-300 dark:ring-slate-700 dark:hover:bg-slate-800">Create account</Link>
+              <Link to="/login" onClick={() => returnAfterLogin.set(askSignIn)}
+                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-brand-600 px-4 text-[13px] font-bold text-white shadow-sm shadow-brand-900/20 transition hover:bg-brand-700"><LogIn size={14} aria-hidden />Sign in</Link>
             </div>
           )}>
-          <p className="text-sm text-slate-600 dark:text-slate-300">Group tables, event standings and title tallies are available once you sign in. You'll come straight back to this page.</p>
+          <ModalPreview lightBadge badge={<BrandMark markOnly height={30} />} title="Free with a Sportagon account" sub="Sign in once, see every tally in this event" />
+          <ul className="space-y-2">
+            {SIGN_IN_PERKS.map(({ icon: Icon, title, sub }) => (
+              <li key={title} className="flex items-center gap-3 rounded-xl px-1 py-1">
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-300"><Icon size={16} aria-hidden /></span>
+                <span className="min-w-0">
+                  <span className="block text-sm font-bold text-slate-800 dark:text-slate-100">{title}</span>
+                  <span className="block text-xs text-slate-500 dark:text-slate-400">{sub}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
         </Modal>
       )}
       {rows.length === 0 && <EmptyState compact icon={<Calendar size={20} />} title="No matches match" description="Try another status or sport." />}
@@ -256,7 +280,18 @@ export function ChampionshipFixtures({ championshipId, mode, apiBase, tally }: {
           ? all.filter((f) => f.sport === g.sport && f.discipline === g.discipline && f.pool_number == null)
           : [];
         const hasBracket = knockout.some((f) => f.bracket_position != null);
-        const showBracket = hasBracket && !!asBracket[g.key];
+        // Pool matches as the workspace's head-to-head grid, from the whole draw like the bracket.
+        const poolFixtures = mode === 'schedule'
+          ? all.filter((f) => f.sport === g.sport && f.discipline === g.discipline && f.pool_number != null)
+          : [];
+        const view = viewOf[g.key] ?? 'list';
+        const showBracket = hasBracket && view === 'bracket';
+        const showPools = poolFixtures.length > 0 && view === 'pools';
+        const viewOptions = [
+          { value: 'list' as const, label: 'List' },
+          ...(poolFixtures.length > 0 ? [{ value: 'pools' as const, label: 'Pools' }] : []),
+          ...(hasBracket ? [{ value: 'bracket' as const, label: 'Bracket' }] : []),
+        ];
         return (
         <section key={g.key} id={drawId ? `tally-${drawId}` : undefined} className="scroll-mt-24 space-y-2">
           {tally && firstOfSport && (tally.signedIn
@@ -280,16 +315,18 @@ export function ChampionshipFixtures({ championshipId, mode, apiBase, tally }: {
                     onChange={(v) => (tally?.signedIn ? setTallyOpen((s) => ({ ...s, [drawId!]: v === 'tally' })) : v === 'tally' && ask({ tally: drawId! }))}
                     options={[{ value: 'matches', label: 'Matches' }, { value: 'tally', label: 'Point tally' }]} />
                 )}
-                {hasBracket && (
-                  <ViewTabs size="sm" value={showBracket ? 'bracket' : 'list'}
-                    onChange={(v) => setAsBracket((s) => ({ ...s, [g.key]: v === 'bracket' }))}
-                    options={[{ value: 'list', label: 'List' }, { value: 'bracket', label: 'Bracket' }]} />
+                {viewOptions.length > 1 && (
+                  <ViewTabs size="sm" value={view} onChange={(v) => setViewOf((s) => ({ ...s, [g.key]: v }))} options={viewOptions} />
                 )}
               </div>
             </div>
 
             {tallyShown ? (
               <div className="p-3">{eventTally ? <EventTallyTable event={eventTally} /> : <GroupTables drawId={drawId!} canManage={false} />}</div>
+            ) : showPools ? (
+              <div className="p-3 sm:p-4">
+                <RoundRobinGrid fixtures={poolFixtures} teamName={bracketTeamName} teamShort={bracketTeamShort} teamOrg={bracketTeamOrg} />
+              </div>
             ) : showBracket ? (
               <div className="p-3 sm:p-4">
                 {/* Read-only: no onSelect / onScore, so nothing in it can be edited. */}

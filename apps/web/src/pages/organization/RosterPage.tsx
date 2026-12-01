@@ -1,13 +1,17 @@
-import { useMemo, useState } from 'react';
-import { Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Check, ChevronLeft, LayoutGrid, List, Lock, Pencil, Phone, Plus, Shield, Trash2, Trophy, UserPlus, Users, X } from 'lucide-react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { TEAM_MEMBER_ROLE } from '@semp/shared';
+import { TEAM_MEMBER_ROLE, pluralise } from '@semp/shared';
 import { useAuth } from '../../lib/auth';
 import { api } from '../../lib/api';
 import { useApi, useApiMutation } from '../../lib/hooks';
 import { titleCase } from '../../lib/format';
 import { usePermissions } from '../../lib/permissions';
-import { Avatar, BackButton, Badge, Button, Card, CardBody, CardHeader, Checkbox, confirmDialog, Field, Input, Modal, Pills, Progress, SearchInput, Select, Spinner, StatusBadge, Tabs, Textarea, toast, INSET} from '../../components/ui';
+import { Avatar, BackButton, Badge, Button, Card, CardBody, CardHeader, Checkbox, confirmDialog, Field, Input, Modal, Pills, Progress, SearchInput, Select, Spinner, StatusBadge, Tabs, Textarea, toast, INSET, PILL_PICK, cn } from '../../components/ui';
+import { PickList } from '../../components/PickList';
+import { ORG_CARD } from '../../features/organization/OrgParts';
+import { MODAL_FIELD, MODAL_LABEL, ModalFooter, ModalPreview } from '../../features/organization/ModalParts';
 import { EnterChampionshipsPanel } from '../../components/EnterChampionshipsModal';
 import { useOrgUnits } from '../../lib/units';
 import { useOrgArchived } from '../../lib/useOrgArchived';
@@ -47,33 +51,47 @@ function EditTeamModal({ team, onClose }: { team: any; onClose: () => void }) {
     );
   };
 
+  // Placement choices: the whole organisation, each campus, then its teams grouped under it.
+  const unitOptions = [
+    { value: '', label: 'The whole organisation' },
+    ...units.filter((u) => !u.parent).flatMap((c) => [
+      { value: c.id, label: `Whole ${labels.campus.toLowerCase()}`, group: c.name },
+      ...units.filter((u) => u.parent?.name === c.name).map((u) => ({ value: u.id, label: u.name, group: c.name })),
+    ]),
+  ];
+  const LBL = MODAL_LABEL;
+
   return (
-    <Modal title="Edit team" onClose={onClose}>
-      <Field label="Team name"><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
+    <Modal title="Edit team" onClose={onClose}
+      footer={<ModalFooter onCancel={onClose} onConfirm={submit} disabled={!name.trim()} busy={update.isPending} confirmLabel="Save changes" />}>
+      {/* Which team this is, so the fields below read in context. */}
+      <ModalPreview badge={<span className="text-2xl">{team.sports?.icon ?? '🏅'}</span>} title={team.name}
+        sub={[team.sports?.name, team.org_units?.name ?? team.organizations?.name].filter(Boolean).join(' · ')} />
+
+      <label className="mb-3 block">
+        <span className={LBL}>Team name</span>
+        <Input className={MODAL_FIELD} value={name} onChange={(e) => setName(e.target.value)} />
+      </label>
 
       {units.length > 0 && (
-        <Field
-          label="Plays for"
-          hint={entered
-            ? 'This squad has already entered a championship, so who it plays for is fixed. Withdraw it first to move it.'
-            : 'A campus squad plays championships between your campuses; a batch squad plays between batches.'}
-        >
-          <Select value={unitId} disabled={entered} onChange={(e) => setUnitId(e.target.value)}>
-            <option value="">The whole organisation</option>
-            {units.map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.parent ? `${u.name} · ${u.parent.name}` : `${u.name} - whole ${labels.campus.toLowerCase()}`}
-              </option>
-            ))}
-          </Select>
-        </Field>
+        <div className="mb-3">
+          <span className={LBL}>Plays for</span>
+          {entered ? (
+            <div className="flex items-center gap-2 rounded-full bg-slate-100 px-4 py-2.5 text-[13px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+              <Lock size={13} aria-hidden />{(() => { const o = unitOptions.find((x) => x.value === unitId); return o && 'group' in o ? `${o.group} · ${o.label}` : 'The whole organisation'; })()}
+            </div>
+          ) : (
+            <PickList className={cn(PILL_PICK, 'w-full !h-10')} ariaLabel="Plays for" value={unitId} onChange={setUnitId} options={unitOptions} />
+          )}
+          <p className={cn('mt-1.5 flex gap-1.5 rounded-xl px-3 py-2 text-[12px]', entered ? 'bg-amber-50 text-amber-800 dark:bg-amber-500/10 dark:text-amber-200' : 'bg-slate-50 text-slate-500 dark:bg-slate-800/40 dark:text-slate-400')}>
+            {entered
+              ? 'Already entered in a championship, so who it plays for is fixed. Withdraw it first to move it.'
+              : `A ${labels.campus.toLowerCase()} squad plays between ${pluralise(labels.campus).toLowerCase()}; a ${labels.department.toLowerCase()} squad plays between ${pluralise(labels.department).toLowerCase()}.`}
+          </p>
+        </div>
       )}
 
-      {error && <p className="mb-2 text-sm text-rose-600 dark:text-rose-400">{error}</p>}
-      <div className="flex justify-end gap-2">
-        <Button variant="ghost" onClick={onClose}>Cancel</Button>
-        <Button disabled={!name.trim() || update.isPending} onClick={submit}>{update.isPending ? 'Saving…' : 'Save changes'}</Button>
-      </div>
+      {error && <p className="text-sm font-semibold text-rose-600 dark:text-rose-400">{error}</p>}
     </Modal>
   );
 }
@@ -169,20 +187,30 @@ function AddPlayersPanel({ teamId, team, institutionId, existingUserIds, remaini
     });
   };
 
+  const roleOptions = ROLE_CHOICES.map((r) => {
+    const taken = (r === 'captain' || r === 'vice_captain') && takenRoles.has(r);
+    return { value: r, label: titleCase(r), hint: taken ? 'taken' : undefined, disabled: taken };
+  });
+
   return (
-    <Card className="mb-4 p-5 ring-1 ring-brand-200 dark:ring-brand-500/30">
-      <div className="mb-3 flex items-center justify-between">
-        <h3 className="font-semibold text-slate-900 dark:text-slate-100">Add players</h3>
-        <button onClick={onClose} className="text-sm text-slate-500 hover:underline dark:text-slate-400">Close</button>
+    <section className={cn(ORG_CARD, 'mb-4 ring-1 ring-brand-200 dark:ring-brand-500/30')}>
+      <div className="flex items-center gap-3 border-b border-slate-100 px-4 py-3 sm:px-5 dark:border-slate-800">
+        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand-600 text-white" aria-hidden><UserPlus size={16} /></span>
+        <div className="min-w-0 flex-1">
+          <h3 className="text-[15px] font-black text-slate-900 dark:text-slate-100">Add players</h3>
+          <p className="text-xs text-slate-500 dark:text-slate-400">{remaining} squad slot{remaining === 1 ? '' : 's'} left</p>
+        </div>
+        <button type="button" onClick={onClose} aria-label="Close" className="grid h-8 w-8 place-items-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800"><X size={16} /></button>
       </div>
 
+      <div className="p-4 sm:p-5">
       {result ? (
         <div>
-          <p className="mb-3 text-sm text-slate-600 dark:text-slate-300"><span className="font-bold text-emerald-600">{result.added}</span> player{result.added === 1 ? '' : 's'} added · squad now {result.total}.</p>
+          <p className="mb-3 flex items-center gap-2 rounded-xl bg-emerald-50 px-3 py-2.5 text-sm text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-200"><Check size={16} aria-hidden /><span><b>{result.added}</b> player{result.added === 1 ? '' : 's'} added · squad now {result.total}.</span></p>
           {result.skipped.length > 0 && (
-            <div className="mb-3 max-h-40 overflow-auto rounded-xl bg-slate-50 dark:bg-slate-800/60 p-3 text-sm">
+            <div className="mb-3 max-h-40 overflow-auto rounded-xl bg-slate-50 p-3 text-sm dark:bg-slate-800/60">
               <div className="mb-1 font-semibold text-slate-600 dark:text-slate-300">Skipped {result.skipped.length}:</div>
-              {result.skipped.map((s, i) => <div key={i} className="text-slate-500 dark:text-slate-400">{s.label} - {s.reason}</div>)}
+              {result.skipped.map((sk, i) => <div key={i} className="text-slate-500 dark:text-slate-400">{sk.label} - {sk.reason}</div>)}
             </div>
           )}
           {/* Shown once - the passwords are not stored anywhere readable. */}
@@ -192,11 +220,11 @@ function AddPlayersPanel({ teamId, team, institutionId, existingUserIds, remaini
                 <span className="font-semibold text-amber-900 dark:text-amber-300">
                   Sign-ins for {result.credentials.length} new {result.credentials.length === 1 ? 'account' : 'accounts'} - shown only once
                 </span>
-                <Button size="sm" variant="outline" onClick={() => downloadCsvTemplate(
+                <button type="button" className={PILL_GHOST} onClick={() => downloadCsvTemplate(
                   'new-player-sign-ins.csv',
                   ['name', 'phone', 'email', 'temporary_password'],
                   result.credentials!.map((c) => [c.name, c.phone ?? '', c.email, c.password]),
-                )}>Download CSV</Button>
+                )}>Download CSV</button>
               </div>
               <div className="max-h-40 overflow-auto">
                 {result.credentials.map((c) => (
@@ -210,82 +238,70 @@ function AddPlayersPanel({ teamId, team, institutionId, existingUserIds, remaini
             </div>
           )}
           <div className="flex justify-end gap-2">
-            <Button variant="ghost" onClick={() => setResult(null)}>Add more</Button>
-            <Button onClick={onClose}>Done</Button>
+            <button type="button" className={PILL_GHOST} onClick={() => setResult(null)}>Add more</button>
+            <button type="button" className={PILL_PRIMARY} onClick={onClose}>Done</button>
           </div>
         </div>
       ) : (
         <>
-          <div className="mb-4">
-            <Tabs active={tab} onChange={setTab} tabs={[
-              { id: 'roster', label: 'From organization', badge: candidates.length ? <Badge tone="slate">{candidates.length}</Badge> : undefined },
-              { id: 'paste', label: 'Paste list' },
-            ]} />
-          </div>
-
-          <div className="mb-3 flex items-center justify-between text-sm">
-            <span className="text-slate-500 dark:text-slate-400">{remaining} squad slot{remaining === 1 ? '' : 's'} left</span>
-            <label className="flex items-center gap-2">
-              <span className="text-slate-500 dark:text-slate-400">Add as</span>
-              <Select value={role} onChange={(e) => setRole(e.target.value)} className="w-auto">
-                <option value="player">Player</option>
-                <option value="captain" disabled={takenRoles.has('captain')}>Captain{takenRoles.has('captain') ? ' (taken)' : ''}</option>
-                <option value="vice_captain" disabled={takenRoles.has('vice_captain')}>Vice Captain{takenRoles.has('vice_captain') ? ' (taken)' : ''}</option>
-                <option value="substitute">Substitute</option>
-              </Select>
-            </label>
+          {/* Source switch and the role new players join as, on one row. */}
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <div className="inline-grid grid-cols-2 gap-0.5 rounded-full bg-slate-100 p-0.5 dark:bg-slate-800" role="tablist" aria-label="Add from">
+              {([['roster', 'From organisation', candidates.length], ['paste', 'Paste a list', null]] as const).map(([k, label, n]) => (
+                <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
+                  className={cn('inline-flex items-center justify-center gap-1.5 rounded-full px-3.5 py-1.5 text-[12.5px] font-bold transition',
+                    tab === k ? 'bg-white text-brand-800 shadow-sm dark:bg-slate-900 dark:text-white' : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200')}>
+                  {label}{n ? <span className="rounded-full bg-slate-100 px-1.5 text-[10px] tabular-nums dark:bg-slate-800">{n}</span> : null}
+                </button>
+              ))}
+            </div>
+            <span className="ml-auto flex items-center gap-2">
+              <span className="text-xs font-bold text-slate-500 dark:text-slate-400">Add as</span>
+              <span className="w-40"><PickList className={cn(PILL_PICK, 'w-full')} ariaLabel="Add as" value={role} onChange={setRole} options={roleOptions} /></span>
+            </span>
           </div>
 
           {tab === 'roster' ? (
-            isLoading ? <Spinner /> : candidates.length === 0 ? (
-              <p className="rounded-xl bg-slate-50 dark:bg-slate-800/60 px-4 py-6 text-center text-sm text-slate-400 dark:text-slate-500">
+            isLoading ? <div className="space-y-2">{[0, 1, 2].map((i) => <div key={i} className="h-12 animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800" />)}</div> : candidates.length === 0 ? (
+              <p className="rounded-xl bg-slate-50 px-4 py-6 text-center text-sm text-slate-400 dark:bg-slate-800/60 dark:text-slate-500">
                 {scopeNote
                   // An empty picker on a campus squad almost never means "everyone is
-                  // already on the roster" - it means nobody has been placed in that
-                  // campus yet, which is a different job on a different screen.
+                  // already on the roster" - it means nobody has been placed in that campus yet.
                   ? `Nobody left to add from ${unitName}. ${scopeNote}`
-                  : 'Everyone from this organization is already on the roster. Use “Paste list” to add new people.'}
+                  : 'Everyone from this organisation is already on the roster. Use "Paste a list" to add new people.'}
               </p>
             ) : (
               <>
-                {scopeNote && (
-                  <p className="mb-3 rounded-xl bg-brand-50 px-3 py-2 text-[12.5px] text-brand-800 dark:bg-brand-500/10 dark:text-brand-200">
-                    {scopeNote}
-                  </p>
-                )}
-                <SearchInput value={search} onChange={setSearch} placeholder={unitName ? `Search ${unitName} by name or mobile…` : 'Search members by name or mobile…'} className="mb-3 w-full" />
+                {scopeNote && <p className="mb-3 rounded-xl bg-brand-50 px-3 py-2 text-[12.5px] text-brand-800 dark:bg-brand-500/10 dark:text-brand-200">{scopeNote}</p>}
+                <SearchInput pill value={search} onChange={setSearch} placeholder={unitName ? `Search ${unitName} by name or mobile...` : 'Search members by name or mobile...'} className="mb-3 w-full" />
                 {shown.length === 0 ? (
-                  <p className="rounded-xl bg-slate-50 dark:bg-slate-800/60 px-4 py-6 text-center text-sm text-slate-400 dark:text-slate-500">No members match your search.</p>
+                  <p className="rounded-xl bg-slate-50 px-4 py-6 text-center text-sm text-slate-400 dark:bg-slate-800/60 dark:text-slate-500">No members match your search.</p>
                 ) : (
-                  <div className={`max-h-72 overflow-auto ${INSET}`}>
-                    <table className="min-w-full text-sm">
-                      <thead className="sticky top-0 z-10 bg-slate-50 dark:bg-slate-800/60">
-                        <tr>
-                          <th className="w-10 px-3 py-2">
-                            <Checkbox checked={allChecked} indeterminate={selected.size > 0 && !allChecked}
-                              onChange={(v) => setSelected(v ? new Set(shown.map((u) => u.id)) : new Set())} />
-                          </th>
-                          <th className="px-3 py-2 text-left font-semibold text-slate-600 dark:text-slate-300">Player</th>
-                          <th className="px-3 py-2 text-left font-semibold text-slate-600 dark:text-slate-300">Email &amp; mobile</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                        {shown.map((u) => (
-                          <tr key={u.id} className="cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/60" onClick={() => toggle(u.id)}>
-                            <td className="px-3 py-2" onClick={(e) => e.stopPropagation()}>
-                              <Checkbox checked={selected.has(u.id)} onChange={() => toggle(u.id)} />
-                            </td>
-                            <td className="px-3 py-2">
-                              <div className="flex items-center gap-2">
-                                <Avatar name={u.name} size={28} />
-                                <span className="font-medium text-slate-800 dark:text-slate-200">{u.name}</span>
-                              </div>
-                            </td>
-                            <td className="px-3 py-2 text-slate-500 dark:text-slate-400">{u.email}{u.phone ? ` · ${u.phone}` : ''}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                  <div className="overflow-hidden rounded-2xl ring-1 ring-slate-200 dark:ring-slate-700">
+                    <button type="button" onClick={() => setSelected(allChecked ? new Set() : new Set(shown.map((u) => u.id)))}
+                      className="flex w-full items-center gap-3 border-b border-slate-100 bg-slate-50/80 px-3 py-2 text-left text-xs font-bold text-slate-600 dark:border-slate-800 dark:bg-slate-800/40 dark:text-slate-300">
+                      <TickBox on={allChecked} partial={selected.size > 0 && !allChecked} />
+                      {allChecked ? 'Clear all' : `Select all ${shown.length}`}
+                      {selected.size > 0 && <span className="ml-auto rounded-full bg-brand-600 px-2 py-0.5 text-[10px] font-black text-white">{selected.size} selected</span>}
+                    </button>
+                    <ul className="max-h-72 divide-y divide-slate-100 overflow-auto dark:divide-slate-800">
+                      {shown.map((u) => {
+                        const on = selected.has(u.id);
+                        return (
+                          <li key={u.id}>
+                            <button type="button" onClick={() => toggle(u.id)} aria-pressed={on}
+                              className={cn('flex w-full items-center gap-3 px-3 py-2.5 text-left transition', on ? 'bg-brand-50/70 dark:bg-brand-500/10' : 'hover:bg-slate-50 dark:hover:bg-slate-800/40')}>
+                              <TickBox on={on} />
+                              <span className={cn('grid h-8 w-8 shrink-0 place-items-center rounded-lg text-[11px] font-black', on ? 'bg-brand-600 text-white' : 'bg-gradient-to-br from-brand-100 to-brand-200 text-brand-800 dark:from-brand-500/35 dark:to-brand-500/15 dark:text-white')} aria-hidden>{initialsOf(u.name)}</span>
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate text-[13.5px] font-bold text-slate-900 dark:text-slate-100">{u.name}</span>
+                                <span className="block truncate text-[11px] text-slate-500 dark:text-slate-400">{u.email}{u.phone ? ` · ${u.phone}` : ''}</span>
+                              </span>
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
                   </div>
                 )}
               </>
@@ -296,28 +312,29 @@ function AddPlayersPanel({ teamId, team, institutionId, existingUserIds, remaini
                 placeholder={"One per line:\n9876543210, Aarav Mehta, aarav@vjti.local\n9876500011, Rohan Kulkarni"} />
               <p className="mt-1.5 text-xs text-slate-400 dark:text-slate-500">
                 Format: <span className="font-medium">Phone, name, email</span> - phone and name are required, email optional.
-                Everyone pasted is added to your organization's People as a verified member; anyone new also gets a login (temporary password: first name @ last 4 phone digits).{' '}
+                Everyone pasted joins your organisation's People as a verified member; anyone new also gets a login (temporary password: first name @ last 4 phone digits).{' '}
                 {parsed.length > 0 && <span className="text-brand-600 dark:text-brand-300">{parsed.length} row{parsed.length === 1 ? '' : 's'} detected.</span>}
               </p>
               {incomplete.length > 0 && (
                 <div className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
-                  Missing a phone or name: {incomplete.slice(0, 3).map((r) => `“${r.line}”`).join(', ')}{incomplete.length > 3 ? ` and ${incomplete.length - 3} more` : ''}
+                  Missing a phone or name: {incomplete.slice(0, 3).map((r) => `"${r.line}"`).join(', ')}{incomplete.length > 3 ? ` and ${incomplete.length - 3} more` : ''}
                 </div>
               )}
             </div>
           )}
 
-          {error && <p className="mt-3 text-sm text-rose-600 dark:text-rose-400">{error}</p>}
-          <div className="mt-5 flex items-center justify-between">
-            <span className="text-sm text-slate-500 dark:text-slate-400">{members.length} selected</span>
-            <div className="flex gap-2">
-              <Button variant="ghost" onClick={onClose}>Cancel</Button>
-              <Button disabled={members.length === 0 || bulk.isPending} onClick={submit}>{bulk.isPending ? 'Adding…' : `Add ${members.length || ''} player${members.length === 1 ? '' : 's'}`}</Button>
-            </div>
+          {error && <p className="mt-3 text-sm font-semibold text-rose-600 dark:text-rose-400">{error}</p>}
+          <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+            <span className="min-w-0 flex-1 text-[13px] font-semibold text-slate-500 dark:text-slate-400">{members.length} selected</span>
+            <button type="button" className={PILL_GHOST} onClick={onClose}>Cancel</button>
+            <button type="button" className={PILL_PRIMARY} disabled={members.length === 0 || bulk.isPending} onClick={submit}>
+              <UserPlus size={14} aria-hidden />{bulk.isPending ? 'Adding...' : `Add ${members.length || ''} player${members.length === 1 ? '' : 's'}`}
+            </button>
           </div>
         </>
       )}
-    </Card>
+      </div>
+    </section>
   );
 }
 
@@ -394,6 +411,152 @@ function ChooseDisciplinePanel({ team, entry, onClose }: { team: any; entry: any
   );
 }
 
+const PILL_PRIMARY = 'inline-flex h-9 items-center gap-1.5 rounded-full bg-brand-600 px-4 text-[13px] font-bold text-white shadow-sm shadow-brand-900/20 transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50';
+const PILL_GHOST = 'inline-flex h-9 items-center gap-1.5 rounded-full bg-white px-4 text-[13px] font-bold text-slate-700 shadow-sm ring-1 ring-slate-200 transition hover:text-brand-700 hover:ring-brand-300 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-slate-900 dark:text-slate-200 dark:ring-slate-700';
+const PILL_DANGER = 'inline-flex h-9 items-center gap-1.5 rounded-full bg-white px-4 text-[13px] font-bold text-rose-600 shadow-sm ring-1 ring-rose-200 transition hover:bg-rose-600 hover:text-white hover:ring-rose-600 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-slate-900 dark:text-rose-300 dark:ring-rose-500/30';
+const ROLE_CHOICES = ['player', 'captain', 'vice_captain', 'substitute'] as const;
+const initialsOf = (n: string) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?';
+
+function TickBox({ on, partial }: { on: boolean; partial?: boolean }) {
+  return (
+    <span className={cn('grid h-5 w-5 shrink-0 place-items-center rounded-md transition', on || partial ? 'bg-brand-600 text-white' : 'bg-white ring-1 ring-slate-300 dark:bg-slate-900 dark:ring-slate-600')} aria-hidden>
+      {on ? <Check size={12} strokeWidth={3} /> : partial ? <span className="h-0.5 w-2.5 rounded bg-white" /> : null}
+    </span>
+  );
+}
+
+function Fact({ icon: Icon, label, value, wide, warn }: { icon: typeof Users; label: string; value: string; wide?: boolean; warn?: boolean }) {
+  return (
+    <div className={cn('flex min-w-0 items-center gap-2.5 px-4 py-3 sm:px-5 [&:not(:first-child)]:border-l [&:not(:first-child)]:border-slate-100 dark:[&:not(:first-child)]:border-slate-800', wide && 'max-sm:col-span-2 max-sm:border-l-0 max-sm:border-t')}>
+      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400" aria-hidden><Icon size={14} /></span>
+      <div className="min-w-0">
+        <dt className="text-[10px] font-black uppercase tracking-[0.12em] text-slate-400">{label}</dt>
+        <dd className={cn('truncate text-[13px] font-semibold', warn ? 'text-amber-600 dark:text-amber-400' : 'text-slate-800 dark:text-slate-100')} title={value}>{value}{warn ? ' · pick a discipline' : ''}</dd>
+      </div>
+    </div>
+  );
+}
+
+const ROLE_RANK: Record<string, number> = { captain: 0, vice_captain: 1, player: 2, substitute: 3 };
+const ROLE_TAG: Record<string, string> = { captain: 'C', vice_captain: 'VC' };
+
+const BOARD_GROUPS = [
+  // Captain and vice-captain stay in the squad, badged and listed first.
+  { key: 'players', title: 'Squad', roles: ['captain', 'vice_captain', 'player'] },
+  { key: 'subs', title: 'Substitutes', roles: ['substitute'] },
+] as const;
+
+/**
+ * The squad as a board: small tiles grouped by role. Clicking a tile opens a menu to
+ * change that player's role or take them off the squad.
+ */
+function SquadBoard({ members, editable, takenRoles, busy, onRole, onRemove }: {
+  members: any[]; editable: boolean; takenRoles: Set<string>; busy: boolean;
+  onRole: (m: any, role: string) => void; onRemove: (m: any) => void;
+}) {
+  const [openId, setOpenId] = useState<string | null>(null);
+  // Where the menu sits on screen: portalled to <body> so the card cannot clip it, flipped up near the bottom.
+  const [pos, setPos] = useState<{ left: number; top?: number; bottom?: number } | null>(null);
+  const MENU_W = 176; const MENU_H = 230;
+  const openFor = (id: string, el: HTMLElement) => {
+    if (openId === id) { setOpenId(null); return; }
+    const r = el.getBoundingClientRect();
+    const left = Math.min(Math.max(8, r.left + r.width / 2 - MENU_W / 2), window.innerWidth - MENU_W - 8);
+    setPos(window.innerHeight - r.bottom < MENU_H + 12 ? { left, bottom: window.innerHeight - r.top + 4 } : { left, top: r.bottom + 4 });
+    setOpenId(id);
+  };
+  useEffect(() => {
+    if (!openId) return;
+    const close = () => setOpenId(null);
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
+    window.addEventListener('scroll', close, true); window.addEventListener('resize', close); window.addEventListener('keydown', esc);
+    return () => { window.removeEventListener('scroll', close, true); window.removeEventListener('resize', close); window.removeEventListener('keydown', esc); };
+  }, [openId]);
+  const byName = (a: any, b: any) => (a.users?.name ?? '').localeCompare(b.users?.name ?? '');
+  return (
+    <div className="space-y-4" onKeyDown={(e) => { if (e.key === 'Escape') setOpenId(null); }}>
+      {editable && <p className="text-[12px] text-slate-500 dark:text-slate-400">Tap a player to change their role.{!takenRoles.has('captain') && <span className="ml-1 font-semibold text-amber-600 dark:text-amber-400">No captain yet.</span>}</p>}
+      {BOARD_GROUPS.map((g) => {
+        const list = members.filter((m) => (g.roles as readonly string[]).includes(m.role)).sort((a, b) => (ROLE_RANK[a.role] ?? 2) - (ROLE_RANK[b.role] ?? 2) || byName(a, b));
+        if (!list.length) return null;
+        return (
+          <div key={g.key}>
+            <div className="mb-2 flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.14em] text-slate-400">
+              {g.title}<span className="rounded-full bg-slate-100 px-1.5 tabular-nums text-slate-500 dark:bg-slate-800">{list.length}</span>
+            </div>
+            {(
+              <ul className="grid grid-cols-3 gap-2 sm:grid-cols-5 lg:grid-cols-7 xl:grid-cols-8">
+                {list.map((m) => {
+                  const name = m.users?.name ?? 'Player';
+                  const tag = ROLE_TAG[m.role];
+                  const open = openId === m.id;
+                  return (
+                    <li key={m.id} className="relative">
+                      <button type="button" disabled={!editable} aria-expanded={open} aria-haspopup="menu"
+                        onClick={(e) => openFor(m.id, e.currentTarget)}
+                        className={cn('flex w-full flex-col items-center gap-1.5 rounded-2xl px-1.5 py-2.5 text-center ring-1 transition',
+                          open ? 'bg-brand-50 ring-brand-300 dark:bg-brand-500/15 dark:ring-brand-500/40'
+                            : tag ? 'bg-amber-50/60 ring-amber-200 hover:ring-amber-300 dark:bg-amber-500/5 dark:ring-amber-500/30'
+                              : 'bg-white ring-slate-200 hover:-translate-y-0.5 hover:shadow-sm hover:ring-brand-300 dark:bg-slate-900 dark:ring-slate-700',
+                          !editable && 'cursor-default hover:translate-y-0 hover:shadow-none')}>
+                        <span className="relative">
+                          <span className={cn('grid h-11 w-11 place-items-center overflow-hidden rounded-full text-xs font-black ring-2',
+                            tag ? 'bg-gradient-to-br from-brand-500 to-brand-700 text-white ring-amber-400' : 'bg-gradient-to-br from-brand-100 to-brand-200 text-brand-800 ring-white dark:from-brand-500/35 dark:to-brand-500/15 dark:text-white dark:ring-slate-900')} aria-hidden>
+                            {m.users?.avatar_url ? <img src={m.users.avatar_url} alt="" className="h-full w-full object-cover" /> : initialsOf(name)}
+                          </span>
+                          {tag && <span className="absolute -bottom-1 -right-1.5 rounded-full bg-amber-400 px-1 text-[9px] font-black text-amber-950 ring-2 ring-white dark:ring-slate-900">{tag}</span>}
+                          {m.jersey_number != null && <span className="absolute -left-1.5 -top-1 rounded-full bg-slate-800 px-1 text-[9px] font-black text-white">#{m.jersey_number}</span>}
+                        </span>
+                        <span className="line-clamp-2 w-full text-[11.5px] font-bold leading-tight text-slate-800 dark:text-slate-100" title={name}>{name}</span>
+                      </button>
+                      {open && editable && pos && createPortal(
+                        <div role="menu" style={{ position: 'fixed', left: pos.left, top: pos.top, bottom: pos.bottom, width: MENU_W }} className="z-[70] overflow-hidden rounded-xl bg-white p-1 shadow-xl ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700">
+                          <div className="truncate px-2.5 py-1.5 text-[11px] font-black text-slate-500 dark:text-slate-400">{name}</div>
+                          {ROLE_CHOICES.map((r) => {
+                            const taken = (r === 'captain' || r === 'vice_captain') && takenRoles.has(r) && m.role !== r;
+                            const current = m.role === r;
+                            return (
+                              <button key={r} type="button" role="menuitem" disabled={taken || current || busy}
+                                onClick={() => { setOpenId(null); onRole(m, r); }}
+                                className={cn('flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] font-semibold transition',
+                                  current ? 'bg-brand-50 text-brand-800 dark:bg-brand-500/15 dark:text-white' : 'text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-200 dark:hover:bg-slate-800')}>
+                                <span className="w-4 shrink-0 text-center text-[10px] font-black text-amber-500">{ROLE_TAG[r] ?? ''}</span>
+                                <span className="flex-1">{titleCase(r)}</span>
+                                {current ? <Check size={13} className="text-brand-600" aria-hidden /> : taken ? <span className="text-[10px] text-slate-400">taken</span> : null}
+                              </button>
+                            );
+                          })}
+                          <div className="my-1 h-px bg-slate-100 dark:bg-slate-800" />
+                          <button type="button" role="menuitem" onClick={() => { setOpenId(null); onRemove(m); }}
+                            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] font-semibold text-rose-600 transition hover:bg-rose-50 dark:text-rose-300 dark:hover:bg-rose-500/10">
+                            <Trash2 size={13} className="w-4 shrink-0" aria-hidden />Remove from squad
+                          </button>
+                        </div>,
+                        document.body,
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        );
+      })}
+      {openId && createPortal(<button type="button" aria-label="Close menu" className="fixed inset-0 z-[69] cursor-default" onClick={() => setOpenId(null)} />, document.body)}
+    </div>
+  );
+}
+
+function TeamSkeleton() {
+  return (
+    <div className="space-y-4" aria-label="Loading the team">
+      <div className={cn(ORG_CARD, 'h-40 animate-pulse')} />
+      <div className="h-12 w-72 animate-pulse rounded-2xl bg-slate-100 dark:bg-slate-800" />
+      <div className={cn(ORG_CARD, 'h-72 animate-pulse')} />
+    </div>
+  );
+}
+
 export function RosterPage() {
   const { teamId, orgId } = useParams();
   const navigate = useNavigate();
@@ -401,6 +564,8 @@ export function RosterPage() {
   const { can } = usePermissions();
   const path = `/teams/${teamId}`;
   const { data: team, isLoading } = useApi<any>(path);
+  // The org's own names for its levels (Campus / Batch, Office / Department ...), not fixed words.
+  const { labels: unitLabels } = useOrgUnits(orgId);
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState(false);
   const [entering, setEntering] = useState(false);
@@ -408,6 +573,8 @@ export function RosterPage() {
   const [searchParams] = useSearchParams();
   // Deep links (e.g. the getting-started checklist) can open a specific tab.
   const [tab, setTab] = useState<'squad' | 'championships'>(searchParams.get('tab') === 'championships' ? 'championships' : 'squad');
+  // Poster is the squad as it would be announced; Manage is where roles change.
+  const [squadView, setSquadView] = useState<'board' | 'list'>('board');
 
   const lockEntry = useApiMutation((entryId: string) => api('POST', `/teams/${teamId}/entries/${entryId}/lock`, {}), [path]);
   const unlockEntry = useApiMutation((entryId: string) => api('POST', `/teams/${teamId}/entries/${entryId}/unlock`, {}), [path]);
@@ -426,7 +593,7 @@ export function RosterPage() {
   // Archived organisation: the team can be read, nothing on it changed.
   const { archived: frozen, title: frozenTitle } = useOrgArchived(team?.organization_id);
 
-  if (isLoading || !team) return <Spinner />;
+  if (isLoading || !team) return <TeamSkeleton />;
   const members = team.team_members ?? [];
   const entries: any[] = team.team_entries ?? [];
   // A team's own captain / vice-captain may edit it; so may the organization POC.
@@ -473,78 +640,86 @@ export function RosterPage() {
     });
   };
 
+  const kind = team.org_units?.type === 'campus' ? `${unitLabels.campus} squad` : team.org_units?.type === 'department' ? `${unitLabels.department} squad` : 'Organisation team';
+  const fillPct = Math.min(100, Math.round((activeCount / Math.max(1, rules.squad_max)) * 100));
+  const minPct = Math.min(100, Math.round((rules.squad_min / Math.max(1, rules.squad_max)) * 100));
+  const needsDiscipline = entries.some((e) => !e.tournament_discipline_id);
+
   return (
-    <div>
-      <BackButton onClick={() => navigate(teamsHref)}>All teams</BackButton>
-      <div className="mb-5 flex flex-wrap items-start justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <span className="grid h-12 w-12 place-items-center rounded-2xl bg-brand-50 dark:bg-brand-500/10 text-2xl">{team.sports?.icon ?? '◇'}</span>
-          <div>
+    <div className="space-y-4 pb-16">
+      {/* ---- identity: what this team is, and the actions on it ---- */}
+      <section className={ORG_CARD}>
+        <div className="flex flex-wrap items-center gap-3 p-4 sm:p-5">
+          <button type="button" onClick={() => navigate(teamsHref)} aria-label="All teams" title="All teams"
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white text-slate-600 shadow-sm ring-1 ring-slate-200 transition hover:text-brand-700 hover:ring-brand-300 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-700">
+            <ChevronLeft size={17} aria-hidden />
+          </button>
+          <span className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-brand-50 to-brand-100 text-3xl ring-1 ring-brand-200 dark:from-brand-500/20 dark:to-brand-500/5 dark:ring-brand-500/30" aria-hidden>{team.sports?.icon ?? '🏅'}</span>
+          <div className="min-w-0 flex-1 basis-48">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-2xl font-bold text-slate-900 dark:text-slate-100">{team.name}</h1>
-              {/* Which kind of squad this is, stated plainly. A campus squad and a
-                  whole-organisation squad play in different championships and draw
-                  from different people, and mistaking one for the other is only
-                  discovered when the entry is refused. */}
-              {team.org_units && (
-                <Badge tone="brand">
-                  {team.org_units.type === 'campus' ? 'Campus squad' : 'Department squad'}
-                </Badge>
-              )}
-              {allLocked && <Badge tone="slate">locked</Badge>}
+              <h1 className="truncate text-xl font-black tracking-tight text-slate-900 sm:text-2xl dark:text-slate-100">{team.name}</h1>
+              {allLocked && <span title="The roster is locked for every championship it is entered in" className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 py-1 pl-1 pr-2.5 text-[11px] font-bold text-amber-800 ring-1 ring-amber-200 dark:bg-amber-500/15 dark:text-amber-200 dark:ring-amber-500/30"><span className="grid h-5 w-5 place-items-center rounded-full bg-amber-500 text-white" aria-hidden><Lock size={11} strokeWidth={2.5} /></span>Roster locked</span>}
             </div>
-            <p className="text-sm text-slate-500 dark:text-slate-400">
-              {/* The unit REPLACES the organisation here rather than joining it.
-                  Every campus squad in an internal championship belongs to the same
-                  institution, so printing both gives "Cricket · Northfield Institute
-                  of Technology" on all of them and the campus - the only part that
-                  differs - goes missing. */}
-              {[team.sports?.name, team.org_units?.name ?? team.organizations?.name].filter(Boolean).join(' · ')}
-            </p>
-            <p className="text-xs text-slate-400 dark:text-slate-500">
-              {entries.length === 0 ? 'Not entered into any championship yet' : `Entered in ${entries.length} championship${entries.length === 1 ? '' : 's'}`} · {activeCount} player{activeCount === 1 ? '' : 's'}
-            </p>
-            {pocs.length > 0 && (
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Point of contact: {pocs.map((u: any) => `${u.name}${u.phone ? ` (${u.phone})` : ''}`).join(', ')}
-              </p>
-            )}
+            {/* The unit replaces the organisation here: on a campus squad it is the only part that differs. */}
+            <div className="mt-1 flex flex-wrap gap-1.5">
+              <span className="inline-flex items-center gap-1 rounded-full bg-brand-50 px-2 py-0.5 text-[11px] font-bold text-brand-700 dark:bg-brand-500/15 dark:text-brand-200"><Shield size={11} aria-hidden />{kind}</span>
+              {team.sports?.name && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">{team.sports.name}</span>}
+              <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">{team.org_units?.name ?? team.organizations?.name}</span>
+            </div>
+          </div>
+          <div className="flex gap-2 max-sm:w-full max-sm:[&>*]:flex-1 max-sm:[&>*]:justify-center">
+            {!allLocked && canManage && <button type="button" className={PILL_GHOST} disabled={frozen} title={frozenTitle} onClick={() => setEditing(true)}><Pencil size={13} aria-hidden />Edit team</button>}
+            {canDeleteTeam && <button type="button" className={PILL_DANGER} disabled={deleteTeam.isPending || frozen} title={frozenTitle} onClick={onDeleteTeam}><Trash2 size={13} aria-hidden />{deleteTeam.isPending ? 'Deleting...' : 'Delete'}</button>}
           </div>
         </div>
-        <div className="flex items-center gap-2">
-          {!allLocked && canManage && <Button variant="outline" disabled={frozen} title={frozenTitle} onClick={() => setEditing(true)}>Edit team</Button>}
-          {canDeleteTeam && <Button variant="danger" disabled={deleteTeam.isPending || frozen} title={frozenTitle} onClick={onDeleteTeam}>{deleteTeam.isPending ? 'Deleting…' : 'Delete team'}</Button>}
-        </div>
+        {/* Quick facts strip. */}
+        <dl className="grid grid-cols-2 border-t border-slate-100 sm:grid-cols-3 dark:border-slate-800">
+          <Fact icon={Users} label="Players" value={`${activeCount} of ${rules.squad_max}`} />
+          <Fact icon={Trophy} label="Championships" value={entries.length ? String(entries.length) : 'None yet'} warn={needsDiscipline} />
+          <Fact icon={Phone} label="Point of contact" wide value={pocs.length ? pocs.map((u: any) => `${u.name}${u.phone ? ` (${u.phone})` : ''}`).join(', ') : '-'} />
+        </dl>
+      </section>
+
+      {/* ---- the two views of a team ---- */}
+      <div className="grid grid-cols-2 gap-1 rounded-2xl bg-white p-1.5 shadow-sm ring-1 ring-slate-200 sm:inline-flex sm:w-fit dark:bg-slate-900 dark:ring-slate-800" role="tablist" aria-label="Team">
+        {([['squad', 'Squad', Users, activeCount, false], ['championships', 'Championships', Trophy, entries.length, needsDiscipline]] as const).map(([k, label, Icon, n, warn]) => {
+          const on = tab === k;
+          return (
+            <button key={k} type="button" role="tab" aria-selected={on} onClick={() => setTab(k)}
+              className={cn('inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-[13px] font-bold transition',
+                on ? 'bg-brand-600 text-white shadow-sm dark:bg-white dark:text-brand-900' : 'text-slate-500 hover:bg-slate-50 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800')}>
+              <Icon size={15} aria-hidden />{label}
+              <span className={cn('rounded-full px-1.5 text-[11px] font-black tabular-nums', on ? 'bg-white/20 dark:bg-brand-100' : warn ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 dark:bg-slate-800')}>{n}</span>
+            </button>
+          );
+        })}
       </div>
 
-      <div className="mb-4">
-        <Tabs active={tab} onChange={(t) => setTab(t as 'squad' | 'championships')} tabs={[
-          { id: 'squad', label: 'Squad', badge: <Badge tone="slate">{activeCount}</Badge> },
-          { id: 'championships', label: 'Championships', badge: entries.length ? <Badge tone={entries.some((e) => !e.tournament_discipline_id) ? 'amber' : 'slate'}>{entries.length}</Badge> : undefined },
-        ]} />
-      </div>
 
-      {/* One switch for every control below - entering, locking, adding players. */}
       <fieldset disabled={frozen} title={frozenTitle} className="m-0 min-w-0 border-0 p-0">
       {tab === 'championships' && (
         <>
           {entries.length === 0 && (
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-amber-50 dark:bg-amber-500/10 px-4 py-3 text-sm text-amber-700 dark:text-amber-300">
-              <p>This team isn’t in a championship yet. Build the squad now, then enter it into one or more championships when you’re ready to compete.</p>
-              {canManage && <Button size="sm" onClick={() => setEntering(true)}>Enter championship(s)</Button>}
+            <div className="mb-4 flex flex-wrap items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200">
+              <Trophy size={18} className="shrink-0" aria-hidden />
+              <p className="min-w-0 flex-1">Not in a championship yet. Build the squad, then enter it when you're ready to compete.</p>
+              {canManage && <button type="button" className={PILL_PRIMARY} onClick={() => setEntering(true)}><Plus size={14} aria-hidden />Enter championship</button>}
             </div>
           )}
 
           {entering && <EnterChampionshipsPanel team={team} onClose={() => setEntering(false)} />}
 
           {/* Championship entries */}
-          <Card>
-            <CardHeader
-              title="Championships"
-              subtitle={entries.length === 0 ? 'Enter this team into a championship & discipline to compete.' : `${entries.length} entr${entries.length === 1 ? 'y' : 'ies'}`}
-              action={!allLocked && canManage && <Button size="sm" variant="subtle" onClick={() => setEntering(true)}>+ Enter championship</Button>}
-            />
-            <CardBody>
+          <section className={ORG_CARD}>
+            <div className="flex items-center gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-5 dark:border-slate-800">
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-200" aria-hidden><Trophy size={16} /></span>
+              <div className="min-w-0 flex-1">
+                <h2 className="text-[15px] font-black text-slate-900 dark:text-slate-100">Championships</h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">{entries.length === 0 ? 'Enter this team into a championship and discipline to compete.' : `${entries.length} entr${entries.length === 1 ? 'y' : 'ies'}`}</p>
+              </div>
+              {!allLocked && canManage && <button type="button" className={PILL_GHOST} onClick={() => setEntering(true)}><Plus size={13} aria-hidden />Enter</button>}
+            </div>
+            <div className="p-3 sm:p-4">
               {entries.length === 0 ? (
                 <p className="rounded-xl bg-slate-50 dark:bg-slate-800/60 px-4 py-6 text-center text-sm text-slate-400 dark:text-slate-500">No championship entries yet.</p>
               ) : (
@@ -556,9 +731,9 @@ export function RosterPage() {
                     const hasDiscipline = !!e.tournament_discipline_id;
                     const choosing = choosingDiscipline?.id === e.id;
                     return (
-                      <div key={e.id} className={`overflow-hidden ${INSET}`}>
-                        <div className="flex items-center justify-between gap-3 px-4 py-2.5">
-                          <div className="min-w-0">
+                      <div key={e.id} className={cn('overflow-hidden rounded-2xl ring-1', eLocked ? 'bg-slate-50 ring-slate-200 dark:bg-slate-800/40 dark:ring-slate-700' : hasDiscipline ? 'bg-white ring-slate-200 dark:bg-slate-900 dark:ring-slate-700' : 'bg-amber-50/50 ring-amber-200 dark:bg-amber-500/5 dark:ring-amber-500/30')}>
+                        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+                          <div className="min-w-0 flex-1 basis-56">
                             <div className="truncate text-sm font-semibold text-slate-800 dark:text-slate-200">{e.championships?.name ?? 'Championship'}</div>
                             <div className={`truncate text-xs ${hasDiscipline ? 'text-slate-500 dark:text-slate-400' : 'text-amber-600 dark:text-amber-400'}`}>
                               {hasDiscipline ? `${entryDrawLabel(e)} · squad ${er.squad_min}–${er.squad_max}` : 'Discipline not chosen yet - pick one to lock & get fixtures'}
@@ -611,69 +786,93 @@ export function RosterPage() {
                   })}
                 </div>
               )}
-            </CardBody>
-          </Card>
+            </div>
+          </section>
         </>
       )}
 
       {tab === 'squad' && (
-        <Card>
-          <CardHeader title={`Squad · ${activeCount}/${rules.squad_max}`}
-            subtitle={allLocked ? 'Roster is locked. To edit, unlock an entry under the Championships tab.' : entries.length === 0 ? 'Add players now - squad limits apply per championship once entered' : belowMin ? `Add at least ${rules.squad_min - activeCount} more to lock` : 'Add players to complete your squad'}
-            action={!allLocked && canManage && <Button size="sm" variant="subtle" disabled={atMax} title={atMax ? 'Squad is full' : undefined} onClick={() => setAdding(true)}>+ Add players</Button>} />
-          <CardBody>
+        <section className={ORG_CARD}>
+          <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 px-4 py-3.5 sm:px-5 dark:border-slate-800">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-200" aria-hidden><Users size={16} /></span>
+            <div className="min-w-0 flex-1 max-sm:basis-[calc(100%-3rem)]">
+              <h2 className="text-[15px] font-black text-slate-900 dark:text-slate-100">Squad <span className="tabular-nums text-slate-400">{activeCount}/{rules.squad_max}</span></h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">{allLocked ? 'Locked. Unlock an entry under Championships to edit.' : entries.length === 0 ? 'Squad limits apply per championship once entered' : belowMin ? `Add at least ${rules.squad_min - activeCount} more to lock` : 'Add players to complete your squad'}</p>
+            </div>
+            {members.length > 0 && (
+              <div className="inline-grid grid-cols-2 gap-0.5 rounded-full bg-slate-100 p-0.5 dark:bg-slate-800" role="tablist" aria-label="Squad view">
+                {([['board', 'Board', LayoutGrid], ['list', 'List', List]] as const).map(([k, label, Icon]) => (
+                  <button key={k} type="button" role="tab" aria-selected={squadView === k} onClick={() => setSquadView(k)}
+                    className={cn('inline-flex items-center justify-center gap-1 rounded-full px-3 py-1.5 text-xs font-bold transition',
+                      squadView === k ? 'bg-white text-brand-800 shadow-sm dark:bg-slate-900 dark:text-white' : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200')}>
+                    <Icon size={13} aria-hidden />{label}
+                  </button>
+                ))}
+              </div>
+            )}
+            {!allLocked && canManage && <button type="button" className={cn(PILL_PRIMARY, 'max-sm:flex-1 max-sm:justify-center')} disabled={atMax} title={atMax ? 'Squad is full' : undefined} onClick={() => setAdding(true)}><UserPlus size={14} aria-hidden />Add players</button>}
+          </div>
+          <div className="p-4 sm:p-5">
             {adding && canManage && <AddPlayersPanel teamId={teamId!} team={team} institutionId={team.organizations?.id ?? team.organization_id} existingUserIds={existingUserIds} remaining={remaining} takenRoles={takenRoles} onClose={() => setAdding(false)} />}
-            <Progress
-              value={activeCount}
-              max={rules.squad_max}
-              tone={atMax ? 'rose' : belowMin ? 'amber' : 'brand'}
-              label={`Squad fill (min ${rules.squad_min})`}
-              className="mb-4"
-            />
+            {/* Fill meter with the minimum marked: green once it is met, amber below it. */}
+            <div className="mb-4">
+              <div className="mb-1.5 flex items-center justify-between text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                <span>Squad fill · minimum {rules.squad_min}</span>
+                <span className={cn('tabular-nums', belowMin ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400')}>{atMax ? 'Full' : belowMin ? `${rules.squad_min - activeCount} short` : `${remaining} slot${remaining === 1 ? '' : 's'} left`}</span>
+              </div>
+              <div className="relative h-2.5 overflow-visible rounded-full bg-slate-100 dark:bg-slate-800">
+                <span className={cn('block h-full rounded-full transition-all', belowMin ? 'bg-amber-400' : 'bg-emerald-500')} style={{ width: `${fillPct}%` }} />
+                <span className="absolute -top-1 h-4.5 w-0.5 rounded bg-slate-400 dark:bg-slate-500" style={{ left: `${minPct}%` }} title={`Minimum ${rules.squad_min}`} aria-hidden />
+              </div>
+            </div>
             {members.length === 0 ? (
-              <p className="rounded-xl bg-slate-50 dark:bg-slate-800/60 px-4 py-6 text-center text-sm text-slate-400 dark:text-slate-500">No players yet. Add members to get started.</p>
+              <p className="rounded-xl bg-slate-50 px-4 py-8 text-center text-sm text-slate-400 dark:bg-slate-800/60 dark:text-slate-500">No players yet. Add members to get started.</p>
+            ) : squadView === 'board' ? (
+              <SquadBoard members={members.filter((m: any) => m.is_active !== false)} editable={!allLocked && canManage} takenRoles={takenRoles}
+                busy={updateMember.isPending}
+                onRole={(m, role) => updateMember.mutate({ memberId: m.id, role }, { onSuccess: () => toast.success(`${m.users?.name ?? 'Player'} is now ${titleCase(role).toLowerCase()}`), onError: (err: any) => toast.error(err.message) })}
+                onRemove={async (m) => { if (await confirmDialog({ title: 'Remove member', message: `Remove ${m.users?.name ?? 'this member'} from the squad?`, confirmLabel: 'Remove' })) removeMember.mutate(m.id, { onError: (err: any) => toast.error(err.message) }); }} />
             ) : (
-              <div className="space-y-2">
-                {members.map((m: any) => (
-                  <div key={m.id} className="flex items-center justify-between rounded-xl border border-slate-200 dark:border-slate-800 px-4 py-2.5">
-                    <div className="flex items-center gap-3">
-                      <Avatar name={m.users?.name} size={36} />
-                      <div>
-                        <div className="text-sm font-semibold text-slate-800 dark:text-slate-200">{m.users?.name}{m.jersey_number != null && <span className="ml-2 text-slate-400 dark:text-slate-500">#{m.jersey_number}</span>}</div>
-                        <div className="text-xs text-slate-500 dark:text-slate-400">{m.users?.email}{m.users?.phone ? ` · ${m.users.phone}` : ''}</div>
+              <div className="grid grid-cols-[minmax(0,1fr)] gap-2 sm:grid-cols-2">
+                {members.map((m: any) => {
+                  const lead = m.role === 'captain' || m.role === 'vice_captain';
+                  return (
+                    <div key={m.id} className={cn('flex min-w-0 items-center gap-3 rounded-2xl p-3 ring-1', lead ? 'bg-amber-50/50 ring-amber-200 dark:bg-amber-500/5 dark:ring-amber-500/30' : 'bg-white ring-slate-200 dark:bg-slate-900 dark:ring-slate-700')}>
+                      <span className="relative shrink-0">
+                        <span className="grid h-10 w-10 place-items-center rounded-xl bg-gradient-to-br from-brand-100 to-brand-200 text-xs font-black text-brand-800 dark:from-brand-500/35 dark:to-brand-500/15 dark:text-white" aria-hidden>{initialsOf(m.users?.name ?? '?')}</span>
+                        {lead && <span className="absolute -bottom-1 -right-1 grid h-5 w-5 place-items-center rounded-full bg-amber-400 text-[9px] font-black text-amber-950 ring-2 ring-white dark:ring-slate-900" title={titleCase(m.role)}>{m.role === 'captain' ? 'C' : 'VC'}</span>}
+                      </span>
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-[13.5px] font-bold text-slate-900 dark:text-slate-100">{m.users?.name}{m.jersey_number != null && <span className="ml-1.5 font-mono text-xs text-slate-400">#{m.jersey_number}</span>}</div>
+                        <div className="truncate text-[11px] text-slate-500 dark:text-slate-400">{m.users?.email}{m.users?.phone ? ` · ${m.users.phone}` : ''}</div>
                       </div>
-                    </div>
-                    <div className="flex items-center gap-2">
                       {!allLocked && canManage ? (
-                        <Select value={m.role} disabled={updateMember.isPending}
-                          onChange={(e) => updateMember.mutate({ memberId: m.id, role: e.target.value }, { onError: (err: any) => toast.error(err.message) })}
-                          aria-label="Member role">
-                          {TEAM_MEMBER_ROLE.map((r) => (
-                            <option key={r} value={r} disabled={(r === 'captain' || r === 'vice_captain') && takenRoles.has(r) && m.role !== r}>
-                              {titleCase(r)}{(r === 'captain' || r === 'vice_captain') && takenRoles.has(r) && m.role !== r ? ' (taken)' : ''}
-                            </option>
-                          ))}
-                        </Select>
+                        <span className="w-28 shrink-0 sm:w-32">
+                          <PickList className={cn(PILL_PICK, 'w-full !h-8 text-xs')} ariaLabel="Member role" value={m.role}
+                            onChange={(v) => updateMember.mutate({ memberId: m.id, role: v }, { onError: (err: any) => toast.error(err.message) })}
+                            options={TEAM_MEMBER_ROLE.map((r) => {
+                              const taken = (r === 'captain' || r === 'vice_captain') && takenRoles.has(r) && m.role !== r;
+                              return { value: r, label: titleCase(r), hint: taken ? 'taken' : undefined, disabled: taken };
+                            })} />
+                        </span>
                       ) : (
-                        <Badge tone={m.role === 'captain' ? 'brand' : 'slate'}>{titleCase(m.role)}</Badge>
+                        <span className={cn('shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold', lead ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300')}>{titleCase(m.role)}</span>
                       )}
                       {!allLocked && canManage && (
                         <button
                           onClick={async () => { if (await confirmDialog({ title: 'Remove member', message: `Remove ${m.users?.name ?? 'this member'} from the squad?`, confirmLabel: 'Remove' })) removeMember.mutate(m.id, { onError: (err: any) => toast.error(err.message) }); }}
-                          aria-label={`Remove ${m.users?.name ?? 'this member'}`}
-                          title="Remove from squad"
-                          className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-rose-500 transition hover:bg-rose-50 dark:hover:bg-rose-500/10"
-                        >
-                          <Trash2 size={15} />
+                          aria-label={`Remove ${m.users?.name ?? 'this member'}`} title="Remove from squad"
+                          className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-500/10">
+                          <Trash2 size={14} />
                         </button>
                       )}
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
-          </CardBody>
-        </Card>
+          </div>
+        </section>
       )}
 
       </fieldset>
