@@ -459,7 +459,7 @@ export function AppShell() {
           {/* pb-24 below md clears the tab bar; the bar carries its own
               safe-area padding for the home indicator beneath it. */}
           <main className={cn('min-h-0 flex-1 overflow-auto bg-[var(--canvas)] p-4 pb-24 sm:p-6 md:pb-6 dark:bg-slate-950', scoring && 'max-md:p-2 max-md:pb-2')}>
-            <div key={pathname} className={cn('mx-auto', isWorkspaceSwitch ? 'animate-workspace-enter' : 'animate-page-enter', !eventId && ws.active?.kind === 'org' && 'max-w-6xl')}>
+            <div key={pathname} className={cn('mx-auto', isWorkspaceSwitch ? 'animate-workspace-enter' : 'animate-page-enter')}>
               <HeaderFilters />
               <Outlet />
             </div>
