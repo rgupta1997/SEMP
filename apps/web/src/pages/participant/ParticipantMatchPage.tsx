@@ -201,7 +201,8 @@ export function ParticipantMatchPage() {
         <Fact icon={Layers} label="Season" value={f.tournament} />
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-2">
+      {/* items-start: each card is as tall as its own content, not its neighbour. */}
+      <div className="grid items-start gap-5 lg:grid-cols-2">
         {/* You in this match, then the squad you played with. */}
         <section className={CARD}>
           <div className={CARD_HEAD}><CardTitle icon={Users} title="Your squad" sub={f.my_team.name} /></div>
