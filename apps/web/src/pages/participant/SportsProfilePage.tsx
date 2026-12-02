@@ -1,8 +1,12 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { SportStatsPanel } from '../../features/stats/SportStatsPanel';
-import { AtSign, Award, BarChart3, Check, ChevronDown, ChevronUp, Copy, Download, ExternalLink, Eye, Globe, History, LayoutGrid, Lock, Medal, Pencil, Share2, ShieldCheck, Trophy, Users, X } from 'lucide-react';
+import { AtSign, Award, BarChart3, Check, ChevronDown, ChevronUp, Copy, Download, ExternalLink, Eye, Globe, History, LayoutGrid, Lock, MapPin, Medal, Pencil, Share2, ShieldCheck, Trophy, Users, X } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
-import { JERSEY_NUMBER_MAX, JERSEY_NUMBER_MIN, isJerseyNumber } from '@semp/shared';
+import {
+  GENDERS, GENDER_LABEL, INDIAN_STATES, JERSEY_NUMBER_MAX, JERSEY_NUMBER_MIN, PROFILE_AGE_MAX, PROFILE_AGE_MIN, PROFILE_CITY_MAX,
+  isJerseyNumber, isProfileDob, type Gender,
+} from '@semp/shared';
 import { PERSONAL_PLANS_ON } from '@semp/entitlements';
 import { api } from '../../lib/api';
 import { useApi } from '../../lib/hooks';
@@ -15,9 +19,10 @@ import { SheetPreview, openDoc, downloadCertificate } from '../organization/cert
 import { ParticipantDashboard } from './ParticipantDashboard';
 import { LifetimeRecordPage } from './LifetimeRecordPage';
 import { publicUrl, openPublic } from '../../lib/native';
-import { ViewTabs, TeamAvatar } from '../../features/schedule/ScheduleParts';
+import { TeamAvatar } from '../../features/schedule/ScheduleParts';
 import { KitStripes } from '../../features/personal/MatchParts';
 import { PlayerBadge } from '../../features/personal/PlayerBadge';
+import { BirthDatePicker } from '../../features/personal/BirthDatePicker';
 import { useSportIcon } from '../../features/personal/SportFilter';
 import { HEX_CLIP, PERSONAL_NAVY, TEAL_TILE } from '../../features/personal/styles';
 import type { CareerStatsData } from '../../components/participant/types';
@@ -46,6 +51,7 @@ interface Identity {
   email_verified: boolean;
   phone_verified: boolean;
   controlled: { handle: string | null; tagline: string | null; preferred_sports: string[]; jersey_number: number | null; avatar_url: string | null };
+  personal: { gender: Gender | null; date_of_birth: string | null; city: string | null; state: string | null };
   privacy: { public_profile: boolean; public_stats: boolean; discoverable: boolean; verified_records_visible: boolean };
   public_url: string | null;
 }
@@ -311,6 +317,10 @@ function EditProfileModal({ id, onClose, onSaved }: { id: Identity; onClose: () 
   const [handleValue, setHandleValue] = useState(id.controlled.handle ?? '');
   const [handleError, setHandleError] = useState<string | null>(null);
   const [jersey, setJersey] = useState(id.controlled.jersey_number?.toString() ?? '');
+  const [gender, setGender] = useState<Gender | ''>(id.personal.gender ?? '');
+  const [dob, setDob] = useState(id.personal.date_of_birth ?? '');
+  const [city, setCity] = useState(id.personal.city ?? '');
+  const [homeState, setHomeState] = useState(id.personal.state ?? '');
   const [busy, setBusy] = useState(false);
   const { data: sportsList } = useApi<Array<{ id: string; name: string }>>('/sports');
   const iconOf = useSportIcon();
@@ -354,6 +364,10 @@ function EditProfileModal({ id, onClose, onSaved }: { id: Identity; onClose: () 
       setHandleError(`Jersey number must be a whole number from ${JERSEY_NUMBER_MIN} to ${JERSEY_NUMBER_MAX}`);
       return;
     }
+    if (dob && !isProfileDob(dob)) {
+      setHandleError(`Date of birth must give an age of ${PROFILE_AGE_MIN} to ${PROFILE_AGE_MAX}`);
+      return;
+    }
     setHandleError(null);
     setBusy(true);
     try {
@@ -361,6 +375,10 @@ function EditProfileModal({ id, onClose, onSaved }: { id: Identity; onClose: () 
         tagline: tagline.trim() || null,
         preferred_sports: sports,
         jersey_number: jerseyNumber,
+        gender: gender || null,
+        date_of_birth: dob || null,
+        city: city.trim() || null,
+        state: homeState || null,
         ...(trimmedHandle ? { handle: trimmedHandle } : {}),
       });
       onSaved();
@@ -389,18 +407,17 @@ function EditProfileModal({ id, onClose, onSaved }: { id: Identity; onClose: () 
         </div>
       )}
     >
-      <div className="space-y-6">
-        <ModalSection icon={Pencil} title="About you">
+      <div className="space-y-3">
+        <ModalSection icon={Pencil} title="About you" hint="A short line shown under your name">
           <div className="relative">
             <textarea value={tagline} onChange={(e) => setTagline(e.target.value.slice(0, 160))} rows={2} aria-label="Tagline"
               placeholder="e.g. Right-arm off-spinner · Badminton doubles specialist"
               className="w-full resize-none rounded-xl border border-slate-200 bg-white px-3 py-2.5 pb-6 text-sm text-slate-800 placeholder:text-slate-400 focus:border-[var(--accent-deep)] focus:outline-none focus:ring-[3px] focus:ring-[var(--accent)]/25 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100" />
             <span className="pointer-events-none absolute bottom-2 right-3 text-[11px] font-semibold tabular-nums text-slate-400">{tagline.length}/160</span>
           </div>
-          <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">A short line shown under your name.</p>
         </ModalSection>
 
-        <ModalSection icon={Medal} title="Your sport">
+        <ModalSection icon={Medal} title="Your sport" hint="What you play and the number on your shirt">
           {/* A plain div, not <Field>: a <label> around several controls routes stray clicks to the first chip's remove button. */}
           <div className="flex items-baseline justify-between gap-2">
             <span className="text-xs font-bold text-slate-600 dark:text-slate-300">Preferred sports</span>
@@ -437,7 +454,36 @@ function EditProfileModal({ id, onClose, onSaved }: { id: Identity; onClose: () 
           </div>
         </ModalSection>
 
-        <ModalSection icon={AtSign} title="Public address">
+        <ModalSection icon={Lock} title="Personal details" hint="Gender and date of birth stay private. Your city and state show on your own profile only.">
+          <span className="mb-1.5 block text-xs font-bold text-slate-600 dark:text-slate-300">Gender</span>
+          <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Gender">
+            {GENDERS.map((g) => (
+              <button key={g} type="button" role="radio" aria-checked={gender === g} onClick={() => setGender(gender === g ? '' : g)}
+                className={cn('rounded-full px-3 py-1.5 text-xs font-bold ring-1 transition', gender === g
+                  ? 'bg-[#0a1630] text-white ring-[#0a1630] dark:bg-[var(--accent)] dark:text-slate-950 dark:ring-[var(--accent)]'
+                  : 'text-slate-600 ring-slate-200 hover:ring-slate-300 dark:text-slate-300 dark:ring-slate-700')}>
+                {GENDER_LABEL[g]}
+              </button>
+            ))}
+          </div>
+          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            <div className="min-w-0">
+              <span className="mb-1.5 block text-xs font-bold text-slate-600 dark:text-slate-300">Date of birth</span>
+              <BirthDatePicker value={dob} onChange={(v) => { setDob(v); setHandleError(null); }} />
+            </div>
+            <label className="block min-w-0">
+              <span className="mb-1.5 block text-xs font-bold text-slate-600 dark:text-slate-300">City</span>
+              <input value={city} onChange={(e) => setCity(e.target.value.slice(0, PROFILE_CITY_MAX))} placeholder="e.g. Kochi" className={FIELD} data-qa="profile-city" />
+            </label>
+            <div className="min-w-0 sm:col-span-2">
+              <span className="mb-1.5 block text-xs font-bold text-slate-600 dark:text-slate-300">State</span>
+              <PickList value={homeState} onChange={setHomeState} placeholder="Choose your state" searchPlaceholder="Search states" ariaLabel="State" className={PILL_PICK}
+                options={[{ value: '', label: 'Not set' }, ...INDIAN_STATES.map((st) => ({ value: st, label: st }))]} />
+            </div>
+          </div>
+        </ModalSection>
+
+        <ModalSection icon={AtSign} title="Public address" hint="The link to your profile, once you make it public">
           <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 focus-within:border-[var(--accent-deep)] focus-within:ring-[3px] focus-within:ring-[var(--accent)]/25 dark:border-slate-700 dark:bg-slate-900">
             <span className="text-sm font-bold text-slate-400" style={{ fontFamily: MONO }}>@</span>
             <input value={handleValue} onChange={(e) => { setHandleValue(e.target.value); setHandleError(null); }} aria-label="Handle"
@@ -453,6 +499,61 @@ function EditProfileModal({ id, onClose, onSaved }: { id: Identity; onClose: () 
     </Modal>
   );
 }
+
+// Sports chips that fit one banner row; the rest sit behind "+N more".
+const BANNER_SPORTS = 5;
+const SPORT_CHIP = 'inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 text-xs font-semibold ring-1 ring-white/15 max-sm:px-2';
+
+/** "+N more" chip; opens a small list of the remaining sports. Closed by default. */
+function MoreSports({ sports }: { sports: string[] }) {
+  const iconOf = useSportIcon();
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const pop = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!pos) return;
+    const close = () => setPos(null);
+    const onDown = (e: PointerEvent) => { const n = e.target as Node; if (!pop.current?.contains(n) && !btn.current?.contains(n)) close(); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
+    document.addEventListener('pointerdown', onDown, true);
+    document.addEventListener('keydown', onKey);
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('resize', close);
+    return () => {
+      document.removeEventListener('pointerdown', onDown, true); document.removeEventListener('keydown', onKey);
+      window.removeEventListener('scroll', close, true); window.removeEventListener('resize', close);
+    };
+  }, [pos]);
+  const toggle = () => {
+    if (pos) { setPos(null); return; }
+    const r = btn.current!.getBoundingClientRect();
+    setPos({ left: Math.max(8, Math.min(r.left, window.innerWidth - 220 - 8)), top: r.bottom + 6 });
+  };
+  return (
+    <>
+      <button ref={btn} type="button" onClick={toggle} aria-expanded={!!pos} aria-haspopup="true"
+        className={cn(SPORT_CHIP, 'text-[var(--accent)] hover:bg-white/15')}>
+        +{sports.length} more<ChevronDown size={12} className={cn('transition', pos && 'rotate-180')} aria-hidden />
+      </button>
+      {pos && createPortal(
+        <div ref={pop} className="animate-dropdown fixed z-popover w-[220px] overflow-hidden rounded-xl bg-white p-1.5 shadow-2xl ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700" style={pos}>
+          {sports.map((s) => (
+            <div key={s} className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm font-semibold text-slate-700 dark:text-slate-200">
+              <span aria-hidden>{iconOf(s)}</span>{s}
+            </div>
+          ))}
+        </div>,
+        document.body,
+      )}
+    </>
+  );
+}
+
+// Small label above a fact on the athlete banner.
+const FACT_LABEL = 'text-[10px] font-bold uppercase tracking-[0.14em] text-white/45';
+
+// Text field in the profile's pop-ups.
+const FIELD = 'h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-800 placeholder:text-slate-400 focus:border-[var(--accent-deep)] focus:outline-none focus:ring-[3px] focus:ring-[var(--accent)]/25 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100';
 
 // Pill buttons for the profile's pop-ups, in the personal workspace's teal.
 const MODAL_PRIMARY = 'inline-flex items-center gap-1.5 rounded-full bg-[var(--accent)] px-5 py-2 text-sm font-black text-slate-950 shadow-lg shadow-[var(--accent)]/20 transition hover:brightness-105 disabled:opacity-60';
@@ -471,14 +572,18 @@ function ModalBanner({ icon: Icon, title, sub }: { icon: typeof Users; title: st
   );
 }
 
-/** A titled group inside a pop-up: teal icon tile, then its fields. */
-function ModalSection({ icon: Icon, title, children }: { icon: typeof Users; title: string; children: ReactNode }) {
+/** A titled card inside a pop-up: header strip (teal icon, title, one-line hint), then its fields. */
+function ModalSection({ icon: Icon, title, hint, children }: { icon: typeof Users; title: string; hint?: string; children: ReactNode }) {
   return (
-    <section>
-      <h3 className="mb-2.5 flex items-center gap-2 text-[11px] font-black uppercase tracking-[0.14em] text-slate-500 dark:text-slate-400">
-        <span className={cn('grid h-6 w-6 place-items-center rounded-md', TEAL_TILE)}><Icon size={13} aria-hidden /></span>{title}
-      </h3>
-      {children}
+    <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+      <header className="flex items-center gap-2.5 border-b border-slate-100 bg-slate-50/80 px-3.5 py-2.5 dark:border-slate-800 dark:bg-slate-800/40">
+        <span className={cn('grid h-8 w-8 shrink-0 place-items-center rounded-lg', TEAL_TILE)}><Icon size={15} aria-hidden /></span>
+        <span className="min-w-0">
+          <h3 className="text-sm font-black text-slate-900 dark:text-slate-100">{title}</h3>
+          {hint && <p className="text-[11px] leading-snug text-slate-500 dark:text-slate-400">{hint}</p>}
+        </span>
+      </header>
+      <div className="p-3.5">{children}</div>
     </section>
   );
 }
@@ -625,21 +730,37 @@ function AthleteBanner({ id, onEdit, onShare, copied, onChanged }: { id: Identit
         <div className="min-w-0 flex-1">
           {first && <div className="text-lg font-light leading-none text-white/80 sm:text-xl">{first}</div>}
           <h1 className="mt-1 break-words text-3xl font-black uppercase leading-[0.95] tracking-tight sm:text-4xl">{last}</h1>
+          {/* Who they are online: handle and contact checks, right under the name. */}
+          <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-white/55">
+            <span style={{ fontFamily: MONO }}>{id.controlled.handle ? <b className="text-white/90">@{id.controlled.handle}</b> : 'No handle yet'}</span>
+            <span aria-hidden className="text-white/25">·</span>
+            <span className="inline-flex items-center gap-1">{id.email_verified && id.phone_verified ? <><ShieldCheck size={12} className="text-emerald-400" aria-hidden /><b className="text-white/90">Verified</b></> : `${[id.email_verified && 'Email', id.phone_verified && 'Phone'].filter(Boolean).join(', ') || 'Not'} verified`}</span>
+          </div>
           {id.controlled.tagline
             // The player's own words, set as a pull-quote so they read as theirs, not as a caption.
-            ? <p className="mt-2.5 max-w-xl border-l-2 border-[var(--accent)] pl-3 text-[15px] font-medium italic leading-snug text-white/90">{id.controlled.tagline}</p>
+            ? <p className="mt-3 max-w-xl border-l-2 border-[var(--accent)] pl-3 text-[15px] font-medium italic leading-snug text-white/90">{id.controlled.tagline}</p>
             : <button type="button" onClick={onEdit} className="mt-1.5 text-xs text-white/40 hover:text-[var(--accent)]">+ Add a tagline</button>}
-          {/* The bio line: shirt, handle, contact, visibility. */}
-          <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-white/60">
-            <span>Shirt <b className="text-white">{id.controlled.jersey_number != null ? `#${id.controlled.jersey_number}` : '-'}</b></span>
-            <span style={{ fontFamily: MONO }}>{id.controlled.handle ? <b className="text-white">@{id.controlled.handle}</b> : 'No handle'}</span>
-            <span className="inline-flex items-center gap-1">{id.email_verified && id.phone_verified ? <><ShieldCheck size={12} className="text-emerald-400" aria-hidden /><b className="text-white">Verified</b></> : `${[id.email_verified && 'Email', id.phone_verified && 'Phone'].filter(Boolean).join(', ') || 'Not'} verified`}</span>
-          </div>
-          <div className="mt-2.5 flex flex-wrap gap-1.5">
+          {/* Facts as labelled blocks, so each reads on its own. */}
+          <dl className="mt-4 flex flex-wrap gap-y-2">
+            <div className="pr-5">
+              <dt className={FACT_LABEL}>Home</dt>
+              <dd className="mt-0.5 inline-flex items-center gap-1 text-sm font-bold">
+                {id.personal.city || id.personal.state
+                  ? <><MapPin size={13} className="text-[var(--accent)]" aria-hidden />{[id.personal.city, id.personal.state].filter(Boolean).join(', ')}</>
+                  : <button type="button" onClick={onEdit} className="text-xs font-semibold text-white/45 hover:text-[var(--accent)]">+ Add</button>}
+              </dd>
+            </div>
+            <div className="border-l border-white/10 pl-5">
+              <dt className={FACT_LABEL}>Shirt</dt>
+              <dd className="mt-0.5 text-sm font-black tabular-nums">{id.controlled.jersey_number != null ? `#${id.controlled.jersey_number}` : <span className="font-semibold text-white/45">-</span>}</dd>
+            </div>
+          </dl>
+          <div className="mt-4 flex flex-wrap gap-1.5">
             {id.officiates && <span className={cn(CHIP, 'bg-amber-400 text-amber-950')}>Official</span>}
-            {id.controlled.preferred_sports.map((s) => (
-              <span key={s} title={s} className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-1 text-xs font-semibold ring-1 ring-white/15 max-sm:px-2"><span aria-hidden>{iconOf(s)}</span><span className="max-sm:sr-only">{s}</span></span>
+            {id.controlled.preferred_sports.slice(0, BANNER_SPORTS).map((s) => (
+              <span key={s} title={s} className={SPORT_CHIP}><span aria-hidden>{iconOf(s)}</span><span className="max-sm:sr-only">{s}</span></span>
             ))}
+            {id.controlled.preferred_sports.length > BANNER_SPORTS && <MoreSports sports={id.controlled.preferred_sports.slice(BANNER_SPORTS)} />}
             {id.controlled.preferred_sports.length === 0 && <button type="button" onClick={onEdit} className="rounded-full border border-dashed border-white/25 px-2.5 py-1 text-xs text-white/50 hover:text-white">+ Add your sports</button>}
           </div>
         </div>

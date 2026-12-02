@@ -343,7 +343,7 @@ function DefaultRuleEditor({ eventId, initial, saved }: { eventId: string; initi
     [], // recompute touches every scope - refresh all queries
   );
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+    <div className="rounded-2xl border border-slate-200 bg-white p-3 sm:p-4 dark:border-slate-800 dark:bg-slate-900">
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <span className="text-[15px] font-black text-slate-900 dark:text-slate-100">Championship default</span>
         <span className={cn(TAG, 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300')}>Applies unless overridden</span>
@@ -400,11 +400,11 @@ function ScopeRuleEditor({ eventId, scopeType, option, override, fallback, inher
   const frozen = !!override && !editing;
   const showForm = editing || (!override && open);
   return (
-    <div className={cn('rounded-2xl border bg-white p-4 dark:bg-slate-900', override ? 'border-brand-200 dark:border-brand-500/30' : 'border-slate-200 dark:border-slate-800')}>
+    <div className={cn('rounded-2xl border bg-white p-3 sm:p-4 dark:bg-slate-900', override ? 'border-brand-200 dark:border-brand-500/30' : 'border-slate-200 dark:border-slate-800')}>
       <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="truncate text-sm font-black text-slate-900 dark:text-slate-100">
+            <span className="min-w-0 break-words text-sm font-black text-slate-900 dark:text-slate-100">
               {option.sport ? `${option.sport} · ${option.name}` : option.name}
             </span>
             {override
@@ -529,7 +529,7 @@ function SportTitlesEditor({ eventId, sport, sportId, events, saved }: {
   });
   const dirty = JSON.stringify(draft) !== JSON.stringify(saved ?? EMPTY_TITLES);
   return (
-    <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+    <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-3 sm:p-4 dark:border-slate-800 dark:bg-slate-900">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-[15px] font-black text-slate-900 dark:text-slate-100">{sport}</span>
         <span className={cn(TAG, draft.enabled ? 'bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-200' : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400')}>{draft.enabled ? 'Titles on' : 'Event points only'}</span>
@@ -640,7 +640,7 @@ export function StandingsRulesCard({ eventId, section: controlled }: {
   };
 
   const body = (
-    <div className={cn('space-y-2', !controlled && 'p-4')}>
+    <div className={cn('space-y-2', !controlled && 'p-2.5 sm:p-4')}>
       {active === 'default' && <DefaultRuleEditor key={JSON.stringify(defaultRule)} eventId={eventId} initial={defaultRule} saved={!!championshipRule} />}
       {active === 'format' && matchFormats.map((f) => (
         <ScopeRuleEditor key={f.id} eventId={eventId} scopeType="format" option={f} override={findOverride('format', f.id)} fallback={defaultRule} inherited={defaultInherited} />
@@ -661,12 +661,12 @@ export function StandingsRulesCard({ eventId, section: controlled }: {
   return (
     <LockedChoices.Provider value={lockedChoice}>
     <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-      <header className="flex flex-wrap items-center gap-x-4 gap-y-3 border-b border-slate-100 px-4 py-3 dark:border-slate-800">
+      <header className="flex flex-col gap-2.5 border-b border-slate-100 px-3 py-3 sm:flex-row sm:items-center sm:gap-4 sm:px-4 dark:border-slate-800">
         <div className="min-w-0 flex-1">
           <p className="text-sm text-slate-600 dark:text-slate-300">{intro[active]}</p>
         </div>
         {tabs.length > 1 && (
-          <div role="tablist" className="no-scrollbar -mx-1 flex max-w-full gap-1 overflow-x-auto px-1">
+          <div role="tablist" className="no-scrollbar -mx-1 flex max-w-full gap-1 overflow-x-auto px-1 max-sm:order-first">
             {tabs.map((x) => (
               <button key={x.value} type="button" role="tab" aria-selected={active === x.value} onClick={() => setSection(x.value)}
                 className={cn('inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1 text-[13px] font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400',

@@ -9,7 +9,9 @@ import { ARCHIVED_READ_ONLY_MESSAGE, isChessSport, isRankingSport, isScoredSport
 import { FormatPicker } from '../../features/scoring/FormatPicker';
 import { usePageFilters, useFilterBar } from '../../lib/filters';
 import { useApi, useApiMutation } from '../../lib/hooks';
-import { Badge, Button, Card, cn, confirmDialog, EmptyState, Field, Input, Modal, Select, Spinner, StatusLegend, toast } from '../../components/ui';
+import { Badge, Button, Card, cn, confirmDialog, EmptyState, Field, Input, Modal, Spinner, StatusLegend, toast } from '../../components/ui';
+import { PickSelect } from '../../components/PickList';
+import { MODAL_BTN_DELETE, MODAL_BTN_GHOST, MODAL_BTN_PRIMARY } from '../../features/organization/ModalParts';
 import { BackToTop } from '../../components/BackToTop';
 import { Bracket } from '../../components/Bracket';
 import { openTieCount, tablesPath, TABLES_REFRESH_MS, type DrawTables } from '../../components/GroupTables';
@@ -140,29 +142,29 @@ function MatchRulesFields({
     <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2 lg:grid-cols-4 [&>*]:min-w-0">
       <Field compact label="Half / period length"
         hint={locked ? 'Unlock the scorecard to change the rules.' : 'Per period, not the match total.'}>
-        <Select className="w-full" value={periodMin} disabled={locked}
+        <PickSelect className="w-full" value={periodMin} disabled={locked}
           onChange={(e) => onPeriodMin(e.target.value)}>
           <option value="">{inheritLabel(inherited?.periodMinutes)}</option>
           {[5, 7, 8, 10, 12, 15, 20, 25, 30, 35, 40, 45].map((m) => (
             <option key={m} value={m}>{m} min</option>
           ))}
-        </Select>
+        </PickSelect>
       </Field>
 
       <Field compact label="Extra time"
         hint={draws === 'yes' ? 'Not used while a draw is allowed.' : 'Each extra period.'}>
         {/* Greyed while draws are allowed, because then it can never run - the kernel
             closes a level match as a draw and never asks. */}
-        <Select className="w-full" value={extraMin} disabled={locked || draws === 'yes'}
+        <PickSelect className="w-full" value={extraMin} disabled={locked || draws === 'yes'}
           onChange={(e) => onExtraMin(e.target.value)}>
           <option value="">{inheritLabel(inherited?.extraTimeMinutes)}</option>
           {[3, 5, 7, 10, 15].map((m) => <option key={m} value={m}>{m} min</option>)}
-        </Select>
+        </PickSelect>
       </Field>
 
       <Field compact label="Draw allowed"
         hint={draws === 'no' ? 'Level at full time goes to extra time, then penalties.' : undefined}>
-        <Select className="w-full" value={draws} disabled={locked}
+        <PickSelect className="w-full" value={draws} disabled={locked}
           onChange={(e) => onDraws(e.target.value)}>
           <option value="">
             {inherited === null ? '- inherit -'
@@ -170,7 +172,7 @@ function MatchRulesFields({
           </option>
           <option value="yes">Yes - record a draw</option>
           <option value="no">No - must produce a winner</option>
-        </Select>
+        </PickSelect>
       </Field>
     </div>
   );
@@ -221,7 +223,7 @@ function MatchFormatField({ fixture, tdId, value, onChange }: {
               : 'Blank means it inherits the draw default.')
             : 'No saved formats yet - save one from the draw’s Format dialog and it can be pinned to a single match.'}
       >
-        <Select
+        <PickSelect
           className="w-full"
           value={value}
           disabled={!saved.length || locked}
@@ -229,7 +231,7 @@ function MatchFormatField({ fixture, tdId, value, onChange }: {
         >
           <option value="">Inherit (round, then draw)</option>
           {saved.map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
-        </Select>
+        </PickSelect>
       </Field>
 
       {frozen && !locked && (
@@ -487,18 +489,18 @@ function FixtureModal({ fixture, tdId, drawConfig, drawPath, sportName, grounds,
         <SectionLabel>Teams</SectionLabel>
         <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2 [&>*]:min-w-0">
           <Field compact label="Home team" hint={teamHint}>
-            <Select className="w-full" value={homeId} disabled={!manualOk} title={manualOk ? undefined : 'Manual schedule changes are not on this event’s plan'} onChange={(e) => setHomeId(e.target.value)}>
+            <PickSelect className="w-full" value={homeId} disabled={!manualOk} title={manualOk ? undefined : 'Manual schedule changes are not on this event’s plan'} onChange={(e) => setHomeId(e.target.value)}>
               <option value="">- TBD -</option>
               {/* Hide the team already picked as Away - a team can't play itself. */}
               {sortedTeams.filter((t) => t.id !== awayId).map((t) => <option key={t.id} value={t.id}>{optLabel(t)}</option>)}
-            </Select>
+            </PickSelect>
           </Field>
           <Field compact label="Away team">
-            <Select className="w-full" value={awayId} disabled={!manualOk} title={manualOk ? undefined : 'Manual schedule changes are not on this event’s plan'} onChange={(e) => setAwayId(e.target.value)}>
+            <PickSelect className="w-full" value={awayId} disabled={!manualOk} title={manualOk ? undefined : 'Manual schedule changes are not on this event’s plan'} onChange={(e) => setAwayId(e.target.value)}>
               <option value="">- TBD / bye -</option>
               {/* Hide the team already picked as Home - a team can't play itself. */}
               {sortedTeams.filter((t) => t.id !== homeId).map((t) => <option key={t.id} value={t.id}>{optLabel(t)}</option>)}
-            </Select>
+            </PickSelect>
           </Field>
         </div>
 
@@ -506,17 +508,17 @@ function FixtureModal({ fixture, tdId, drawConfig, drawPath, sportName, grounds,
           <SectionLabel>Schedule</SectionLabel>
           <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2 lg:grid-cols-4 [&>*]:min-w-0">
             <Field compact label="Date & time">
-              <input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-brand-400" />
+              <input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} aria-label="Date and time"
+                className="h-9 w-full rounded-full border border-slate-200 bg-white px-4 text-sm text-slate-900 shadow-sm focus:border-brand-500 focus:outline-none focus:ring-[3px] focus:ring-brand-500/20 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100" />
             </Field>
             <Field compact label="Duration" hint="Defaults to the draw's match length">
-              <Select className="w-full" value={duration} onChange={(e) => setDuration(e.target.value)}>
+              <PickSelect className="w-full" value={duration} onChange={(e) => setDuration(e.target.value)}>
                 <option value="">- default -</option>
                 {[15, 20, 30, 45, 60, 75, 90, 120].map((m) => <option key={m} value={m}>{m} min</option>)}
-              </Select>
+              </PickSelect>
             </Field>
             <Field compact label="Venue" hint={venues.length === 0 ? 'No venues set up for this championship yet.' : undefined}>
-              <Select className="w-full" value={venueId} onChange={(e) => {
+              <PickSelect className="w-full" value={venueId} onChange={(e) => {
                 const v = e.target.value;
                 setVenueId(v);
                 // Reset the ground when the venue changes; auto-pick if the venue has just one.
@@ -525,13 +527,13 @@ function FixtureModal({ fixture, tdId, drawConfig, drawPath, sportName, grounds,
               }}>
                 <option value="">- unassigned -</option>
                 {venues.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
-              </Select>
+              </PickSelect>
             </Field>
             <Field compact label="Ground / court" hint={!venueId ? 'Unlocks once a venue is set' : venueGrounds.length === 0 ? 'This venue has no grounds yet - add them in Setup → Venue.' : undefined}>
-              <Select className="w-full" value={groundId} disabled={!venueId || venueGrounds.length === 0} onChange={(e) => setGroundId(e.target.value)}>
+              <PickSelect className="w-full" value={groundId} disabled={!venueId || venueGrounds.length === 0} onChange={(e) => setGroundId(e.target.value)}>
                 <option value="">{venueId ? '- any court -' : '- pick a venue first -'}</option>
                 {venueGrounds.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
-              </Select>
+              </PickSelect>
             </Field>
           </div>
         </div>
@@ -579,12 +581,12 @@ function FixtureModal({ fixture, tdId, drawConfig, drawPath, sportName, grounds,
           <SectionLabel>Stage & officiating</SectionLabel>
           <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2 lg:grid-cols-4 [&>*]:min-w-0">
             <Field compact label="Round" hint="Knockout rounds decide placings and medals.">
-              <Select className="w-full" value={roundKind} disabled={!manualOk} onChange={(e) => setRoundKind(e.target.value)}>
+              <PickSelect className="w-full" value={roundKind} disabled={!manualOk} onChange={(e) => setRoundKind(e.target.value)}>
                 <option value={TABLE_ROUND}>League / pool match</option>
                 {[...KNOCKOUT_CHOICES, ...(roundKind !== TABLE_ROUND && !KNOCKOUT_CHOICES.includes(roundKind) ? [roundKind] : [])].map((r) => (
                   <option key={r} value={r}>{knockoutChoiceLabel(r)}</option>
                 ))}
-              </Select>
+              </PickSelect>
             </Field>
             {roundKind === TABLE_ROUND && (
               <Field compact label="Match label"
@@ -595,24 +597,24 @@ function FixtureModal({ fixture, tdId, drawConfig, drawPath, sportName, grounds,
               </Field>
             )}
             <Field compact label="Status">
-              <Select className="w-full" value={status} onChange={(e) => setStatus(e.target.value)}>
+              <PickSelect className="w-full" value={status} onChange={(e) => setStatus(e.target.value)}>
                 {FIXTURE_STATUS.map((s) => <option key={s} value={s}>{titleCase(s)}</option>)}
-              </Select>
+              </PickSelect>
             </Field>
             {status === 'walkover' && (
               <Field compact label="Walkover winner" hint="The side awarded the match.">
-                <Select className="w-full" value={walkoverWinner} onChange={(e) => setWalkoverWinner(e.target.value as '' | 'home' | 'away')}>
+                <PickSelect className="w-full" value={walkoverWinner} onChange={(e) => setWalkoverWinner(e.target.value as '' | 'home' | 'away')}>
                   <option value="">Pick a side</option>
                   <option value="home" disabled={!homeId}>{homeId ? teamName(homeId) : 'Home (not set)'}</option>
                   <option value="away" disabled={!awayId}>{awayId ? teamName(awayId) : 'Away (not set)'}</option>
-                </Select>
+                </PickSelect>
               </Field>
             )}
             <Field compact label="Match official" hint={officials.length === 0 ? 'No officials assigned yet - add them on the Organising team tab.' : undefined}>
-              <Select className="w-full" value={officialId} onChange={(e) => setOfficialId(e.target.value)}>
+              <PickSelect className="w-full" value={officialId} onChange={(e) => setOfficialId(e.target.value)}>
                 <option value="">- unassigned -</option>
                 {officials.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-            </Select>
+            </PickSelect>
           </Field>
           {/* THIS MATCH ONLY - rung 6 of the ladder.
               A round can play its own format, and so can a single match: a
@@ -641,16 +643,16 @@ function FixtureModal({ fixture, tdId, drawConfig, drawPath, sportName, grounds,
       )}
       <div className="mt-2 flex items-center justify-between">
         {isEdit ? (
-          <Button variant="ghost" className="text-rose-600 dark:text-rose-400"
+          <button type="button" className={MODAL_BTN_DELETE}
             onClick={async () => { if (await confirmDialog({ title: 'Delete fixture', confirmLabel: 'Delete', message: 'Delete this fixture? This cannot be undone.' })) remove.mutate(undefined, { onSuccess: () => toast.success('Fixture deleted'), onError: (e: any) => setError(e.message) }); }}
             disabled={remove.isPending || !manualOk}
             aria-label="Delete fixture"
             title={remove.isPending ? 'Deleting…' : 'Delete fixture'}>
-            <Trash2 size={16} />
-          </Button>
+            <Trash2 size={15} aria-hidden />
+          </button>
         ) : <span />}
         <div className="flex gap-2">
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <button type="button" className={MODAL_BTN_GHOST} onClick={onClose}>Cancel</button>
           {/* The scoring entry point for EVERY view, not just the list.
               The bracket and the round-robin grid both open this dialog on select
               (onSelect={setEditing}), as does the schedule timeline - so putting the
@@ -658,9 +660,9 @@ function FixtureModal({ fixture, tdId, drawConfig, drawPath, sportName, grounds,
               two team names and a score and nothing else; a second button per cell
               would not fit on a phone. */}
           {isEdit && <ScoreButton fixture={fixture} sportName={sportName} onNavigate={onClose} />}
-          <Button disabled={save.isPending} onClick={submit}>
+          <button type="button" className={MODAL_BTN_PRIMARY} disabled={save.isPending} onClick={submit}>
             {save.isPending ? 'Saving…' : isEdit ? 'Save changes' : 'Add fixture'}
-          </Button>
+          </button>
         </div>
       </div>
     </Modal>

@@ -561,6 +561,8 @@ model users {
   preferred_sports                                                         String[]                     @default([])
   /// The player's own shirt number (one for every sport); 0-999.
   jersey_number                                                            Int?                         @db.SmallInt
+  city                                                                     String?                      @db.VarChar(80)
+  state                                                                    String?                      @db.VarChar(60)
   achievement_claims_achievement_claims_decided_byTousers                  achievement_claims[]         @relation("achievement_claims_decided_byTousers")
   achievement_claims_achievement_claims_user_idTousers                     achievement_claims[]         @relation("achievement_claims_user_idTousers")
   achievements                                                             achievements[]

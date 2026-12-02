@@ -67,7 +67,6 @@ import { ParticipantMatchPage } from './pages/participant/ParticipantMatchPage';
 import { ParticipantAchievementsPage } from './pages/participant/ParticipantAchievementsPage';
 import { DiscoverPage } from './pages/DiscoverPage';
 import { MyChampionshipsPage } from './pages/MyChampionshipsPage';
-import { HostPage } from './pages/HostPage';
 
 import { DesignShowcase } from './pages/DesignShowcase';
 import { NotificationsPage } from './pages/NotificationsPage';
@@ -139,7 +138,8 @@ function AuthenticatedRoutes() {
         {/* Discover + Championships + Host */}
         <Route path="/discover" element={<DiscoverPage />} />
         <Route path="/championships" element={<MyChampionshipsPage />} />
-        <Route path="/host" element={<HostPage />} />
+        {/* The old host list duplicated My events; straight to the creation wizard instead. */}
+        <Route path="/host" element={<Navigate to="/championships/new" replace />} />
         <Route path="/championships/new" element={<CreateEventWizard />} />
         <Route path="/championships/:eventId" element={<EventLayout />}>
           <Route index element={<EventDashboard />} />

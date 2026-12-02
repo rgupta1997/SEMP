@@ -173,7 +173,7 @@ export function ParticipantMatchPage() {
           <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 sm:gap-6">
             <HeroSide team={f.my_team} win={won} />
             <div className="text-center">
-              <div className={cn('flex items-center gap-2 text-4xl font-black tabular-nums sm:text-5xl', live && 'text-rose-300')}>
+              <div className={cn('flex items-center justify-center gap-2 text-4xl font-black tabular-nums sm:text-5xl', live && 'text-rose-300')}>
                 <span>{f.my_score != null ? formatPoints(f.my_score) : '-'}</span>
                 <span className="text-white/25">:</span>
                 <span>{f.opp_score != null ? formatPoints(f.opp_score) : '-'}</span>

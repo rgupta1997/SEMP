@@ -1,6 +1,9 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { JERSEY_NUMBER_MAX, JERSEY_NUMBER_MIN } from '@semp/shared';
+import {
+  GENDERS, INDIAN_STATES, JERSEY_NUMBER_MAX, JERSEY_NUMBER_MIN, PROFILE_AGE_MAX, PROFILE_AGE_MIN, PROFILE_CITY_MAX,
+  SELF_PROFILE_CONSENT_VERSION, isProfileDob,
+} from '@semp/shared';
 import type { Prisma } from '../../infra/prisma.js';
 import { asyncHandler } from '../../http/middleware/error.js';
 import { validateBody } from '../../http/middleware/validate.js';
@@ -25,6 +28,11 @@ const updateProfileSchema = z.object({
   handle: z.string().regex(HANDLE, 'Use 4-40 lowercase letters, numbers or hyphens').nullable().optional(),
   // One shirt number for every sport. The team sheet starts from it; scorers change it per match.
   jersey_number: z.number().int().min(JERSEY_NUMBER_MIN).max(JERSEY_NUMBER_MAX).nullable().optional(),
+  // Personal details: private to the player.
+  gender: z.enum(GENDERS).nullable().optional(),
+  date_of_birth: z.string().refine((d) => isProfileDob(d), `Enter a real date giving an age of ${PROFILE_AGE_MIN} to ${PROFILE_AGE_MAX}`).nullable().optional(),
+  city: z.string().trim().max(PROFILE_CITY_MAX).nullable().optional(),
+  state: z.enum(INDIAN_STATES).nullable().optional(),
 });
 
 const updatePrivacySchema = z.object({
@@ -53,6 +61,7 @@ export function makeProfileRouter(prisma: Prisma): Router {
           id: true, name: true, email: true, phone: true, avatar_url: true,
           sportagon_id: true, handle: true, tagline: true, preferred_sports: true, jersey_number: true,
           officiates: true, email_verified_at: true, phone_verified_at: true,
+          gender: true, date_of_birth: true, city: true, state: true,
         },
       }),
       prisma.profile_privacy.findUnique({ where: { user_id: userId } }),
@@ -77,6 +86,14 @@ export function makeProfileRouter(prisma: Prisma): Router {
         preferred_sports: user.preferred_sports,
         jersey_number: user.jersey_number,
         avatar_url: user.avatar_url,
+      },
+
+      // ---- personal: theirs to change, only ever shown back to them ----
+      personal: {
+        gender: user.gender,
+        date_of_birth: user.date_of_birth ? user.date_of_birth.toISOString().slice(0, 10) : null,
+        city: user.city,
+        state: user.state,
       },
 
       // ---- privacy ----
@@ -132,6 +149,12 @@ export function makeProfileRouter(prisma: Prisma): Router {
         ...(body.preferred_sports !== undefined ? { preferred_sports: body.preferred_sports } : {}),
         ...(body.handle !== undefined ? { handle: body.handle } : {}),
         ...(body.jersey_number !== undefined ? { jersey_number: body.jersey_number } : {}),
+        ...(body.gender !== undefined ? { gender: body.gender } : {}),
+        ...(body.date_of_birth !== undefined ? { date_of_birth: body.date_of_birth ? new Date(`${body.date_of_birth}T00:00:00Z`) : null } : {}),
+        ...(body.city !== undefined ? { city: body.city || null } : {}),
+        ...(body.state !== undefined ? { state: body.state } : {}),
+        // Demographics are stamped with the terms they were given under.
+        ...(body.gender || body.date_of_birth ? { consent_at: new Date(), consent_version: SELF_PROFILE_CONSENT_VERSION } : {}),
       },
     });
     res.json(await identity(req.user!.id));

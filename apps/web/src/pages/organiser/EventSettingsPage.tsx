@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Archive, ArrowRight, Check, ChevronLeft, ChevronRight, Flag, Gem, MapPin, ScrollText, Sigma, type LucideIcon } from 'lucide-react';
 import { ARCHIVE_RETENTION_DAYS, archiveDaysLeft, CHAMPIONSHIP_STATUS, citiesLabel, hostCitiesFor, type ChampionshipRemovalMode } from '@semp/shared';
@@ -112,6 +112,12 @@ export function EventSettingsPage() {
     </>,
   };
 
+  // On a narrow phone the pills scroll sideways; keep the open one in view.
+  const tabRail = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    tabRail.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [open?.id]);
+
   // One section open: a way back, and pills to hop to the others.
   if (open) {
     const Icon = open.icon;
@@ -122,7 +128,7 @@ export function EventSettingsPage() {
             className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white py-1 pl-2 pr-3 text-[13px] font-semibold text-slate-700 shadow-sm transition hover:border-brand-300 hover:text-brand-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
             <ChevronLeft size={15} aria-hidden />All settings
           </button>
-          <div role="tablist" aria-label="Settings sections" className="no-scrollbar -mx-1 flex min-w-0 flex-1 gap-1 overflow-x-auto px-1 sm:justify-end">
+          <div ref={tabRail} role="tablist" aria-label="Settings sections" className="no-scrollbar -mx-1 flex min-w-0 flex-1 gap-1 overflow-x-auto px-1 sm:justify-end">
             {SECTIONS.map((s) => (
               <button key={s.id} type="button" role="tab" aria-selected={s.id === open.id} onClick={() => setTab(s.id)}
                 className={cn('shrink-0 rounded-full px-3 py-1 text-[13px] font-semibold transition',

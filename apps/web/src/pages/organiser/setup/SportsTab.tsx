@@ -12,8 +12,9 @@ import { TieLayoutEditor, type TieLayoutValue } from '../../../features/scoring/
 import { usePermissions } from '../../../lib/permissions';
 import { isPoolShapedFormat, titleCase } from '../../../lib/format';
 import { eventTemplateFor } from '../../../features/scoring/templates';
-import { Badge, Button, Card, cn, confirmDialog, EmptyState, Field, Input, Modal, PILL_PICK, SearchInput, Select, Spinner, StatusBadge, toast } from '../../../components/ui';
+import { Button, cn, confirmDialog, EmptyState, Field, Input, Modal, PILL_PICK, SearchInput, Select, Spinner, StatusBadge, toast } from '../../../components/ui';
 import { PickList } from '../../../components/PickList';
+import { ChoiceCards, MODAL_BTN_DELETE, MODAL_BTN_GHOST, MODAL_BTN_PRIMARY, MODAL_FIELD, MODAL_HINT, MODAL_LABEL, ModalBox } from '../../../features/organization/ModalParts';
 import { IconAction } from '../../../components/CrewPanel';
 import { PillButton, sortByCategory } from '../../../features/schedule/ScheduleParts';
 import { StageConfigWizard } from '../../../components/StageConfigWizard';
@@ -42,11 +43,12 @@ function SubEventScopeSelect({ value, onChange, sportName, label, hint }:
   const noun = subEventNounOf(sportName).toLowerCase();
   const names: Record<SubEventScope, string> = { one: `Just this ${noun}`, all: `All ${pluralise(noun)} (like Whole sport)` };
   return (
-    <Field label={label ?? `${titleCase(pluralise(noun))} in this discipline`} hint={hint ?? scopeHint(noun)}>
-      <Select value={value} onChange={(e) => onChange(e.target.value as SubEventScope)} data-qa="sub-event-scope">
-        {SUB_EVENT_SCOPES.map((s) => <option key={s} value={s}>{names[s]}</option>)}
-      </Select>
-    </Field>
+    <div data-qa="sub-event-scope">
+      <span className={MODAL_LABEL}>{label ?? `${titleCase(pluralise(noun))} in this discipline`}</span>
+      <PickList value={value} onChange={(v) => onChange(v as SubEventScope)} ariaLabel={label ?? 'Events in this discipline'} className={PILL_PICK}
+        options={SUB_EVENT_SCOPES.map((s) => ({ value: s, label: names[s] }))} />
+      <p className={MODAL_HINT}>{hint ?? scopeHint(noun)}</p>
+    </div>
   );
 }
 
@@ -637,54 +639,69 @@ function EditDisciplineModal({ discipline, sportName, sportFormatId, venues, for
           <div className="mt-1 truncate text-lg font-bold text-white">{name}</div>
         </div>
       )}
-    >
-      <Field label="Venue">
-        <Select value={venueId} onChange={(e) => setVenueId(e.target.value)}>
-          <option value="">- unassigned -</option>
-          {venues.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
-        </Select>
-      </Field>
-      <Field label="Fixture format" hint={formatHint}>
-        <Select value={formatId} onChange={(e) => setFormatId(e.target.value)}>
-          <option value="">Same as sport{sportFormatName ? ` (${sportFormatName})` : ''}</option>
-          {formatOptions(formats)}
-        </Select>
-      </Field>
-      <div className="grid grid-cols-3 gap-x-3">
-        <Field label="Entry type">
-          <Select value={entryType} onChange={(e) => onEntryTypeChange(e.target.value)}>
-            {ENTRY_TYPE.map((t) => <option key={t} value={t}>{titleCase(t)}</option>)}
-          </Select>
-        </Field>
-        <Field label="Squad min"><Input type="number" min={1} value={squadMin} disabled={squadFixed} onChange={(e) => setSquadMin(e.target.value)} /></Field>
-        <Field label="Squad max" hint={isRankingSport(sportName) && entryType === 'individual' ? 'How many competitors an institute may enter in this race.' : undefined}><Input type="number" min={1} value={squadMax} disabled={squadFixed} onChange={(e) => setSquadMax(e.target.value)} /></Field>
-      </div>
-      <Field label="Status">
-        <Select value={status} onChange={(e) => setStatus(e.target.value)}>
-          {TOURNAMENT_DISCIPLINE_STATUS.map((s) => <option key={s} value={s}>{titleCase(s)}</option>)}
-        </Select>
-      </Field>
-      {offersScope && <SubEventScopeSelect value={scope} onChange={setScope} sportName={sportName} />}
-      {offersTie && <TieLayoutEditor sport={sportName} stored={storedTie} onChange={setTieLayout} />}
-      <p className="mb-2 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-500 dark:bg-slate-800/60 dark:text-slate-400">
-        Match structure (single / team tie / event) and scoring depth (live vs final score) are chosen by the official on the match console.
-      </p>
-      {error && <p className="mb-2 text-sm text-rose-600 dark:text-rose-400">{error}</p>}
-      <div className="mt-2 flex items-center justify-between">
-        <Button variant="ghost" className="text-rose-600 dark:text-rose-400"
-          onClick={async () => { if (await confirmDialog({ title: 'Delete discipline', confirmLabel: 'Delete discipline', message: `Delete the “${name}” discipline? Its unplayed fixtures and team entries will be removed. A discipline with completed or scored matches can’t be deleted.` })) remove.mutate(undefined, { onError: (e: any) => setError(e.message) }); }}
-          disabled={remove.isPending}
-          aria-label="Delete discipline"
-          title={remove.isPending ? 'Deleting…' : 'Delete discipline'}>
-          <Trash2 size={16} />
-        </Button>
-        <div className="flex gap-2">
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button disabled={update.isPending || regenerate.isPending} onClick={save}>
+      footer={(
+        <div className="flex w-full items-center gap-2">
+          <button type="button" aria-label="Delete discipline" title={remove.isPending ? 'Deleting…' : 'Delete discipline'} disabled={remove.isPending}
+            onClick={async () => { if (await confirmDialog({ title: 'Delete discipline', confirmLabel: 'Delete discipline', message: `Delete the “${name}” discipline? Its unplayed fixtures and team entries will be removed. A discipline with completed or scored matches can’t be deleted.` })) remove.mutate(undefined, { onError: (e: any) => setError(e.message) }); }}
+            className={cn(MODAL_BTN_DELETE, 'mr-auto')}>
+            <Trash2 size={15} aria-hidden />
+          </button>
+          <button type="button" onClick={onClose}
+            className={MODAL_BTN_GHOST}>Cancel</button>
+          <button type="button" onClick={save} disabled={update.isPending || regenerate.isPending}
+            className={MODAL_BTN_PRIMARY}>
             {update.isPending ? 'Saving…' : regenerate.isPending ? 'Regenerating…'
               : willAutoRegenerate ? 'Save and regenerate fixtures' : willNeedStageConfig ? 'Save and configure stages' : 'Save changes'}
-          </Button>
+          </button>
         </div>
+      )}
+    >
+      <div className="space-y-3">
+        <ModalBox title="Where and how" icon={<MapPin size={13} />}>
+          <div>
+            <span className={MODAL_LABEL}>Venue</span>
+            <PickList value={venueId} onChange={setVenueId} ariaLabel="Venue" placeholder="Unassigned" className={PILL_PICK}
+              options={[{ value: '', label: 'Unassigned' }, ...venues.map((v) => ({ value: v.id, label: v.name }))]} />
+          </div>
+          <div>
+            <span className={MODAL_LABEL}>Fixture format</span>
+            <PickList value={formatId} onChange={setFormatId} ariaLabel="Fixture format" className={PILL_PICK}
+              options={[{ value: '', label: `Same as sport${sportFormatName ? ` (${sportFormatName})` : ''}` }, ...formatPickOptions(formats)]} />
+            <p className={MODAL_HINT}>{formatHint}</p>
+          </div>
+        </ModalBox>
+
+        <ModalBox title="Who enters" icon={<Users size={13} />}>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            <div className="col-span-2 sm:col-span-1">
+              <span className={MODAL_LABEL}>Entry type</span>
+              <PickList value={entryType} onChange={onEntryTypeChange} ariaLabel="Entry type" className={PILL_PICK}
+                options={ENTRY_TYPE.map((t) => ({ value: t, label: titleCase(t) }))} />
+            </div>
+            <label className="block">
+              <span className={MODAL_LABEL}>Squad min</span>
+              <Input type="number" min={1} value={squadMin} disabled={squadFixed} onChange={(e) => setSquadMin(e.target.value)} className={MODAL_FIELD} />
+            </label>
+            <label className="block">
+              <span className={MODAL_LABEL}>Squad max</span>
+              <Input type="number" min={1} value={squadMax} disabled={squadFixed} onChange={(e) => setSquadMax(e.target.value)} className={MODAL_FIELD} />
+            </label>
+          </div>
+          {isRankingSport(sportName) && entryType === 'individual' && <p className={cn(MODAL_HINT, '!mt-0')}>Squad max is how many competitors an institute may enter in this race.</p>}
+        </ModalBox>
+
+        <ModalBox title="Status" icon={<CalendarRange size={13} />}>
+          <ChoiceCards label="Status" value={status} onChange={setStatus}
+            options={TOURNAMENT_DISCIPLINE_STATUS.map((st) => ({ value: st as string, label: titleCase(st) }))} />
+          {offersScope && <SubEventScopeSelect value={scope} onChange={setScope} sportName={sportName} />}
+        </ModalBox>
+
+        {offersTie && <ModalBox title="Team tie" icon={<Layers size={13} />}><TieLayoutEditor sport={sportName} stored={storedTie} onChange={setTieLayout} /></ModalBox>}
+
+        <p className="rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-500 dark:bg-slate-800/60 dark:text-slate-400">
+          Match structure (single / team tie / event) and scoring depth (live vs final score) are chosen by the official on the match console.
+        </p>
+        {error && <p className="rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-700 dark:bg-rose-500/10 dark:text-rose-300">{error}</p>}
       </div>
     </Modal>
   );
@@ -827,16 +844,23 @@ function SportRow({ ts, sportName, sportIcon, formatName, formats, venues, draws
 
   return (
     <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-      <header className="flex items-center gap-2 px-4 py-3">
-        <button type="button" onClick={onToggle} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-3 text-left">
-          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-brand-50 text-xl dark:bg-brand-500/15" aria-hidden>{sportIcon || '🏅'}</span>
+      <header className="flex items-center gap-1.5 px-3 py-3 sm:gap-2 sm:px-4">
+        <button type="button" onClick={onToggle} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-2.5 text-left sm:gap-3">
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-brand-50 text-lg sm:h-11 sm:w-11 sm:rounded-2xl sm:text-xl dark:bg-brand-500/15" aria-hidden>{sportIcon || '🏅'}</span>
           <span className="min-w-0">
             <span className="block truncate text-[15px] font-black text-slate-900 dark:text-slate-100">{sportName}</span>
-            <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
-              <span className={cn(CHIP, 'bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-200')}>{formatName}</span>
-              <span>{countOf(disciplines.length, 'discipline')}</span>
-              {live > 0 && <span className="font-semibold text-emerald-600 dark:text-emerald-400">{live} ongoing</span>}
-              {noVenue > 0 && <span className="font-semibold text-amber-600 dark:text-amber-400">{noVenue} without a venue</span>}
+            {/* Format + count always together on one line; any notes go on the next line, never squeezing them. */}
+            <span className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400">
+              <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                <span className={cn(CHIP, 'bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-200')}>{formatName}</span>
+                · {countOf(disciplines.length, 'discipline')}
+              </span>
+              {(live > 0 || noVenue > 0) && (
+                <span className="flex basis-full flex-wrap gap-x-1.5 whitespace-nowrap font-semibold sm:basis-auto">
+                  {live > 0 && <span className="text-emerald-600 dark:text-emerald-400"><span className="max-sm:hidden">· </span>{live} ongoing</span>}
+                  {noVenue > 0 && <span className="text-amber-600 dark:text-amber-400">· {noVenue} without a venue</span>}
+                </span>
+              )}
             </span>
           </span>
         </button>
@@ -981,10 +1005,10 @@ export function SportsTab({ eventId, canManageSport = () => true, canAddSports =
           <SearchInput pill value={search} onChange={setSearch} placeholder="Find a sport or discipline…" className="w-full sm:w-72" />
         )}
         <div className="flex w-full items-center justify-between gap-2 sm:ml-auto sm:w-auto">
-          <span className="text-xs font-semibold text-slate-400">{countOf(tsports.length, 'sport')} · {countOf(disciplineCount, 'discipline')}</span>
+          <span className="min-w-0 truncate text-[13px] font-semibold tabular-nums text-slate-500 dark:text-slate-400">{countOf(tsports.length, 'sport')} · {countOf(disciplineCount, 'discipline')}</span>
           <span className="flex items-center gap-2">
             {tsports.length > 1 && (
-              <PillButton icon={allOpen ? ChevronsDownUp : ChevronsUpDown} onClick={() => setAll(!allOpen)}>{allOpen ? 'Collapse' : 'Expand'} all</PillButton>
+              <PillButton compactOnPhone icon={allOpen ? ChevronsDownUp : ChevronsUpDown} onClick={() => setAll(!allOpen)}>{allOpen ? 'Collapse all' : 'Expand all'}</PillButton>
             )}
             {addBtn}
           </span>
@@ -1026,6 +1050,11 @@ function useLockedFormats(eventId: string) {
 }
 
 /** Format <option>s - a format the plan does not include is shown, locked, and cannot be picked. */
+/** The format list for a PickList; formats the plan does not include are shown but disabled. */
+function formatPickOptions(formats: any[]) {
+  return formats.map((f) => ({ value: f.id as string, label: f.locked ? `🔒 ${f.name} - not on this plan` : (f.name as string), disabled: !!f.locked }));
+}
+
 function formatOptions(formats: any[]) {
   return formats.map((f) => (
     <option key={f.id} value={f.id} disabled={!!f.locked}>{f.locked ? `🔒 ${f.name} - not on this plan` : f.name}</option>

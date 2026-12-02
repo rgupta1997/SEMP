@@ -952,6 +952,21 @@ export const PILL_PICK = '!h-9 !rounded-full dark:!bg-slate-900';
 /** Puts an <Input> in the same pill shape as PILL_FIELD. */
 export const PILL_INPUT = '!h-9 !rounded-full !px-4';
 
+// Footer buttons: every modal uses these, so Cancel / Save / Delete look the same everywhere.
+export const MODAL_BTN_GHOST = 'inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-[13px] font-bold text-slate-600 ring-1 ring-slate-200 transition hover:bg-slate-50 disabled:opacity-50 dark:text-slate-300 dark:ring-slate-700 dark:hover:bg-slate-800';
+export const MODAL_BTN_PRIMARY = 'inline-flex h-9 items-center gap-1.5 rounded-full bg-brand-600 px-4 text-[13px] font-bold text-white shadow-sm shadow-brand-900/20 transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50';
+export const MODAL_BTN_DANGER = 'inline-flex h-9 items-center gap-1.5 rounded-full bg-rose-600 px-4 text-[13px] font-bold text-white shadow-sm shadow-rose-900/20 transition hover:bg-rose-700 disabled:cursor-not-allowed disabled:opacity-50';
+/** Round icon-only delete, kept on the left of a footer. */
+export const MODAL_BTN_DELETE = 'grid h-9 w-9 shrink-0 place-items-center rounded-full text-rose-600 ring-1 ring-rose-200 transition hover:bg-rose-50 disabled:opacity-50 dark:text-rose-400 dark:ring-rose-500/30 dark:hover:bg-rose-500/10';
+/** Small pill for a secondary action inside the body (Change format, Clear, Select shown). */
+export const MODAL_BTN_CHIP = 'inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-bold text-slate-600 ring-1 ring-slate-200 transition hover:bg-slate-50 hover:text-brand-700 disabled:cursor-not-allowed disabled:opacity-50 dark:text-slate-300 dark:ring-slate-700 dark:hover:bg-slate-800 dark:hover:text-brand-300';
+/** Round icon-only action in a row (edit, more). */
+export const MODAL_BTN_ICON = 'grid h-9 w-9 shrink-0 place-items-center rounded-full text-slate-500 ring-1 ring-slate-200 transition hover:bg-slate-50 hover:text-slate-800 disabled:opacity-50 dark:text-slate-400 dark:ring-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-100';
+/** Multi-line text in a modal, matching the pill fields. */
+export const MODAL_TEXTAREA = 'w-full resize-none rounded-2xl border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-800 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-[3px] focus:ring-brand-500/20 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100';
+/** Pill text field, same height as the pill buttons. */
+export const MODAL_FIELD_PILL = '!h-10 !rounded-full !px-4';
+
 export function SearchInput({
   value, onChange, placeholder = 'Search…', className = '', autoFocus, pill,
 }: { value: string; onChange: (v: string) => void; placeholder?: string; className?: string; autoFocus?: boolean; pill?: boolean }) {
@@ -1351,8 +1366,8 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
           banner={<span className="text-lg font-bold text-white">{o.title ?? 'Are you sure?'}</span>}
           footer={(
             <div className="flex justify-end gap-2">
-              <Button variant="ghost" onClick={() => settle(false)}>{o.cancelLabel ?? 'Cancel'}</Button>
-              <Button variant={tone} onClick={() => settle(true)} disabled={!textMatches} autoFocus={!needsText}>{o.confirmLabel ?? 'Confirm'}</Button>
+              <button type="button" className={MODAL_BTN_GHOST} onClick={() => settle(false)}>{o.cancelLabel ?? 'Cancel'}</button>
+              <button type="button" className={tone === 'danger' ? MODAL_BTN_DANGER : MODAL_BTN_PRIMARY} onClick={() => settle(true)} disabled={!textMatches} autoFocus={!needsText}>{o.confirmLabel ?? 'Confirm'}</button>
             </div>
           )}
         >
@@ -1361,6 +1376,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
             <label className="mt-4 flex flex-col gap-1.5 text-sm text-slate-700 dark:text-slate-200" htmlFor="confirm-dialog-text">
               <span>Type <b className="font-semibold">{o.confirmText}</b> to confirm</span>
               <Input
+                className={MODAL_FIELD_PILL}
                 id="confirm-dialog-text"
                 autoFocus
                 autoComplete="off"

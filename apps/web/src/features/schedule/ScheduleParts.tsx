@@ -293,18 +293,22 @@ export function ViewTabs<T extends string>({ value, onChange, options, size = 'm
 }
 
 /** A rounded action button in the chips' style; `primary` for the one thing to do next. */
-export function PillButton({ icon: Icon, children, onClick, disabled, title, tone = 'default' }: {
+export function PillButton({ icon: Icon, children, onClick, disabled, title, tone = 'default', compactOnPhone }: {
   icon?: typeof Radio; children: ReactNode; onClick: () => void; disabled?: boolean; title?: string;
   tone?: 'default' | 'primary';
+  /** Phones show just the icon (the label stays for screen readers). */
+  compactOnPhone?: boolean;
 }) {
   return (
     // Disabled stays hoverable (no pointer-events-none), so its title explains why.
     <button type="button" onClick={onClick} disabled={disabled} title={title}
-      className={cn('inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[13px] font-semibold shadow-sm transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none',
+      aria-label={compactOnPhone && typeof children === 'string' ? children : undefined}
+      className={cn('inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 text-[13px] font-semibold shadow-sm transition', compactOnPhone && 'max-sm:h-8 max-sm:w-8 max-sm:justify-center max-sm:px-0',
+        ' focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none',
         tone === 'primary'
           ? 'border-brand-600 bg-brand-600 text-white hover:bg-brand-700 dark:border-brand-500 dark:bg-brand-500'
           : 'border-slate-200 bg-white text-slate-700 hover:border-brand-300 hover:text-brand-700 disabled:hover:border-slate-200 disabled:hover:text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-brand-500/50 dark:hover:text-brand-300')}>
-      {Icon && <Icon size={14} aria-hidden />}{children}
+      {Icon && <Icon size={14} aria-hidden />}{compactOnPhone ? <span className="max-sm:sr-only">{children}</span> : children}
     </button>
   );
 }

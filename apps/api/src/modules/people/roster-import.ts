@@ -1,3 +1,4 @@
+import { GENDERS, type Gender } from '@semp/shared';
 import { phoneLast10 } from '../iam/users.helpers.js';
 
 // Validating a student roll before a single row is written (J1-E5-S1).
@@ -20,8 +21,8 @@ import { phoneLast10 } from '../iam/users.helpers.js';
 export const IMPORT_VERDICTS = ['create', 'match', 'update', 'reject'] as const;
 export type ImportVerdict = (typeof IMPORT_VERDICTS)[number];
 
-export const GENDERS = ['male', 'female', 'other', 'prefer_not_to_say'] as const;
-export type Gender = (typeof GENDERS)[number];
+// One list for the whole app; re-exported so existing imports keep working.
+export { GENDERS, type Gender };
 
 export interface RosterRow {
   /**

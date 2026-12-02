@@ -4,7 +4,10 @@ import { ChevronRight, MapPin, Pencil, Plus, Trash2 } from 'lucide-react';
 import { PillButton } from '../../../features/schedule/ScheduleParts';
 import { GROUND_TYPE } from '@semp/shared';
 import { useApi, useApiMutation } from '../../../lib/hooks';
-import { Badge, Button, Card, confirmDialog, EmptyState, Field, Input, Modal, Select, Spinner, Textarea, toast, Toggle } from '../../../components/ui';
+import { Badge, cn, confirmDialog, EmptyState, Input, Modal, PILL_PICK, Spinner, toast, Toggle } from '../../../components/ui';
+import { PickList } from '../../../components/PickList';
+import { titleCase } from '../../../lib/format';
+import { MODAL_BTN_DELETE, MODAL_BTN_GHOST, MODAL_BTN_ICON, MODAL_BTN_PRIMARY, MODAL_FIELD, MODAL_HINT, MODAL_LABEL, MODAL_TEXTAREA } from '../../../features/organization/ModalParts';
 
 // Venues for a championship - name + address + city - and the grounds / courts
 // inside each. A fixture stores only its ground (the venue is the grouping the
@@ -33,7 +36,7 @@ function parseGroundLines(text: string) {
   }).filter((g) => g.name);
 }
 
-const typeOptions = GROUND_TYPE.map((t) => <option key={t} value={t}>{t}</option>);
+const typeOptions = GROUND_TYPE.map((t) => ({ value: t as string, label: titleCase(t) }));
 
 // One ground: name + type, an on/off switch (off = hidden from the fixture picker
 // but kept, along with any fixtures already on it), inline rename and delete.
@@ -67,12 +70,12 @@ function GroundRow({ eventId, ground }: { eventId: string; ground: any }) {
   if (editing) {
     return (
       <li className="flex flex-col gap-2 py-2 sm:flex-row sm:items-center">
-        <Input className="sm:min-w-0 sm:flex-1" value={name} onChange={(e) => setName(e.target.value)} aria-label="Ground name" autoFocus
+        <Input className={cn(MODAL_FIELD, 'sm:min-w-0 sm:flex-1')} value={name} onChange={(e) => setName(e.target.value)} aria-label="Ground name" autoFocus
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); save(); } }} />
         <div className="flex items-center gap-2">
-          <div className="min-w-0 flex-1"><Select className="w-full" value={type} onChange={(e) => setType(e.target.value)} aria-label="Ground type">{typeOptions}</Select></div>
-          <Button size="sm" variant="ghost" className="shrink-0" onClick={() => { setName(ground.name); setType(ground.ground_type ?? 'field'); setEditing(false); }}>Cancel</Button>
-          <Button size="sm" className="shrink-0" disabled={!name.trim() || update.isPending} onClick={save}>{update.isPending ? 'Saving…' : 'Save'}</Button>
+          <div className="min-w-0 flex-1 sm:w-32 sm:flex-none"><PickList value={type} onChange={setType} ariaLabel="Ground type" className={PILL_PICK} options={typeOptions} /></div>
+          <button type="button" className={MODAL_BTN_GHOST} onClick={() => { setName(ground.name); setType(ground.ground_type ?? 'field'); setEditing(false); }}>Cancel</button>
+          <button type="button" className={MODAL_BTN_PRIMARY} disabled={!name.trim() || update.isPending} onClick={save}>{update.isPending ? 'Saving…' : 'Save'}</button>
         </div>
       </li>
     );
@@ -87,10 +90,10 @@ function GroundRow({ eventId, ground }: { eventId: string; ground: any }) {
       <span title={active ? 'In use - switch off to hide it from the fixture picker' : 'Switched off - switch on to schedule fixtures here'}>
         <Toggle checked={active} onChange={toggle} />
       </span>
-      <Button size="sm" variant="ghost" onClick={() => setEditing(true)} aria-label={`Edit ${ground.name}`} title="Rename / change type">
+      <button type="button" className={MODAL_BTN_ICON} onClick={() => setEditing(true)} aria-label={`Edit ${ground.name}`} title="Rename / change type">
         <Pencil size={14} />
-      </Button>
-      <Button size="sm" variant="ghost" className="text-rose-600 dark:text-rose-400" disabled={remove.isPending} aria-label={`Delete ${ground.name}`} title="Delete ground"
+      </button>
+      <button type="button" className={MODAL_BTN_DELETE} disabled={remove.isPending} aria-label={`Delete ${ground.name}`} title="Delete ground"
         onClick={async () => {
           if (!(await confirmDialog({ title: 'Delete ground', confirmLabel: 'Delete', message: `Delete “${ground.name}”? This cannot be undone.` }))) return;
           remove.mutate(undefined, {
@@ -103,7 +106,7 @@ function GroundRow({ eventId, ground }: { eventId: string; ground: any }) {
           });
         }}>
         <Trash2 size={14} />
-      </Button>
+      </button>
     </li>
   );
 }
@@ -165,32 +168,34 @@ function GroundsSection({ eventId, venueId, grounds }: { eventId: string; venueI
 
       {many ? (
         <div className="mt-3">
-          <Field label="Paste a list" hint="One ground per line - Name, type. Type is optional (field if left out): court, field, pool, track, ring, table.">
-            <Textarea rows={6} className="w-full" value={paste} onChange={(e) => setPaste(e.target.value)} placeholder={'Football Ground 1\nFootball Ground 2\nCourt A, court'} autoFocus />
-          </Field>
+          <label className="mb-3 block">
+            <span className={MODAL_LABEL}>Paste a list</span>
+            <textarea rows={6} className={MODAL_TEXTAREA} value={paste} onChange={(e) => setPaste(e.target.value)} placeholder={'Football Ground 1\nFootball Ground 2\nCourt A, court'} autoFocus />
+            <span className={cn(MODAL_HINT, 'block')}>One ground per line - Name, type. Type is optional (field if left out): court, field, pool, track, ring, table.</span>
+          </label>
           {parsed.length > 0 && (
-            <div className="-mt-2 mb-3 flex flex-wrap gap-1.5">
+            <div className="mb-3 flex flex-wrap gap-1.5">
               {parsed.slice(0, 12).map((g, i) => <Badge key={i} tone="slate">{g.name} · {g.ground_type}</Badge>)}
               {parsed.length > 12 && <Badge tone="slate">+{parsed.length - 12} more</Badge>}
             </div>
           )}
           {error && <p className="mb-2 text-sm text-rose-600 dark:text-rose-400">{error}</p>}
           <div className="flex justify-end gap-2">
-            <Button size="sm" variant="ghost" onClick={() => { setMany(false); setError(null); }}>Cancel</Button>
-            <Button size="sm" disabled={parsed.length === 0 || pending} onClick={submitMany}>
+            <button type="button" className={MODAL_BTN_GHOST} onClick={() => { setMany(false); setError(null); }}>Cancel</button>
+            <button type="button" className={MODAL_BTN_PRIMARY} disabled={parsed.length === 0 || pending} onClick={submitMany}>
               {addMany.isPending ? 'Adding…' : `Add ${parsed.length || ''} ground${parsed.length === 1 ? '' : 's'}`}
-            </Button>
+            </button>
           </div>
         </div>
       ) : (
         <div className="mt-3">
           {/* Name on its own line on a phone, type + Add under it; one row from sm up. */}
           <div ref={addRowRef} className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <Input className="sm:min-w-0 sm:flex-1" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Football Ground 1" aria-label="New ground name"
+            <Input className={cn(MODAL_FIELD, 'sm:min-w-0 sm:flex-1')} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Football Ground 1" aria-label="New ground name"
               onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); submitOne(); } }} />
             <div className="flex items-center gap-2">
-              <div className="min-w-0 flex-1"><Select className="w-full" value={type} onChange={(e) => setType(e.target.value)} aria-label="New ground type">{typeOptions}</Select></div>
-              <Button className="shrink-0" disabled={!name.trim() || pending} onClick={submitOne}>{addOne.isPending ? 'Adding…' : '+ Add'}</Button>
+              <div className="min-w-0 flex-1 sm:w-32 sm:flex-none"><PickList value={type} onChange={setType} ariaLabel="New ground type" className={PILL_PICK} options={typeOptions} /></div>
+              <button type="button" className={MODAL_BTN_PRIMARY} disabled={!name.trim() || pending} onClick={submitOne}><Plus size={14} aria-hidden />{addOne.isPending ? 'Adding…' : 'Add'}</button>
             </div>
           </div>
           {error && <p className="mt-2 text-sm text-rose-600 dark:text-rose-400">{error}</p>}
@@ -263,41 +268,36 @@ function VenueModal({ eventId, path, venue, onClose }: { eventId: string; path: 
       footer={!editing && current ? (
         <>
           {error && <p className="mb-2 text-sm text-rose-600 dark:text-rose-400">{error}</p>}
-          <div className="flex items-center justify-between">
-            <Button variant="ghost" className="text-rose-600 dark:text-rose-400"
-              onClick={deleteVenue}
-              disabled={remove.isPending}
-              aria-label="Delete venue"
-              title={remove.isPending ? 'Deleting…' : 'Delete venue'}>
-              <Trash2 size={16} />
-            </Button>
-            <div className="flex gap-2">
-              <Button variant="ghost" onClick={onClose}>Close</Button>
-              <Button onClick={() => setEditing(true)} aria-label="Edit venue" title="Edit venue">
-                <Pencil size={16} />
-              </Button>
-            </div>
+          <div className="flex items-center gap-2">
+            <button type="button" className={cn(MODAL_BTN_DELETE, 'mr-auto')} onClick={deleteVenue} disabled={remove.isPending}
+              aria-label="Delete venue" title={remove.isPending ? 'Deleting…' : 'Delete venue'}>
+              <Trash2 size={15} aria-hidden />
+            </button>
+            <button type="button" className={MODAL_BTN_GHOST} onClick={onClose}>Close</button>
+            <button type="button" className={MODAL_BTN_PRIMARY} onClick={() => setEditing(true)}><Pencil size={14} aria-hidden />Edit</button>
           </div>
         </>
       ) : undefined}
     >
       {editing ? (
         <>
-          <Field label="Venue name"><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Main Sports Complex" /></Field>
-          <Field label="Address"><Input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Optional" /></Field>
-          <Field label="City"><Input value={city} onChange={(e) => setCity(e.target.value)} placeholder="Optional" /></Field>
+          <div className="mb-4 space-y-3">
+            <label className="block"><span className={MODAL_LABEL}>Venue name</span><Input className={MODAL_FIELD} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Main Sports Complex" /></label>
+            <label className="block"><span className={MODAL_LABEL}>Address</span><Input className={MODAL_FIELD} value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Optional" /></label>
+            <label className="block"><span className={MODAL_LABEL}>City</span><Input className={MODAL_FIELD} value={city} onChange={(e) => setCity(e.target.value)} placeholder="Optional" /></label>
+          </div>
           {isNew && <p className="mb-4 text-xs text-slate-400 dark:text-slate-500">Saving takes you straight to adding its grounds / courts.</p>}
           {error && <p className="mb-2 text-sm text-rose-600 dark:text-rose-400">{error}</p>}
           <div className="flex justify-end gap-2">
-            <Button variant="ghost" onClick={isNew ? onClose : () => setEditing(false)}>Cancel</Button>
-            <Button disabled={!name.trim() || pending} onClick={save}>{pending ? 'Saving…' : isNew ? 'Add venue' : 'Save changes'}</Button>
+            <button type="button" className={MODAL_BTN_GHOST} onClick={isNew ? onClose : () => setEditing(false)}>Cancel</button>
+            <button type="button" className={MODAL_BTN_PRIMARY} disabled={!name.trim() || pending} onClick={save}>{pending ? 'Saving…' : isNew ? 'Add venue' : 'Save changes'}</button>
           </div>
         </>
       ) : (
         <>
           <dl className="space-y-2 text-sm">
-            <div><dt className="text-slate-400 dark:text-slate-500">Address</dt><dd className="text-slate-700 dark:text-slate-200">{current.address || '-'}</dd></div>
-            <div><dt className="text-slate-400 dark:text-slate-500">City</dt><dd className="text-slate-700 dark:text-slate-200">{current.city || '-'}</dd></div>
+            <div><dt className={MODAL_LABEL}>Address</dt><dd className="text-slate-700 dark:text-slate-200">{current.address || '-'}</dd></div>
+            <div><dt className={MODAL_LABEL}>City</dt><dd className="text-slate-700 dark:text-slate-200">{current.city || '-'}</dd></div>
           </dl>
           <GroundsSection eventId={eventId} venueId={current.id} grounds={grounds} />
         </>
