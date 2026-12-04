@@ -1,0 +1,310 @@
+import {
+  CLEAN_SHEET_NOUNS, EVENT_STATS_LEADERS, KNOCKOUT_ROUND, SPORT_MILESTONES, SPORT_POTT_ROWS, SPORT_POTT_WEIGHTS, SPORT_REMAINING_ROWS,
+  SPORT_STATS_CLOSE_MARGIN, SPORT_STATS_SKIP_KEYS, SPORT_TOP_MATCHES, THIRD_PLACE_ROUND,
+  foldCareerStats, isKnockoutRound, knockoutRoundSize, metricsFor, scoreNounFor, statSpecFor,
+  type EventStatsBoard, type SportStats, type SportStatsBest, type SportStatsDraw, type SportStatsMatch, type SportStatsTeam,
+  type SportStatsMilestone, type SportStatsPott, type SportStatsRound, type SportStatsScorer, type SportStatsTotal, type SportStatsUpcoming,
+  type SportTeamStatus, type StatMetric,
+} from '@semp/shared';
+import type { Db } from '../../infra/prisma.js';
+import { NotFoundError } from '../../shared/errors.js';
+import { TEAM_LABEL, WINS_BOARD_FAMILIES } from './event-stats.service.js';
+
+// One sport in depth for the Stats page. Same rule as the overview: only LOCKED
+// fixtures count, so every figure here is official and grows as results land.
+
+const NOT_A_MATCH = new Set(['bye', 'cancelled']);
+const PLAYED = new Set(['completed', 'walkover']);
+const SKIP = new Set<string>(SPORT_STATS_SKIP_KEYS);
+const GROUP_STAGE = 'Group stage';
+
+interface Fx {
+  id: string; draw_id: string; status: string; round: string | null; stage_sequence: number; scheduled_at: Date | null; locked_at: Date | null;
+  home_team_id: string | null; away_team_id: string | null; winner_team_id: string | null; home_score: number | null; away_score: number | null;
+  pool_number: number | null; live_started_at: Date | null; venue_ground_id: string | null; home_slot_label: string | null; away_slot_label: string | null;
+}
+interface Line { fixture_id: string; team_id: string | null; user_id: string; name: string; team: string | null; outcome: string | null; stats: unknown }
+
+/** Countable stats a player can lead: event or rally counts and bests, never rates or bookkeeping. */
+export function countable(sport: string): StatMetric[] {
+  const family = statSpecFor(sport)?.family ?? '';
+  const ok = metricsFor(sport).filter((m) =>
+    !m.hidden && !m.percent && !m.formula && m.aggregate !== 'rate' && m.aggregate !== 'avg' && !m.key.endsWith('_per_match')
+    && (!SKIP.has(m.key) || (m.key === 'wins' && WINS_BOARD_FAMILIES.has(family))));
+  // Headline stats lead, in registry order; the rest follow.
+  return [...ok.filter((m) => m.headline), ...ok.filter((m) => !m.headline)];
+}
+
+const isKnockout = (f: { round: string | null; stage_sequence: number }) => isKnockoutRound(f.round) || f.stage_sequence > 1;
+
+/** Later knockout rounds rank higher; the group stage lowest. */
+function stageRank(f: Fx): number {
+  if (!isKnockoutRound(f.round)) return f.stage_sequence * 1000;
+  const size = f.round === THIRD_PLACE_ROUND ? 4 : knockoutRoundSize(f.round) || 64;
+  return f.stage_sequence * 1000 + (1000 - size);
+}
+
+export async function readSportStats(db: Db, championshipId: string, sportId: string): Promise<SportStats> {
+  const draws = await db.$queryRaw<Array<{ id: string; name: string; sport: string; icon: string | null; entry_type: string | null }>>`
+    select td.id, coalesce(d.name, s.name) as name, s.name as sport, s.icon, coalesce(td.entry_type, d.entry_type) as entry_type
+    from tournament_disciplines td
+    join tournament_sports ts on ts.id = td.tournament_sport_id
+    join tournaments t on t.id = ts.tournament_id
+    join sports s on s.id = ts.sport_id
+    left join disciplines d on d.id = td.discipline_id
+    where t.championship_id = ${championshipId}::uuid and ts.sport_id = ${sportId}::uuid
+    order by td.display_order, d.name`;
+  if (!draws.length) throw new NotFoundError('Sport');
+  const sport = draws[0].sport;
+  const drawIds = draws.map((d) => d.id);
+  const drawName = new Map(draws.map((d) => [d.id, d.name]));
+
+  const [fixtures, entries, lines, awardRows, grounds] = await Promise.all([
+    db.$queryRaw<Fx[]>`
+      select id, tournament_discipline_id as draw_id, status, round, stage_sequence, scheduled_at, locked_at,
+             home_team_id, away_team_id, winner_team_id, home_score, away_score,
+             pool_number, live_started_at, venue_ground_id, home_slot_label, away_slot_label
+      from fixtures where tournament_discipline_id = any(${drawIds}::uuid[])`,
+    db.$queryRaw<Array<{ team_id: string; draw_id: string | null; label: string }>>`
+      select te.team_id, te.tournament_discipline_id as draw_id,
+             coalesce(tm.short_name, ou.code, ou.name, o.short_name, o.name, tm.name) as label
+      from team_entries te
+      join teams tm on tm.id = te.team_id
+      join organizations o on o.id = te.organization_id
+      left join org_units ou on ou.id = te.org_unit_id
+      where te.championship_id = ${championshipId}::uuid and te.tournament_discipline_id = any(${drawIds}::uuid[])`,
+    db.$queryRaw<Line[]>`
+      select p.fixture_id, p.team_id, p.user_id, u.name, ${TEAM_LABEL} as team, p.outcome, p.stats
+      from player_match_stats p
+      join fixtures f on f.id = p.fixture_id and f.locked_at is not null
+      join users u on u.id = p.user_id
+      left join teams tm on tm.id = p.team_id
+      left join org_units ou on ou.id = tm.org_unit_id
+      left join organizations o on o.id = coalesce(tm.organization_id, p.organization_id)
+      where f.tournament_discipline_id = any(${drawIds}::uuid[]) and p.superseded_at is null and p.played`,
+    db.$queryRaw<Array<{ user_id: string; n: number }>>`
+      select a.recipient_user_id as user_id, count(*)::int as n
+      from fixture_awards a join fixtures f on f.id = a.fixture_id and f.locked_at is not null
+      where f.tournament_discipline_id = any(${drawIds}::uuid[]) and a.recipient_user_id is not null
+      group by a.recipient_user_id`,
+    db.$queryRaw<Array<{ id: string; name: string }>>`
+      select g.id, g.name from venue_grounds g
+      where g.id in (select venue_ground_id from fixtures where tournament_discipline_id = any(${drawIds}::uuid[]))`,
+  ]);
+
+  const spec = statSpecFor(sport);
+  const family = spec?.family ?? null;
+  const noun = scoreNounFor(sport, family, draws.every((d) => d.entry_type === 'team'));
+  const label = new Map(entries.map((e) => [e.team_id, e.label]));
+  const name = (id: string | null) => (id ? label.get(id) ?? 'TBD' : 'TBD');
+
+  const matches = fixtures.filter((f) => !NOT_A_MATCH.has(f.status));
+  const locked = matches.filter((f) => f.locked_at);
+  const scored = locked.filter((f) => f.status !== 'walkover' && f.home_score != null && f.away_score != null);
+  const ref = (f: Fx): SportStatsMatch => ({
+    fixture_id: f.id, draw: drawName.get(f.draw_id) ?? '', round: f.round, home: name(f.home_team_id), away: name(f.away_team_id),
+    home_score: f.home_score ?? 0, away_score: f.away_score ?? 0, date: f.scheduled_at?.toISOString().slice(0, 10) ?? null,
+  });
+  const margin = (f: Fx) => Math.abs((f.home_score ?? 0) - (f.away_score ?? 0));
+  const sum = (f: Fx) => (f.home_score ?? 0) + (f.away_score ?? 0);
+  const top = (list: Fx[], by: (f: Fx) => number) => list.reduce<Fx | null>((best, f) => (!best || by(f) > by(best) ? f : best), null);
+  const goalSport = (CLEAN_SHEET_NOUNS as readonly string[]).includes(noun);
+  const total = scored.reduce((n, f) => n + sum(f), 0);
+
+  // ---- teams: record, for and against, clean sheets ---------------------------
+  const teams = new Map<string, SportStatsTeam>();
+  for (const e of entries) {
+    if (!e.draw_id) continue;
+    teams.set(`${e.team_id}|${e.draw_id}`, { team_id: e.team_id, label: e.label, draw: drawName.get(e.draw_id) ?? '', played: 0, won: 0, drawn: 0, lost: 0, scored: 0, conceded: 0, clean_sheets: 0, status: 'in' });
+  }
+  for (const f of locked) {
+    for (const [side, other, mine, theirs] of [[f.home_team_id, f.away_team_id, f.home_score, f.away_score], [f.away_team_id, f.home_team_id, f.away_score, f.home_score]] as const) {
+      const t = side ? teams.get(`${side}|${f.draw_id}`) : undefined;
+      if (!t || !other) continue;
+      t.played += 1;
+      if (!f.winner_team_id) t.drawn += 1; else if (f.winner_team_id === side) t.won += 1; else t.lost += 1;
+      if (f.status !== 'walkover' && mine != null && theirs != null) {
+        t.scored += mine; t.conceded += theirs;
+        if (goalSport && theirs === 0) t.clean_sheets += 1;
+      }
+    }
+  }
+
+  // ---- status: champion, still in, out ------------------------------------------
+  for (const [key, t] of teams) {
+    const drawId = key.split('|')[1];
+    const inDraw = matches.filter((f) => f.draw_id === drawId);
+    const own = inDraw.filter((f) => f.home_team_id === t.team_id || f.away_team_id === t.team_id);
+    const final = inDraw.find((f) => f.round === KNOCKOUT_ROUND.final && f.locked_at && f.winner_team_id);
+    const lostKnockout = own.some((f) => f.locked_at && isKnockout(f) && f.winner_team_id && f.winner_team_id !== t.team_id);
+    const hasLater = inDraw.some(isKnockout);
+    const groupGames = own.filter((f) => !isKnockout(f));
+    const pool = groupGames[0]?.pool_number ?? null;
+    const groupDone = groupGames.length > 0 && inDraw.filter((f) => !isKnockout(f) && f.pool_number === pool).every((f) => f.locked_at);
+    const inLater = own.some(isKnockout);
+    // Only call a group exit once the first knockout round has every slot filled.
+    const firstKo = inDraw.filter(isKnockout);
+    const minRank = Math.min(...firstKo.map(stageRank));
+    const slotsFilled = firstKo.length > 0 && firstKo.filter((f) => stageRank(f) === minRank).every((f) => f.home_team_id && f.away_team_id);
+    const drawDone = inDraw.length > 0 && inDraw.every((f) => f.locked_at);
+    let status: SportTeamStatus = 'in';
+    if (final?.winner_team_id === t.team_id) status = 'champion';
+    else if (lostKnockout || (hasLater && groupDone && slotsFilled && !inLater) || (final && drawDone)) status = 'out';
+    else if (drawDone) status = 'finished';
+    t.status = status;
+  }
+  const statusOfTeam = new Map([...teams.values()].map((t) => [t.team_id, t.status]));
+  const alive = (teamId: string | null) => { const st = teamId ? statusOfTeam.get(teamId) : undefined; return st === 'in' || st === 'champion'; };
+
+  // ---- draws: how far each has got, and who won it ------------------------------
+  const drawRows: SportStatsDraw[] = draws.map((d) => {
+    const mine = matches.filter((f) => f.draw_id === d.id);
+    const done = mine.filter((f) => f.locked_at);
+    const furthest = top(done, stageRank);
+    const final = done.filter((f) => f.round === KNOCKOUT_ROUND.final).sort((a, b) => b.stage_sequence - a.stage_sequence)[0];
+    const third = done.find((f) => f.round === THIRD_PLACE_ROUND);
+    const loser = (f: Fx) => (f.winner_team_id === f.home_team_id ? f.away_team_id : f.home_team_id);
+    return {
+      draw_id: d.id, name: d.name, total: mine.length, locked: done.length,
+      stage: furthest ? (isKnockoutRound(furthest.round) ? furthest.round : GROUP_STAGE) : null,
+      complete: mine.length > 0 && done.length === mine.length,
+      final: final ? ref(final) : null,
+      champion: final?.winner_team_id ? name(final.winner_team_id) : null,
+      runner_up: final?.winner_team_id ? name(loser(final)) : null,
+      third: third?.winner_team_id ? name(third.winner_team_id) : null,
+    };
+  });
+
+  // ---- players: boards, single-match bests, sport totals -------------------------
+  const metrics = spec ? countable(sport) : [];
+  const perPlayer = new Map<string, { user_id: string; name: string; team: string | null; bags: Record<string, number>[] }>();
+  const lineBags = lines.map((l) => {
+    const bag: Record<string, number> = { ...((l.stats ?? {}) as Record<string, number>), matches: 1, wins: l.outcome === 'won' ? 1 : 0 };
+    const e = perPlayer.get(l.user_id) ?? { user_id: l.user_id, name: l.name, team: l.team, bags: [] };
+    e.bags.push(bag); perPlayer.set(l.user_id, e);
+    return { l, bag };
+  });
+  const folded = spec ? [...perPlayer.values()].map((p) => ({ p, bag: foldCareerStats(spec, p.bags) })) : [];
+
+  const boards: EventStatsBoard[] = metrics.filter((m) => m.higherIsBetter !== false).map((m) => ({
+    key: m.key, label: m.label, short: m.short, percent: false, unit: m.unit ?? null,
+    leaders: folded.filter(({ bag }) => (bag[m.key] ?? 0) > 0)
+      .sort((a, b) => b.bag[m.key] - a.bag[m.key] || a.p.name.localeCompare(b.p.name))
+      .slice(0, EVENT_STATS_LEADERS)
+      .map(({ p, bag }) => ({ user_id: p.user_id, name: p.name, team: p.team, value: bag[m.key], matches: bag.matches ?? p.bags.length })),
+  })).filter((b) => b.leaders.length > 0);
+
+  const fixtureById = new Map(locked.map((f) => [f.id, f]));
+  const bests: SportStatsBest[] = [];
+  for (const m of metrics) {
+    // A one-match best only means something for a counted stat, not for wins or a running max.
+    if (m.higherIsBetter === false || m.key === 'wins' || m.aggregate !== 'sum') continue;
+    const k = m.sourceKey ?? m.key;
+    const best = lineBags.reduce<{ l: Line; v: number } | null>((acc, { l, bag }) => ((bag[k] ?? 0) > (acc?.v ?? 0) ? { l, v: bag[k] } : acc), null);
+    if (!best || best.v <= 1) continue;
+    const f = fixtureById.get(best.l.fixture_id);
+    const opp = f ? (best.l.team_id === f.home_team_id ? f.away_team_id : f.home_team_id) : null;
+    bests.push({ key: m.key, label: m.label, value: best.v, name: best.l.name, team: best.l.team, opponent: opp ? name(opp) : null, date: f?.scheduled_at?.toISOString().slice(0, 10) ?? null });
+  }
+
+  // ---- headline stat: scorers, milestones, Player of the Tournament --------------
+  const head = metrics.find((m) => m.higherIsBetter !== false && m.aggregate === 'sum' && m.key !== 'wins') ?? null;
+  const awardsOf = new Map(awardRows.map((a) => [a.user_id, a.n]));
+  const hk = head ? head.sourceKey ?? head.key : '';
+  const milestoneKeys = metrics.map((m) => m.key).filter((k) => SPORT_MILESTONES[k]);
+  const milestones: SportStatsMilestone[] = [];
+  for (const { l, bag } of lineBags) {
+    for (const k of milestoneKeys) {
+      const { name: label, min } = SPORT_MILESTONES[k];
+      if ((bag[k] ?? 0) < min) continue;
+      const f = fixtureById.get(l.fixture_id);
+      const opp = f ? (l.team_id === f.home_team_id ? f.away_team_id : f.home_team_id) : null;
+      milestones.push({ name: label, user_id: l.user_id, player: l.name, team: l.team, value: bag[k], opponent: opp ? name(opp) : null, round: f?.round ?? null, date: f?.scheduled_at?.toISOString().slice(0, 10) ?? null });
+    }
+  }
+  milestones.sort((a, b) => b.value - a.value || a.player.localeCompare(b.player));
+
+  const scorers: SportStatsScorer[] = []; const pott: SportStatsPott[] = [];
+  for (const p of perPlayer.values()) {
+    const own = lineBags.filter((x) => x.l.user_id === p.user_id);
+    const stat = head ? own.reduce((n, x) => n + (x.bag[hk] ?? 0), 0) : 0;
+    const played = new Set(own.map((x) => x.l.fixture_id)).size;
+    const stillIn = own.some((x) => alive(x.l.team_id));
+    if (head && stat > 0) scorers.push({ user_id: p.user_id, name: p.name, team: p.team, value: stat, matches: played, per_match: Math.round((stat / played) * 100) / 100, still_in: stillIn });
+    const knockout = head ? own.filter((x) => { const f = fixtureById.get(x.l.fixture_id); return !!f && isKnockout(f); }).reduce((n, x) => n + (x.bag[hk] ?? 0), 0) : 0;
+    const ms = milestones.filter((m) => m.user_id === p.user_id).length;
+    const awards = awardsOf.get(p.user_id) ?? 0;
+    const index = stat + knockout * SPORT_POTT_WEIGHTS.knockout;
+    if (stat > 0) pott.push({ user_id: p.user_id, name: p.name, team: p.team, stat, knockout, milestones: ms, awards, still_in: stillIn, index });
+  }
+  scorers.sort((a, b) => b.value - a.value || a.matches - b.matches || a.name.localeCompare(b.name));
+  pott.sort((a, b) => b.index - a.index || b.stat - a.stat || a.name.localeCompare(b.name));
+
+  // ---- by round, top matches, still to play ----------------------------------------
+  const stageOf = (f: Fx) => (isKnockoutRound(f.round) ? f.round! : GROUP_STAGE);
+  const scoredIds = new Set(scored.map((f) => f.id));
+  const rounds = new Map<string, { stage: string; matches: number; scored: number; rank: number; n: number }>();
+  for (const f of locked) {
+    const st = stageOf(f);
+    const r = rounds.get(st) ?? { stage: st, matches: 0, scored: 0, rank: stageRank(f), n: 0 };
+    r.matches += 1;
+    if (scoredIds.has(f.id)) { r.scored += sum(f); r.n += 1; }
+    rounds.set(st, r);
+  }
+  const byRound: SportStatsRound[] = [...rounds.values()].sort((a, b) => a.rank - b.rank)
+    .map((r) => ({ stage: r.stage, matches: r.matches, scored: r.scored, per_match: r.n ? Math.round((r.scored / r.n) * 10) / 10 : null }));
+  const groundName = new Map(grounds.map((g) => [g.id, g.name]));
+  const side = (id: string | null, slot: string | null) => (id ? name(id) : slot || 'TBD');
+  const remaining: SportStatsUpcoming[] = matches.filter((f) => !f.locked_at && !PLAYED.has(f.status))
+    .sort((a, b) => (a.scheduled_at?.getTime() ?? Infinity) - (b.scheduled_at?.getTime() ?? Infinity))
+    .slice(0, SPORT_REMAINING_ROWS)
+    .map((f) => {
+      const live = f.status === 'live' || !!f.live_started_at;
+      return {
+        fixture_id: f.id, draw: drawName.get(f.draw_id) ?? '', round: f.round,
+        home: side(f.home_team_id, f.home_slot_label), away: side(f.away_team_id, f.away_slot_label),
+        at: f.scheduled_at?.toISOString() ?? null, ground: f.venue_ground_id ? groundName.get(f.venue_ground_id) ?? null : null,
+        live, score: live && f.home_score != null && f.away_score != null ? `${f.home_score}-${f.away_score}` : null,
+      };
+    });
+  const shootoutFixtures = new Set(lineBags.filter(({ bag }) => (bag.shootout_scored ?? 0) + (bag.shootout_missed ?? 0) > 0).map(({ l }) => l.fixture_id));
+
+  const totals: SportStatsTotal[] = []; const faults: SportStatsTotal[] = [];
+  for (const m of metricsFor(sport)) {
+    if (m.hidden || m.percent || m.formula || m.aggregate !== 'sum' || SKIP.has(m.key)) continue;
+    const k = m.sourceKey ?? m.key;
+    const value = lineBags.reduce((n, { bag }) => n + (typeof bag[k] === 'number' ? bag[k] : 0), 0);
+    if (value > 0) (m.higherIsBetter === false ? faults : totals).push({ key: m.key, label: m.label, short: m.short, value });
+  }
+
+  return {
+    sport_id: sportId, name: sport, icon: draws[0].icon, family, score_noun: noun,
+    total: matches.length, locked: locked.length, awaiting_lock: matches.filter((f) => !f.locked_at && PLAYED.has(f.status)).length,
+    facts: {
+      matches: locked.length,
+      scored: total,
+      per_match: scored.length ? Math.round((total / scored.length) * 10) / 10 : null,
+      draws: locked.filter((f) => f.status !== 'walkover' && !f.winner_team_id).length,
+      walkovers: locked.filter((f) => f.status === 'walkover').length,
+      close: scored.filter((f) => f.winner_team_id && margin(f) <= SPORT_STATS_CLOSE_MARGIN).length,
+      clean_sheets: goalSport ? [...teams.values()].reduce((n, t) => n + t.clean_sheets, 0) : null,
+      scorers: scorers.length,
+      milestones: milestones.length,
+      shootouts: metrics.some((m) => m.key === 'shootout_scored') ? shootoutFixtures.size : null,
+      still_in: [...teams.values()].filter((t) => t.status === 'in').length,
+    },
+    biggest_win: (() => { const f = top(scored.filter((x) => x.winner_team_id), margin); return f ? ref(f) : null; })(),
+    highest_scoring: (() => { const f = top(scored, sum); return f ? ref(f) : null; })(),
+    draws: drawRows,
+    teams: [...teams.values()].sort((a, b) => b.won - a.won || (b.scored - b.conceded) - (a.scored - a.conceded) || b.scored - a.scored || a.label.localeCompare(b.label)),
+    boards, bests, totals, faults,
+    headline: head ? { key: head.key, label: head.label, short: head.short } : null,
+    milestone_name: milestoneKeys.length === 1 ? SPORT_MILESTONES[milestoneKeys[0]].name : milestoneKeys.length ? 'Milestones' : null,
+    milestones,
+    by_round: byRound,
+    top_scoring: [...scored].sort((a, b) => sum(b) - sum(a)).slice(0, SPORT_TOP_MATCHES).map(ref),
+    remaining,
+    scorers,
+    pott: pott.slice(0, SPORT_POTT_ROWS),
+  };
+}

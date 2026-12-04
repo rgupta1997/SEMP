@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Compass, Lock, MapPin } from 'lucide-react';
+import { ArrowRight, Check, Compass, Lock, MapPin, Trophy } from 'lucide-react';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useAuth } from '../lib/auth';
 import { useWorkspace } from '../lib/useWorkspace';
@@ -9,7 +9,8 @@ import { api } from '../lib/api';
 import { useApi, useTableControls, fmtDateRange } from '../lib/hooks';
 import { usePageTitle } from '../lib/pageTitle';
 import { eventStatusLook } from '../lib/eventStatus';
-import { Button, EmptyState, Field, Input, Modal, PillPagination, SearchInput, cn, toast } from '../components/ui';
+import { EmptyState, Input, MODAL_BTN_GHOST, MODAL_FIELD_PILL, Modal, PILL_PICK, PillPagination, SearchInput, cn, toast } from '../components/ui';
+import { MODAL_LABEL } from '../features/organization/ModalParts';
 import { PickList } from '../components/PickList';
 import { ViewTabs } from '../features/schedule/ScheduleParts';
 import { SportFilterButton, SportFilterPanel, useSportIcon, useSportOptions } from '../features/personal/SportFilter';
@@ -113,8 +114,23 @@ function ApplyModal({ championship, onClose }: { championship: Championship; onC
   };
 
   return (
-    <Modal title={`Participate in ${championship.name}`} onClose={onClose}>
-      <p className="mb-3 text-sm text-slate-500 dark:text-slate-400">Apply as one of your organizations, or create a new one to compete under.</p>
+    <Modal title={`Participate in ${championship.name}`} onClose={onClose}
+      bannerTone={PERSONAL_NAVY}
+      banner={(
+        <span className="flex min-w-0 items-center gap-3 text-white">
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[var(--accent)] text-slate-950"><Trophy size={17} aria-hidden /></span>
+          <span className="min-w-0">
+            <span className="block truncate text-base font-black leading-tight">Participate in {championship.name}</span>
+            <span className="block text-xs text-white/60">Apply as one of your organizations, or create one to compete under.</span>
+          </span>
+        </span>
+      )}
+      footer={(
+        <div className="flex w-full justify-end gap-2">
+          <button type="button" className={MODAL_BTN_GHOST} onClick={onClose}>Cancel</button>
+          <button type="button" className={cn(PILL_TEAL, 'disabled:opacity-60')} disabled={busy} onClick={submit}><Check size={14} aria-hidden />{busy ? 'Submitting…' : 'Apply to participate'}</button>
+        </div>
+      )}>
       {myOrgs.length > 0 && (
         <div className="mb-3">
           <ViewTabs size="sm" value={mode} onChange={setMode}
@@ -122,21 +138,20 @@ function ApplyModal({ championship, onClose }: { championship: Championship; onC
         </div>
       )}
       {mode === 'pick' ? (
-        <Field label="Apply as">
-          <PickList value={orgId} onChange={setOrgId} ariaLabel="Apply as"
+        <div>
+          <span className={MODAL_LABEL}>Apply as</span>
+          <PickList value={orgId} onChange={setOrgId} ariaLabel="Apply as" className={PILL_PICK}
             options={myOrgs.map((m) => ({ value: m.organization_id, label: m.organization?.name ?? 'Organisation' }))} />
-        </Field>
+        </div>
       ) : (
         <>
-          <Field label="Organization name"><Input value={newName} autoFocus onChange={(e) => setNewName(e.target.value)} placeholder="e.g. Rohit Sports Club" /></Field>
-          <Field label="City (optional)"><Input value={newCity} onChange={(e) => setNewCity(e.target.value)} placeholder="Mumbai" /></Field>
+          <div className="space-y-3">
+            <label className="block"><span className={MODAL_LABEL}>Organization name</span><Input className={MODAL_FIELD_PILL} value={newName} autoFocus onChange={(e) => setNewName(e.target.value)} placeholder="e.g. Rohit Sports Club" /></label>
+            <label className="block"><span className={MODAL_LABEL}>City (optional)</span><Input className={MODAL_FIELD_PILL} value={newCity} onChange={(e) => setNewCity(e.target.value)} placeholder="Mumbai" /></label>
+          </div>
         </>
       )}
-      {error && <p className="mb-2 text-sm text-rose-600 dark:text-rose-400">{error}</p>}
-      <div className="flex justify-end gap-2">
-        <Button variant="ghost" onClick={onClose}>Cancel</Button>
-        <Button disabled={busy} onClick={submit}>{busy ? 'Submitting…' : 'Apply to participate'}</Button>
-      </div>
+      {error && <p className="mt-3 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-700 dark:bg-rose-500/10 dark:text-rose-300">{error}</p>}
     </Modal>
   );
 }

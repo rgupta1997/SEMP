@@ -11,6 +11,10 @@ import { BusinessRuleError, NotFoundError } from '../../shared/errors.js';
 import { AUDIT_ACTIONS, audit } from '../iam/audit.service.js';
 import { readStandings, readStandingsBreakdown, recomputeStandingsAtomic, countCompletedMatches } from './standings.service.js';
 import { readTitleTally } from './title-tally.service.js';
+import { readEventStats } from './event-stats.service.js';
+import { readSportStats } from './event-sport-stats.service.js';
+import { readOrgStats } from './event-org-stats.service.js';
+import { readPlayerStats } from './event-player-stats.service.js';
 import { assertEventCapability, capabilityForScheme } from '../billing/event-plan.js';
 
 // Standings = materialized org-level tables (read) + editable scoring rules (write).
@@ -39,6 +43,26 @@ export function makeStandingsRouter(prisma: Prisma): Router {
   // title total and what it pays; plus each event's own standing.
   router.get('/:id/title-tally', asyncHandler(async (req, res) => {
     res.json(await readTitleTally(prisma, req.params.id));
+  }));
+
+  // Event statistics: read-only like standings, filling in as results are locked.
+  router.get('/:id/stats', asyncHandler(async (req, res) => {
+    res.json(await readEventStats(prisma, req.params.id));
+  }));
+
+  // One sport in depth, loaded when the Sports tab opens it.
+  router.get('/:id/stats/sports/:sportId', asyncHandler(async (req, res) => {
+    res.json(await readSportStats(prisma, req.params.id, req.params.sportId));
+  }));
+
+  // One contingent (unit, else organisation) in depth.
+  router.get('/:id/stats/organisations/:entityId', asyncHandler(async (req, res) => {
+    res.json(await readOrgStats(prisma, req.params.id, req.params.entityId));
+  }));
+
+  // One player in depth: sport totals with ranks, and their match log.
+  router.get('/:id/stats/players/:userId', asyncHandler(async (req, res) => {
+    res.json(await readPlayerStats(prisma, req.params.id, req.params.userId));
   }));
 
   // Per-event breakdown for one org in a scope: which draws contributed how many points

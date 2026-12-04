@@ -33,7 +33,7 @@ const PTS_CELL = 'py-2 pl-2 pr-5 text-center';
 const NUM = 'px-2 py-2 text-center tabular-nums';
 /** Points, the column people read first. */
 export function Pts({ v }: { v: number }) {
-  return <span className="inline-grid min-w-8 place-items-center rounded-md bg-brand-50 px-1.5 py-0.5 text-[13px] font-black tabular-nums text-brand-700 dark:bg-brand-500/15 dark:text-brand-200">{formatPoints(v)}</span>;
+  return <span className="inline-grid min-w-8 place-items-center rounded-md bg-brand-600 px-1.5 py-0.5 text-[13px] font-black tabular-nums text-white shadow-sm dark:bg-brand-500">{formatPoints(v)}</span>;
 }
 
 // Group / league tables of one draw, ranked exactly as advancement and the overall

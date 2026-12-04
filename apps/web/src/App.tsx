@@ -21,6 +21,7 @@ import { EventSetupPage } from './pages/organiser/EventSetupPage';
 import { SchedulePage } from './pages/organiser/SchedulePage';
 import { ResultsPage } from './pages/organiser/ResultsPage';
 import { StandingsPage } from './pages/organiser/StandingsPage';
+import { EventStatsPage } from './pages/organiser/EventStatsPage';
 import { EventSettingsPage } from './pages/organiser/EventSettingsPage';
 import { EventCommunicationsPage } from './pages/organiser/EventCommunicationsPage';
 import { EventAwardsPage } from './pages/organiser/EventAwardsPage';
@@ -149,6 +150,7 @@ function AuthenticatedRoutes() {
           <Route path="schedule" element={<SchedulePage />} />
           <Route path="results" element={<ResultsPage />} />
           <Route path="standings" element={<StandingsPage />} />
+          <Route path="stats" element={<EventStatsPage />} />
           <Route path="communications" element={<EventCommunicationsPage />} />
           <Route path="awards" element={<EventAwardsPage />} />
           <Route path="certificates" element={<EventCertificatesPage />} />

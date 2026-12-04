@@ -322,8 +322,10 @@ export function MembersPage({ embedded, orgId: orgIdProp }: { embedded?: boolean
     return (
       <ul className="flex flex-col gap-1.5">
         {held.map((g) => (
-          <li key={g.id} className={cn('flex flex-wrap items-center gap-1.5 rounded-xl px-2 py-1.5 ring-1',
+          <li key={g.id} className={cn('flex items-center gap-2 rounded-xl px-2 py-1.5 ring-1',
             g.status === 'SUSPENDED' ? 'bg-slate-50/70 ring-slate-200 dark:bg-slate-800/30 dark:ring-slate-700' : 'bg-white ring-slate-200 dark:bg-slate-900 dark:ring-slate-700')}>
+            {/* Role, scope and status wrap together on the left; the actions stay centred on the right. */}
+            <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
             <span className={cn(PILL, 'bg-brand-50 text-brand-700 ring-brand-200 dark:bg-brand-500/15 dark:text-brand-200 dark:ring-brand-500/30',
               g.status === 'SUSPENDED' && 'opacity-60')}>
               <ShieldCheck size={11} aria-hidden />{g.role?.name}
@@ -335,9 +337,10 @@ export function MembersPage({ embedded, orgId: orgIdProp }: { embedded?: boolean
             <span className={cn(PILL, GRANT_PILL[g.status])}>
               <span className="h-1.5 w-1.5 rounded-full bg-current opacity-70" aria-hidden />{titleCase(g.status)}
             </span>
+            </span>
             {canManageRoles && (
               // Suspend/Restore and Remove joined into one pill.
-              <span className="ml-auto inline-flex shrink-0 overflow-hidden rounded-full bg-white shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700">
+              <span className="inline-flex shrink-0 overflow-hidden rounded-full bg-white shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:ring-slate-700">
                 <button
                   type="button"
                   disabled={archived} title={archivedTitle}

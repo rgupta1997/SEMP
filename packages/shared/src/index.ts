@@ -60,3 +60,4 @@ export * from './net-stats.js';
 export * from './rally-points.js';
 export * from './undo-trail.js';
 export * from './event-photos.js';
+export * from './event-stats.js';
