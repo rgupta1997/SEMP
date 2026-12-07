@@ -303,7 +303,7 @@ export function PillButton({ icon: Icon, children, onClick, disabled, title, ton
     // Disabled stays hoverable (no pointer-events-none), so its title explains why.
     <button type="button" onClick={onClick} disabled={disabled} title={title}
       aria-label={compactOnPhone && typeof children === 'string' ? children : undefined}
-      className={cn('inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 text-[13px] font-semibold shadow-sm transition', compactOnPhone && 'max-sm:h-8 max-sm:w-8 max-sm:justify-center max-sm:px-0',
+      className={cn('relative inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 text-[13px] font-semibold shadow-sm transition', compactOnPhone && 'max-sm:h-8 max-sm:w-8 max-sm:justify-center max-sm:px-0',
         ' focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none',
         tone === 'primary'
           ? 'border-brand-600 bg-brand-600 text-white hover:bg-brand-700 dark:border-brand-500 dark:bg-brand-500'
@@ -373,12 +373,13 @@ export function SportChips({ sports, value, onChange, allLabel = 'All sports', a
     const toggle = () => onChange(!id ? [] : active ? value.filter((v) => v !== id) : [...value, id]);
     return (
       <button key={id || 'all'} type="button" aria-pressed={active} onClick={toggle} title={label}
-        className={cn('flex shrink-0 items-center gap-2 rounded-full border px-3 py-1.5 text-sm font-semibold shadow-sm transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400',
+        className={cn('relative flex shrink-0 items-center gap-2 rounded-full border px-3 py-1.5 text-sm font-semibold shadow-sm transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400',
           active
             ? 'border-brand-600 bg-brand-600 text-white dark:border-brand-500 dark:bg-brand-500'
             : 'border-slate-200 bg-white text-slate-700 hover:border-brand-300 hover:text-brand-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-brand-500/50 dark:hover:text-brand-300')}>
         <span className="text-base leading-none" aria-hidden>{icon}</span>
-        {/* Phones: a sport is its icon; the name stays for screen readers and the tooltip. */}
+        {/* Phones: a sport is its icon; the name stays for screen readers and the tooltip.
+            `relative` on the chip keeps that hidden name inside the scrolling row, not the page. */}
         <span className={cn(id && 'max-sm:sr-only')}>{label}</span>
         {live > 0
           ? <span className={cn('flex items-center gap-1 rounded-full px-1.5 text-[11px] font-bold', active ? 'bg-white/20 text-white' : 'bg-rose-50 text-rose-600 dark:bg-rose-500/15 dark:text-rose-300')}><LiveDot className="h-1.5 w-1.5" />{live}</span>

@@ -1,19 +1,25 @@
 import {
-  CLEAN_SHEET_NOUNS, EVENT_STATS_LEADERS, KNOCKOUT_ROUND, SPORT_MILESTONES, SPORT_POTT_ROWS, SPORT_POTT_WEIGHTS, SPORT_REMAINING_ROWS,
+  CLEAN_SHEET_NOUNS, EVENT_STATS_LEADERS, KNOCKOUT_ROUND, SPORT_MILESTONES, SPORT_POTT_ROWS, SPORT_POTT_WEIGHTS, SPORT_REMAINING_ROWS, STATS_MIRROR_KEY,
   SPORT_STATS_CLOSE_MARGIN, SPORT_STATS_SKIP_KEYS, SPORT_TOP_MATCHES, THIRD_PLACE_ROUND,
-  foldCareerStats, isKnockoutRound, knockoutRoundSize, metricsFor, scoreNounFor, statSpecFor,
-  type EventStatsBoard, type SportStats, type SportStatsBest, type SportStatsDraw, type SportStatsMatch, type SportStatsTeam,
+  foldCareerStats, isKnockoutRound, isStatsMatch, knockoutRoundSize, metricsFor, scoreNounFor, statSpecFor,
+  type EventStatsBoard, type SportStats, type SportStatsBest, type SportStatsDraw, type SportStatsMatch,
   type SportStatsMilestone, type SportStatsPott, type SportStatsRound, type SportStatsScorer, type SportStatsTotal, type SportStatsUpcoming,
-  type SportTeamStatus, type StatMetric,
+  type EventStatsRecord, type StatMetric,
+  NO_MATCH_BESTS_FAMILIES,
 } from '@semp/shared';
 import type { Db } from '../../infra/prisma.js';
 import { NotFoundError } from '../../shared/errors.js';
+
+// Per-team record, used here only: clean sheets, who is still in, and which players are alive.
+type SportTeamStatus = 'champion' | 'in' | 'out' | 'finished';
+interface SportStatsTeam extends EventStatsRecord {
+  team_id: string; label: string; draw: string; scored: number; conceded: number; clean_sheets: number; status: SportTeamStatus;
+}
 import { TEAM_LABEL, WINS_BOARD_FAMILIES } from './event-stats.service.js';
 
 // One sport in depth for the Stats page. Same rule as the overview: only LOCKED
 // fixtures count, so every figure here is official and grows as results land.
 
-const NOT_A_MATCH = new Set(['bye', 'cancelled']);
 const PLAYED = new Set(['completed', 'walkover']);
 const SKIP = new Set<string>(SPORT_STATS_SKIP_KEYS);
 const GROUP_STAGE = 'Group stage';
@@ -33,6 +39,36 @@ export function countable(sport: string): StatMetric[] {
     && (!SKIP.has(m.key) || (m.key === 'wins' && WINS_BOARD_FAMILIES.has(family))));
   // Headline stats lead, in registry order; the rest follow.
   return [...ok.filter((m) => m.headline), ...ok.filter((m) => !m.headline)];
+}
+
+/** Stats that can make a one-match best: a player's own counted stat, not wins, a running max or a side's tally. */
+export function bestMetricsFor(sport: string): StatMetric[] {
+  const family = statSpecFor(sport)?.family;
+  if (!family || NO_MATCH_BESTS_FAMILIES.has(family)) return [];
+  return countable(sport).filter((m) => m.higherIsBetter !== false && m.key !== 'wins' && m.aggregate === 'sum' && !m.side);
+}
+
+/** One player's line in one match, as the bests card reads it. */
+export interface BestLine { user_id: string; name: string; team: string | null; bag: Record<string, number>; at: Date | null; opponent: string | null }
+
+/** The top one-match figure per stat. Everyone level on it is listed, earliest match first, each player once. */
+export function matchBests(sport: string, lines: BestLine[]): SportStatsBest[] {
+  const out: SportStatsBest[] = [];
+  const matchOf = (l: BestLine) => ({ opponent: l.opponent, date: l.at?.toISOString().slice(0, 10) ?? null });
+  for (const m of bestMetricsFor(sport)) {
+    const k = m.sourceKey ?? m.key;
+    const top = Math.max(0, ...lines.map((l) => l.bag[k] ?? 0));
+    if (top <= 1) continue;
+    const at = lines.filter((l) => l.bag[k] === top)
+      .sort((a, b) => (a.at?.getTime() ?? 0) - (b.at?.getTime() ?? 0) || a.name.localeCompare(b.name));
+    const holders = at.filter((l, i) => at.findIndex((x) => x.user_id === l.user_id) === i);
+    const best = holders[0];
+    out.push({
+      key: m.key, label: m.label, value: top, user_id: best.user_id, name: best.name, team: best.team, ...matchOf(best),
+      level: holders.slice(1).map((l) => ({ user_id: l.user_id, name: l.name, team: l.team, ...matchOf(l) })),
+    });
+  }
+  return out;
 }
 
 const isKnockout = (f: { round: string | null; stage_sequence: number }) => isKnockoutRound(f.round) || f.stage_sequence > 1;
@@ -98,7 +134,7 @@ export async function readSportStats(db: Db, championshipId: string, sportId: st
   const label = new Map(entries.map((e) => [e.team_id, e.label]));
   const name = (id: string | null) => (id ? label.get(id) ?? 'TBD' : 'TBD');
 
-  const matches = fixtures.filter((f) => !NOT_A_MATCH.has(f.status));
+  const matches = fixtures.filter((f) => isStatsMatch(f, sport));
   const locked = matches.filter((f) => f.locked_at);
   const scored = locked.filter((f) => f.status !== 'walkover' && f.home_score != null && f.away_score != null);
   const ref = (f: Fx): SportStatsMatch => ({
@@ -195,17 +231,12 @@ export async function readSportStats(db: Db, championshipId: string, sportId: st
   })).filter((b) => b.leaders.length > 0);
 
   const fixtureById = new Map(locked.map((f) => [f.id, f]));
-  const bests: SportStatsBest[] = [];
-  for (const m of metrics) {
-    // A one-match best only means something for a counted stat, not for wins or a running max.
-    if (m.higherIsBetter === false || m.key === 'wins' || m.aggregate !== 'sum') continue;
-    const k = m.sourceKey ?? m.key;
-    const best = lineBags.reduce<{ l: Line; v: number } | null>((acc, { l, bag }) => ((bag[k] ?? 0) > (acc?.v ?? 0) ? { l, v: bag[k] } : acc), null);
-    if (!best || best.v <= 1) continue;
-    const f = fixtureById.get(best.l.fixture_id);
-    const opp = f ? (best.l.team_id === f.home_team_id ? f.away_team_id : f.home_team_id) : null;
-    bests.push({ key: m.key, label: m.label, value: best.v, name: best.l.name, team: best.l.team, opponent: opp ? name(opp) : null, date: f?.scheduled_at?.toISOString().slice(0, 10) ?? null });
-  }
+  const bests = matchBests(sport, lineBags.map(({ l, bag }) => {
+    const f = fixtureById.get(l.fixture_id);
+    const opp = f ? (l.team_id === f.home_team_id ? f.away_team_id : f.home_team_id) : null;
+    return { user_id: l.user_id, name: l.name, team: l.team, bag, at: f?.scheduled_at ?? null, opponent: opp ? name(opp) : null };
+  }));
+  const bests_possible = bestMetricsFor(sport).length > 0;
 
   // ---- headline stat: scorers, milestones, Player of the Tournament --------------
   const head = metrics.find((m) => m.higherIsBetter !== false && m.aggregate === 'sum' && m.key !== 'wins') ?? null;
@@ -234,11 +265,15 @@ export async function readSportStats(db: Db, championshipId: string, sportId: st
     const knockout = head ? own.filter((x) => { const f = fixtureById.get(x.l.fixture_id); return !!f && isKnockout(f); }).reduce((n, x) => n + (x.bag[hk] ?? 0), 0) : 0;
     const ms = milestones.filter((m) => m.user_id === p.user_id).length;
     const awards = awardsOf.get(p.user_id) ?? 0;
-    const index = stat + knockout * SPORT_POTT_WEIGHTS.knockout;
-    if (stat > 0) pott.push({ user_id: p.user_id, name: p.name, team: p.team, stat, knockout, milestones: ms, awards, still_in: stillIn, index });
+    const index = (stat - knockout) * SPORT_POTT_WEIGHTS.group + knockout * SPORT_POTT_WEIGHTS.knockout;
+    if (stat > 0) pott.push({ user_id: p.user_id, name: p.name, team: p.team, stat, knockout, milestones: ms, awards, still_in: stillIn, index, matches: played, rank: 0 });
   }
   scorers.sort((a, b) => b.value - a.value || a.matches - b.matches || a.name.localeCompare(b.name));
-  pott.sort((a, b) => b.index - a.index || b.stat - a.stat || a.name.localeCompare(b.name));
+  // Index, then more awards, then fewer matches; a name only orders players who stay level.
+  const pottKey = (p: SportStatsPott) => [-p.index, -p.awards, p.matches];
+  const byKey = (a: SportStatsPott, b: SportStatsPott) => pottKey(a).reduce((d, v, i) => d || v - pottKey(b)[i], 0);
+  pott.sort((a, b) => byKey(a, b) || a.name.localeCompare(b.name));
+  pott.forEach((p, i) => { p.rank = i > 0 && byKey(pott[i - 1], p) === 0 ? pott[i - 1].rank : i + 1; });
 
   // ---- by round, top matches, still to play ----------------------------------------
   const stageOf = (f: Fx) => (isKnockoutRound(f.round) ? f.round! : GROUP_STAGE);
@@ -271,7 +306,7 @@ export async function readSportStats(db: Db, championshipId: string, sportId: st
 
   const totals: SportStatsTotal[] = []; const faults: SportStatsTotal[] = [];
   for (const m of metricsFor(sport)) {
-    if (m.hidden || m.percent || m.formula || m.aggregate !== 'sum' || SKIP.has(m.key)) continue;
+    if (m.hidden || m.percent || m.formula || m.aggregate !== 'sum' || SKIP.has(m.key) || STATS_MIRROR_KEY.test(m.key)) continue;
     const k = m.sourceKey ?? m.key;
     const value = lineBags.reduce((n, { bag }) => n + (typeof bag[k] === 'number' ? bag[k] : 0), 0);
     if (value > 0) (m.higherIsBetter === false ? faults : totals).push({ key: m.key, label: m.label, short: m.short, value });
@@ -296,8 +331,7 @@ export async function readSportStats(db: Db, championshipId: string, sportId: st
     biggest_win: (() => { const f = top(scored.filter((x) => x.winner_team_id), margin); return f ? ref(f) : null; })(),
     highest_scoring: (() => { const f = top(scored, sum); return f ? ref(f) : null; })(),
     draws: drawRows,
-    teams: [...teams.values()].sort((a, b) => b.won - a.won || (b.scored - b.conceded) - (a.scored - a.conceded) || b.scored - a.scored || a.label.localeCompare(b.label)),
-    boards, bests, totals, faults,
+    boards, bests, bests_possible, totals, faults,
     headline: head ? { key: head.key, label: head.label, short: head.short } : null,
     milestone_name: milestoneKeys.length === 1 ? SPORT_MILESTONES[milestoneKeys[0]].name : milestoneKeys.length ? 'Milestones' : null,
     milestones,
@@ -305,6 +339,7 @@ export async function readSportStats(db: Db, championshipId: string, sportId: st
     top_scoring: [...scored].sort((a, b) => sum(b) - sum(a)).slice(0, SPORT_TOP_MATCHES).map(ref),
     remaining,
     scorers,
-    pott: pott.slice(0, SPORT_POTT_ROWS),
+    // Everyone level with the last row stays in; the card scrolls for them.
+    pott: pott.filter((p) => p.rank <= (pott[SPORT_POTT_ROWS - 1]?.rank ?? Infinity)),
   };
 }

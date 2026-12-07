@@ -1,56 +1,64 @@
-import { useMemo, useState } from 'react';
-import { AlertTriangle, BarChart3, CalendarClock, Crown, Flame, Info, Layers, ListOrdered, Medal, Sigma, Swords, Trophy, Users } from 'lucide-react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { AlertTriangle, BarChart3, Gauge, CalendarCheck, CalendarClock, Check, Crown, Flame, Hourglass, Info, Layers, Medal, Scale, Sigma, Swords, Trophy, Users } from 'lucide-react';
 import {
-  SPORT_CHART_ROWS, SPORT_POTT_WEIGHTS, SPORT_STATS_BOARDS_SHOWN, SPORT_TEAM_STATUS_LABEL,
-  type SportStats, type SportStatsDraw, type SportStatsMatch, type SportTeamStatus,
+  SPORT_POTT_ROWS, SPORT_POTT_WEIGHTS, rateQualifier, SPORT_STATS_BOARDS_SHOWN,
+  type EventStatsOrg, type SportStats, type SportStatsDraw, type SportStatsMatch,
 } from '@semp/shared';
 import { EmptyState, SearchInput, Skeleton, cn } from '../../../components/ui';
 import { useApi } from '../../../lib/hooks';
 import { TeamAvatar } from '../../schedule/ScheduleParts';
 import { RankBadge } from '../../../components/RankBadge';
-import { REC_LOST, REC_WON } from '../../../components/GroupTables';
-import { Board, CARD, CardHead, Figure, HEAD_CELL, LINK_CHIP, MUTED, Meter, ValueBars, cap, num, plural, sharedRanks } from './parts';
+import { Columns, Visual } from './report';
+import { Board, CARD, CardHead, Figure, HEAD_CELL, LINK_CHIP, MUTED, Meter, StarName, ValueBars, cap, num, plural, sharedRanks } from './parts';
 
 // One sport in depth: facts, the Player of the Tournament race, top scorers, records,
-// milestones, scoring by round, every leaderboard, totals, draws, teams and what is left.
+// milestones, scoring by round, every leaderboard, totals, draws and what is left.
 
-const STATUS_TONE: Record<SportTeamStatus, string> = {
-  champion: 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300',
-  in: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300',
-  out: 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400',
-  finished: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300',
-};
-const StatusChip = ({ s }: { s: SportTeamStatus }) => (
-  <span className={cn('inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-bold', STATUS_TONE[s])}>{SPORT_TEAM_STATUS_LABEL[s]}</span>
-);
 const InDot = ({ on }: { on: boolean }) => (on
   ? <span className="whitespace-nowrap rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">In</span>
   : <span className="text-[10px] text-slate-300 dark:text-slate-600">Out</span>);
 const fmtTime = (iso: string) => new Date(iso).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 
-function MatchCard({ title, icon, m, note }: { title: string; icon: React.ReactNode; m: SportStatsMatch | null; note: string }) {
-  const homeWon = m ? m.home_score > m.away_score : false;
-  const awayWon = m ? m.away_score > m.home_score : false;
+const fmtDay = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+
+/** The most one-sided result, read like a result poster: winner left, margin as the headline, share bar for how lopsided. */
+function BiggestWin({ m, noun }: { m: SportStatsMatch | null; noun: string }) {
+  const icon = <Swords size={16} />;
+  if (!m) return <section className={CARD}><CardHead icon={icon} title="Biggest win" /><EmptyState bare compact icon={icon} title="Nothing yet" description="Shows once results are locked." /></section>;
+  const homeWon = m.home_score >= m.away_score;
+  const w = homeWon ? { name: m.home, score: m.home_score } : { name: m.away, score: m.away_score };
+  const l = homeWon ? { name: m.away, score: m.away_score } : { name: m.home, score: m.home_score };
+  const margin = w.score - l.score;
+  const one = noun.replace(/s$/, '');
+  const side = (t: { name: string }, won: boolean) => (
+    <span className="flex min-w-0 flex-col items-center gap-1.5 text-center">
+      <span className={cn('rounded-full', won ? 'ring-2 ring-emerald-500 ring-offset-2 ring-offset-white dark:ring-offset-slate-900' : 'opacity-60')}><TeamAvatar name={t.name} short={t.name} /></span>
+      <span className={cn('w-full truncate text-[15px]', won ? 'font-black text-slate-900 dark:text-white' : 'font-semibold text-slate-500 dark:text-slate-400')}>{t.name}</span>
+      <span className={cn('rounded-full px-2 py-px text-[10px] font-bold uppercase tracking-wide', won ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300' : 'text-slate-400')}>{won ? 'Winner' : 'Lost'}</span>
+    </span>
+  );
   return (
-    <section className={CARD}>
-      <CardHead icon={icon} title={title} />
-      {!m ? <EmptyState bare compact icon={icon} title="Nothing yet" description="Shows once results are locked." /> : (
-        <div className="p-4">
-          <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3">
-            <span className="flex min-w-0 flex-col items-center gap-1 text-center">
-              <TeamAvatar name={m.home} short={m.home} />
-              <span className={cn('w-full truncate text-sm', homeWon ? 'font-black text-slate-800 dark:text-slate-100' : 'font-semibold text-slate-500')}>{m.home}</span>
-            </span>
-            <span className="whitespace-nowrap text-2xl font-black tabular-nums text-slate-800 dark:text-slate-100">{num(m.home_score)} <span className="text-slate-300 dark:text-slate-600">-</span> {num(m.away_score)}</span>
-            <span className="flex min-w-0 flex-col items-center gap-1 text-center">
-              <TeamAvatar name={m.away} short={m.away} />
-              <span className={cn('w-full truncate text-sm', awayWon ? 'font-black text-slate-800 dark:text-slate-100' : 'font-semibold text-slate-500')}>{m.away}</span>
-            </span>
-          </div>
-          <p className={cn('mt-3 truncate text-center', MUTED)}>{[m.draw, m.round, m.date].filter(Boolean).join(' · ')}</p>
-          <p className="mt-1 text-center text-[11px] font-semibold text-slate-400">{note}</p>
+    <section className={cn(CARD, 'flex flex-col')}>
+      <CardHead icon={icon} title="Biggest win" action={<span className={cn('ml-auto', MUTED)}>Largest winning margin</span>} />
+      <div className="flex flex-1 flex-col justify-center gap-4 p-4">
+        <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3">
+          {side(w, true)}
+          <span className="flex flex-col items-center gap-1.5">
+            <span className="whitespace-nowrap text-4xl font-black tabular-nums leading-none text-slate-900 dark:text-white">{num(w.score)}<span className="mx-1.5 text-slate-300 dark:text-slate-600">-</span>{num(l.score)}</span>
+            <span className="whitespace-nowrap rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-black text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">+{num(margin)} {margin === 1 ? one : noun}</span>
+          </span>
+          {side(l, false)}
         </div>
-      )}
+        <p className="border-t border-dashed border-slate-200 pt-3 text-center text-sm text-slate-600 dark:border-slate-700 dark:text-slate-300">
+          <b className="font-black text-slate-900 dark:text-white">{w.name}</b> beat {l.name} by {num(margin)} {margin === 1 ? one : noun}
+          {l.score === 0 && <span className="ml-1.5 align-middle text-[10px] font-black uppercase tracking-wide text-emerald-600 dark:text-emerald-400">{/rubber|set|game|frame|board/.test(noun) ? 'Clean sweep' : 'Shutout'}</span>}
+        </p>
+        <ul className="flex flex-wrap justify-center gap-1.5">
+          {[m.draw, m.round, m.date && fmtDay(m.date)].filter(Boolean).map((x) => (
+            <li key={x as string} className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">{x}</li>
+          ))}
+        </ul>
+      </div>
     </section>
   );
 }
@@ -102,33 +110,71 @@ function DrawRow({ d }: { d: SportStatsDraw }) {
 }
 
 /** The race, with its formula spelt out so nobody has to trust a black box. */
+/**
+ * Empty state for a player figure. Before any result is locked it fills in as results land; once results are
+ * locked without counting stats (games, goals), it says only results were entered, e.g. cricket kept elsewhere.
+ */
+function playerEmpty(s: SportStats, icon: React.ReactNode, title: string, description: string) {
+  // Results locked but no counting stats: say so, rather than "yet", which reads like waiting for matches.
+  const resultsOnly = s.locked > 0 && s.scorers.length === 0 && s.totals.length === 0;
+  if (!resultsOnly) return <EmptyState bare compact icon={icon} title={title} description={description} />;
+  const what = s.headline ? s.headline.label.toLowerCase() : 'player stats';
+  const scores = s.boards.length === 0 ? 'final scores were' : 'who won each game was';
+  return (
+    <EmptyState bare compact icon={icon} title={`No ${what} recorded`}
+      description={`${plural(s.locked, 'match', 'matches')} locked, but only ${scores} entered, not ${what}. This fills in when ${s.name} matches are scored in full.`} />
+  );
+}
+
 function PlayerOfTournament({ s, onPlayer }: { s: SportStats; onPlayer?: (id: string) => void }) {
   const h = s.headline;
   const lead = s.pott[0];
   const stat = h?.label.toLowerCase() ?? 'stat';
-  const short = h?.short ?? 'Stat';
   const W = SPORT_POTT_WEIGHTS;
+  // Players level at the cut-off scroll inside a box sized to the first rows.
+  const extra = Math.max(0, s.pott.length - SPORT_POTT_ROWS);
+  const box = useRef<HTMLDivElement>(null);
+  const [boxH, setBoxH] = useState<number>();
+  useLayoutEffect(() => {
+    const last = box.current?.querySelectorAll('tbody tr')[SPORT_POTT_ROWS - 1] as HTMLElement | undefined;
+    setBoxH(extra && last ? last.offsetTop + last.offsetHeight : undefined);
+  }, [extra, s.pott]);
   // Each column and what it adds, read the same way in the legend and each row's breakdown.
+  const pts = (n: number) => `${n} point${n === 1 ? '' : 's'} each`;
+  const times = (n: number) => (n === 1 ? '' : ` ×${n}`);
   const parts: Array<{ col: string; text: string }> = [
-    { col: short, text: `${stat}, 1 point each` },
-    { col: 'KO', text: `${stat} in knockout matches, ${W.knockout} more point${W.knockout === 1 ? '' : 's'} each` },
+    { col: 'Group', text: `${stat} in group and league matches, ${pts(W.group)}` },
+    { col: 'KO', text: `${stat} in knockout matches, ${pts(W.knockout)}` },
   ];
-  const breakdown = (p: SportStats['pott'][number]) => `${num(p.stat)} + ${num(p.knockout * W.knockout)} = ${num(p.index)}`;
+  const group = (p: SportStats['pott'][number]) => p.stat - p.knockout;
+  // When the index is level, say which tie-break gave the lead, so the crown never looks arbitrary.
+  const levelOnIndex = lead ? s.pott.filter((p) => p.index === lead.index && p.rank > 1) : [];
+  const next = levelOnIndex[0];
+  const decider = !lead || !next ? null
+    : `Level on ${num(lead.index)} with ${plural(levelOnIndex.length, 'other')}, ahead on ${next.awards !== lead.awards
+      ? `match awards (${lead.awards} vs ${next.awards})` : `fewer matches (${lead.matches} vs ${next.matches})`}`;
+  // Players level on every tie-break share the crown; nobody wins it on their name.
+  const crown = lead && { user_id: lead.user_id, name: lead.name, team: lead.team, label: 'Index', value: lead.index, matches: lead.matches, level: s.pott.filter((p) => p.rank === 1 && p.user_id !== lead.user_id).map((p) => ({ user_id: p.user_id, name: p.name, team: p.team })) };
+  const breakdown = (p: SportStats['pott'][number]) => `${num(group(p))}${times(W.group)} + ${num(p.knockout)}${times(W.knockout)} = ${num(p.index)}`;
   return (
     <section className={CARD}>
       <CardHead icon={<Crown size={16} />} title="Player of the Tournament" />
-      {!lead ? <EmptyState bare compact icon={<Crown size={22} />} title="No race yet" description="Starts once scored results are locked." /> : (
+      {!lead ? playerEmpty(s, <Crown size={22} />, 'No race yet', 'Starts once scored results are locked.') : (
         <>
-          <button type="button" disabled={!onPlayer} onClick={() => onPlayer?.(lead.user_id)} className="flex w-full items-center gap-3 border-b border-slate-100 bg-amber-50/50 px-4 py-3 text-left dark:border-slate-800 dark:bg-amber-500/5">
+          <div className="group relative flex w-full items-center gap-3 border-b border-slate-100 bg-amber-50/50 px-4 py-3 dark:border-slate-800 dark:bg-amber-500/5">
             <span className="text-2xl" aria-hidden>👑</span>
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-base font-black text-slate-800 dark:text-slate-100">{lead.name}</span>
-              <span className={cn('block truncate', MUTED)}>{[lead.team, `${num(lead.stat)} ${stat}`, lead.awards ? plural(lead.awards, 'award') : null].filter(Boolean).join(' · ')}</span>
+              <StarName star={crown} sport={s.name} stat={`an index of ${num(lead.index)}, ${plural(lead.awards, 'award')} and ${plural(lead.matches, 'match', 'matches')}`}
+                onPlayer={onPlayer ?? (() => {})} showTeam sheetTitle={`Shared Player of the Tournament in ${s.name}`} className="!mt-0 truncate text-base font-black text-slate-800 dark:text-slate-100" />
+              <span className={cn('block truncate', MUTED)}>{crown.level.length ? 'Level on index, awards and matches' : [lead.team, `${num(lead.stat)} ${stat}`, lead.awards ? plural(lead.awards, 'award') : null].filter(Boolean).join(' · ')}</span>
+              {decider && !crown.level.length && (
+                <span className="mt-1 flex items-center gap-1 text-[11px] font-semibold text-amber-700 dark:text-amber-300"><Scale size={12} className="shrink-0" aria-hidden />{decider}</span>
+              )}
             </span>
             <span className="text-right" title={breakdown(lead)}><span className="block text-xl font-black tabular-nums text-amber-700 dark:text-amber-300">{num(lead.index)}</span><span className="text-[10px] font-bold uppercase text-slate-400">Index</span><span className="block text-[10px] tabular-nums text-slate-400">{breakdown(lead)}</span></span>
-          </button>
+          </div>
           <div className="border-b border-slate-100 px-4 py-2.5 dark:border-slate-800">
-            <p className="text-[11px] font-bold text-slate-600 dark:text-slate-300">How the index is worked out: add up the columns.</p>
+            <p className="text-[11px] font-bold text-slate-600 dark:text-slate-300">How the index is worked out: {stat} in knockout matches are worth {W.knockout === 2 * W.group ? 'double' : `${W.knockout} points`}.</p>
             <ul className="mt-1.5 flex flex-wrap gap-1.5">
               {parts.map((x) => (
                 <li key={x.col} className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] text-slate-600 dark:bg-slate-800 dark:text-slate-300">
@@ -137,25 +183,25 @@ function PlayerOfTournament({ s, onPlayer }: { s: SportStats; onPlayer?: (id: st
               ))}
             </ul>
           </div>
-          <div className="overflow-x-auto">
+          <div ref={box} className={cn('relative overflow-x-auto', extra > 0 && 'overflow-y-auto overscroll-contain')} style={{ maxHeight: boxH }}>
             <table className="w-full text-xs">
-              <thead className={HEAD_CELL}>
-                <tr className="text-left"><th className="px-3 py-2">#</th><th className="py-2">Player</th><th className="px-2 py-2 text-right" title={h?.label}>{h?.short ?? 'Stat'}</th><th className="px-2 py-2 text-right" title={`${h?.label} in knockout matches`}>KO</th><th className="px-3 py-2 text-right">Index</th></tr>
+              <thead className={cn(HEAD_CELL, 'sticky top-0 z-10 bg-white dark:bg-slate-900')}>
+                <tr className="text-left"><th className="px-3 py-2">#</th><th className="py-2">Player</th><th className="px-2 py-2 text-right" title={`${h?.label} in group and league matches`}>Group{times(W.group)}</th><th className="px-2 py-2 text-right" title={`${h?.label} in knockout matches`}>KO{times(W.knockout)}</th><th className="px-3 py-2 text-right">Index</th></tr>
               </thead>
               <tbody>
-                {s.pott.map((p, i, all) => (
+                {s.pott.map((p) => (
                   <tr key={p.user_id} className={cn('border-t border-slate-100 dark:border-slate-800', onPlayer && 'cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/40')} onClick={() => onPlayer?.(p.user_id)}>
-                    <td className="px-3 py-2"><RankBadge pos={sharedRanks(all.map((x) => x.index))[i]} /></td>
+                    <td className="px-3 py-2"><RankBadge pos={p.rank} /></td>
                     <td className="max-w-[10rem] py-2"><span className="block truncate font-semibold text-slate-800 dark:text-slate-100">{p.name}</span><span className="block truncate text-[10px] text-slate-400">{p.team}</span></td>
-                    <td className="px-2 py-2 text-right tabular-nums">{num(p.stat)}</td>
-                    <td className="px-2 py-2 text-right tabular-nums text-slate-500">{num(p.knockout)}</td>
+                    <td className="px-2 py-2 text-right tabular-nums">{num(group(p))}</td>
+                    <td className="px-2 py-2 text-right tabular-nums">{num(p.knockout)}</td>
                     <td className="px-3 py-2 text-right font-black tabular-nums text-slate-800 dark:text-slate-100" title={breakdown(p)}>{num(p.index)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          <p className="border-t border-slate-100 px-4 py-2 text-[11px] text-slate-400 dark:border-slate-800">Knockout {stat} count twice. Hover an index to see its sum; equal indexes share a rank.</p>
+          <p className="border-t border-slate-100 px-4 py-2 text-[11px] text-slate-400 dark:border-slate-800">Example: {lead.name} has {num(lead.stat)} {stat}, {num(group(lead))} in groups and {num(lead.knockout)} in knockouts, so {breakdown(lead)}. Ties go to more match awards, then fewer matches; players level on all three share a rank.{extra > 0 && ` ${plural(extra, 'more player')} level at the cut-off: scroll the table.`}</p>
         </>
       )}
     </section>
@@ -195,68 +241,59 @@ function Scorers({ s }: { s: SportStats }) {
   );
 }
 
-function TeamTable({ stats }: { stats: SportStats }) {
-  const goals = stats.facts.clean_sheets != null;
-  const grid = { gridTemplateColumns: `minmax(0,1fr) repeat(4, 2.25rem) repeat(3, 3.25rem)${goals ? ' 2.5rem' : ''} 4.5rem` };
-  const desk = 'hidden items-center gap-x-2 md:grid';
-  const played = stats.teams.filter((t) => t.played);
-  const topAttack = played.length ? Math.max(...played.map((t) => t.scored)) : null;
-  const topDefence = played.length ? Math.min(...played.map((t) => t.conceded)) : null;
-  return (
-    <section className={CARD}>
-      <CardHead icon={<ListOrdered size={16} />} title="Team stats" action={<span className={cn('ml-auto', MUTED)}>{cap(stats.score_noun)} for and against</span>} />
-      <div className={cn(desk, HEAD_CELL, 'px-4 py-2')} style={grid}>
-        <span>Team</span>{['P', 'W', 'D', 'L', 'For', 'Agst', 'Diff'].map((x) => <span key={x} className="text-center">{x}</span>)}{goals && <span className="text-center" title="Clean sheets">CS</span>}<span className="text-center">Status</span>
+/** Shown once nothing is left to play: a completion badge when every result is official, else what still needs the lock. */
+function SportComplete({ s }: { s: SportStats }) {
+  const champions = s.draws.filter((d) => d.champion);
+  if (s.awaiting_lock) {
+    return (
+      <div className="flex items-center gap-3 px-4 py-5">
+        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#fbb315]/15 text-[#b07c00] dark:text-[#fbb315]" aria-hidden><Hourglass size={20} /></span>
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-slate-900 dark:text-white">Every match played</p>
+          <p className={MUTED}>{plural(s.awaiting_lock, 'result')} still awaiting the lock before this sport is complete.</p>
+        </div>
       </div>
-      <ul className="max-h-[32rem] overflow-y-auto">
-        {stats.teams.map((t) => {
-          const diff = t.scored - t.conceded;
-          const tags = [t.played && t.scored === topAttack ? 'Best attack' : null, t.played && t.conceded === topDefence ? 'Best defence' : null].filter(Boolean);
-          return (
-            <li key={`${t.team_id}|${t.draw}`} className="border-t border-slate-100 text-sm dark:border-slate-800">
-              <div className={cn(desk, 'px-4 py-2.5')} style={grid}>
-                <span className="flex min-w-0 items-center gap-2.5">
-                  <TeamAvatar name={t.label} short={t.label} size="sm" />
-                  <span className="min-w-0">
-                    <span className="block truncate font-semibold text-slate-800 dark:text-slate-100">{t.label}</span>
-                    <span className="block truncate text-[11px] text-slate-400">{[t.draw, ...tags].join(' · ')}</span>
-                  </span>
-                </span>
-                <span className="text-center tabular-nums text-slate-500">{t.played}</span>
-                <span className={cn('text-center font-semibold tabular-nums', REC_WON)}>{t.won}</span>
-                <span className="text-center tabular-nums text-slate-500">{t.drawn}</span>
-                <span className={cn('text-center tabular-nums', REC_LOST)}>{t.lost}</span>
-                <span className="text-center tabular-nums text-slate-700 dark:text-slate-200">{num(t.scored)}</span>
-                <span className="text-center tabular-nums text-slate-700 dark:text-slate-200">{num(t.conceded)}</span>
-                <span className={cn('text-center font-bold tabular-nums', diff > 0 ? REC_WON : diff < 0 ? REC_LOST : 'text-slate-500')}>{diff > 0 ? '+' : ''}{num(diff)}</span>
-                {goals && <span className="text-center tabular-nums text-slate-700 dark:text-slate-200">{t.clean_sheets}</span>}
-                <span className="text-center"><StatusChip s={t.status} /></span>
-              </div>
-              <div className="flex items-center gap-2.5 px-3 py-2.5 md:hidden">
-                <TeamAvatar name={t.label} short={t.label} size="sm" />
-                <span className="min-w-0 flex-1">
-                  <span className="flex items-center gap-1.5"><span className="truncate font-semibold text-slate-800 dark:text-slate-100">{t.label}</span><span className="shrink-0 text-[11px] text-slate-400">{t.draw}</span><StatusChip s={t.status} /></span>
-                  <span className="mt-0.5 flex flex-wrap gap-x-2 text-[11px] font-semibold tabular-nums text-slate-500">
-                    <span>P{t.played}</span><span className={REC_WON}>W{t.won}</span><span>D{t.drawn}</span><span className={REC_LOST}>L{t.lost}</span>
-                    <span>{num(t.scored)}:{num(t.conceded)}</span>{goals && <span>CS{t.clean_sheets}</span>}
-                  </span>
-                  {tags.length > 0 && <span className="block text-[11px] font-semibold text-amber-600 dark:text-amber-400">{tags.join(' · ')}</span>}
-                </span>
-                <span className={cn('shrink-0 text-sm font-black tabular-nums', diff > 0 ? REC_WON : diff < 0 ? REC_LOST : 'text-slate-500')}>{diff > 0 ? '+' : ''}{num(diff)}</span>
-              </div>
+    );
+  }
+  return (
+    <div className="relative overflow-hidden bg-gradient-to-br from-[#e0a100]/[0.10] via-white to-white px-5 py-6 dark:from-[#e0a100]/[0.12] dark:via-slate-900 dark:to-slate-900">
+      <div className="flex flex-col items-center text-center sm:flex-row sm:items-center sm:gap-5 sm:text-left">
+        <span className="relative grid h-16 w-16 shrink-0 place-items-center rounded-full bg-[#e0a100] text-white shadow-[0_0_0_4px_rgba(224,161,0,0.18),0_0_0_9px_rgba(224,161,0,0.08)]" aria-hidden>
+          <Trophy size={28} strokeWidth={2.2} />
+          <span className="absolute -bottom-1 -right-1 grid h-6 w-6 place-items-center rounded-full bg-white ring-2 ring-[#e0a100] dark:bg-slate-900"><Check size={13} strokeWidth={3} className="text-[#e0a100]" /></span>
+        </span>
+        <div className="mt-3 min-w-0 sm:mt-0">
+          <p className="text-[10.5px] font-bold uppercase tracking-[0.14em] text-[#9a6f00] dark:text-[#f0c040]">Sport complete</p>
+          <p className="mt-0.5 text-lg font-bold text-slate-900 dark:text-white">{s.name} is in the books</p>
+          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+            All {plural(s.locked, 'match', 'matches')} played and official{champions.length ? ` · ${plural(champions.length, 'title')} decided` : ''}.
+          </p>
+        </div>
+      </div>
+      {champions.length > 0 && (
+        <ul className="mt-5 flex flex-wrap justify-center gap-3 sm:justify-start">
+          {champions.map((d) => (
+            <li key={d.draw_id} className="flex min-w-[10rem] items-center gap-3 rounded-xl bg-white py-2.5 pl-3 pr-5 shadow-sm ring-1 ring-[#e0a100]/45 dark:bg-slate-900 dark:ring-[#e0a100]/35"
+              title={d.runner_up ? `${d.name}: ${d.champion} beat ${d.runner_up}` : `${d.name}: ${d.champion}`}>
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#e0a100]/15" aria-hidden><Crown size={18} className="text-[#e0a100]" /></span>
+              <span className="min-w-0 leading-tight">
+                <span className="block text-[10.5px] font-semibold uppercase tracking-[0.08em] text-slate-500 dark:text-slate-400">{d.name} champion</span>
+                <span className="block truncate text-base font-bold text-slate-900 dark:text-white">{d.champion}</span>
+                {d.runner_up && <span className="block truncate text-[11px] text-slate-500 dark:text-slate-400">beat {d.runner_up}</span>}
+              </span>
             </li>
-          );
-        })}
-      </ul>
-    </section>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 
 function StillToPlay({ s }: { s: SportStats }) {
   return (
     <section className={CARD}>
-      <CardHead icon={<CalendarClock size={16} />} title="Still to play" action={<span className={cn('ml-auto', MUTED)}>{s.total - s.locked - s.awaiting_lock > 0 ? plural(s.total - s.locked - s.awaiting_lock, 'match', 'matches') : ''}</span>} />
-      {s.remaining.length === 0 ? <EmptyState bare compact icon={<CalendarClock size={22} />} title="Nothing left to play" description={s.awaiting_lock ? `${plural(s.awaiting_lock, 'result')} awaiting the lock.` : 'Every match is done.'} /> : (
+      <CardHead icon={s.remaining.length ? <CalendarClock size={16} /> : <CalendarCheck size={16} />} title={s.remaining.length ? 'Still to play' : 'Completion'} action={<span className={cn('ml-auto', MUTED)}>{s.total - s.locked - s.awaiting_lock > 0 ? plural(s.total - s.locked - s.awaiting_lock, 'match', 'matches') : ''}</span>} />
+      {s.remaining.length === 0 ? <SportComplete s={s} /> : (
         <ul className="max-h-96 overflow-y-auto">
           {s.remaining.map((m) => (
             <li key={m.fixture_id} className="flex items-center gap-3 border-t border-slate-100 px-4 py-2.5 first:border-t-0 dark:border-slate-800">
@@ -276,7 +313,94 @@ function StillToPlay({ s }: { s: SportStats }) {
   );
 }
 
-export function SportDetail({ eventId, sportId, onPlayer }: { eventId: string; sportId: string; onPlayer?: (id: string) => void }) {
+/**
+ * Efficiency next to the Player of the Tournament's volume: the headline stat per match played. Only players with
+ * half the busiest player's matches qualify, so one big game can't top it.
+ */
+function PerMatch({ s, stat }: { s: SportStats; stat: string }) {
+  const minMatches = rateQualifier(s.scorers.map((r) => r.matches));
+  const rows = s.scorers.filter((r) => r.matches >= minMatches)
+    .sort((a, b) => b.per_match - a.per_match || b.value - a.value || a.name.localeCompare(b.name));
+  const volume = s.scorers[0];
+  const best = rows[0];
+  const label = stat.toLowerCase();
+  return (
+    <section className={cn(CARD, 'flex flex-col')}>
+      <CardHead icon={<Gauge size={16} />} title={`Average ${label} per match`} />
+      {s.scorers.length === 0 ? playerEmpty(s, <Gauge size={22} />, 'Nobody yet', 'Fills in as scored results are locked.') : (
+        <>
+          <p className={cn('px-4 pt-3', MUTED)}>Average {label} per match: each player's total divided by the matches they played, so it shows who did the most each time out. Players with {minMatches}+ matches (half the most played).</p>
+          {/* Out of flow, so the card takes its neighbour's height and the list scrolls inside it. */}
+          <div className="relative min-h-[30rem] flex-1">
+            <div className="absolute inset-0 overflow-y-auto overscroll-contain p-4">
+            <ValueBars fill unit={`${label} per match`}
+              rows={rows.map((r) => ({ id: r.user_id, label: r.name, sub: `${r.team ? `${r.team} · ` : ''}${num(r.value)} in ${plural(r.matches, 'match', 'matches')}`, value: r.per_match }))} />
+            </div>
+          </div>
+          {best && volume && best.user_id !== volume.user_id && (
+            <p className="border-t border-slate-100 px-4 py-2 text-[11px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
+              <b className="font-semibold text-slate-700 dark:text-slate-200">{best.name}</b> averaged {num(best.per_match)} a match, more than the top scorer {volume.name} ({num(volume.per_match)}).
+            </p>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+/** Every institute's official wins in this sport, all draws combined, highest first. */
+function WinsByEntrant({ orgs, sportId, sportName, entrants }: { orgs: EventStatsOrg[]; sportId: string; sportName: string; entrants: string }) {
+  const one = entrants.replace(/s$/, '').toLowerCase();
+  const rows = orgs.map((o) => ({ o, r: o.sports.find((x) => x.sport_id === sportId) }))
+    .filter((x): x is { o: EventStatsOrg; r: NonNullable<typeof x.r> } => !!x.r && x.r.played > 0)
+    .sort((a, b) => b.r.won - a.r.won || a.r.lost - b.r.lost || a.o.name.localeCompare(b.o.name));
+  const top = rows[0];
+  return (
+    <Visual title={`Wins by ${one}`} subtitle={`Official ${sportName} matches won by each ${one}, every draw combined; most wins first`}
+      footer={top && top.r.won > 0 ? (
+        <span className="text-slate-500 dark:text-slate-400">
+          <b className="font-semibold text-slate-700 dark:text-slate-200">{top.o.short || top.o.name}</b> won the most: {top.r.won} of {plural(top.r.played, 'match', 'matches')}
+          {rows[1] ? `, ahead of ${rows[1].o.short || rows[1].o.name} with ${rows[1].r.won}` : ''}.
+        </span>
+      ) : undefined}>
+      <Columns labelAll unit="wins" height={180} empty="Shows once this sport has official results."
+        bins={rows.map(({ o, r }) => ({
+          label: o.short || o.name, value: r.won,
+          tip: `${o.name}: won ${r.won} of ${plural(r.played, 'match', 'matches')}${r.drawn ? `, drew ${r.drawn}` : ''}, lost ${r.lost}`,
+        }))} />
+    </Visual>
+  );
+}
+
+const matchLine = (m: { opponent: string | null; date: string | null }) => [m.opponent ? `vs ${m.opponent}` : null, m.date].filter(Boolean).join(' · ') || null;
+
+/** One-match bests. A figure several players hit says so, rather than crediting whoever came first. */
+function Bests({ s, onPlayer }: { s: SportStats; onPlayer?: (id: string) => void }) {
+  return (
+    <ul>
+      {s.bests.map((b) => {
+        // Each holder's own match, shown in the shared list.
+        const matchOf = new Map([b, ...b.level].map((m) => [m.user_id, matchLine(m)]));
+        return (
+          <li key={b.key} className="group relative flex items-center gap-3 border-t border-slate-100 px-4 py-2.5 first:border-t-0 dark:border-slate-800">
+            <span className="grid h-10 w-12 shrink-0 place-items-center rounded-xl bg-amber-50 text-lg font-black tabular-nums text-amber-700 dark:bg-amber-500/10 dark:text-amber-300">{num(b.value)}</span>
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">{b.label}</span>
+              <StarName star={{ ...b, matches: 1 }} sport={s.name} stat={`${num(b.value)} ${b.label.toLowerCase()} in one match`}
+                onPlayer={onPlayer ?? (() => {})} showTeam sheetTitle={`Shared best in ${s.name}: ${b.label}`} detailOf={(id) => matchOf.get(id) ?? null}
+                className="!mt-0 truncate text-[13px] text-slate-800 dark:text-slate-100" />
+              <span className={cn('block truncate', MUTED)}>{[b.team, matchLine(b)].filter(Boolean).join(' · ')}</span>
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+export function SportDetail({ eventId, sportId, orgs, entrants, onPlayer }: {
+  eventId: string; sportId: string; orgs: EventStatsOrg[]; entrants: string; onPlayer?: (id: string) => void;
+}) {
   const { data: s, isLoading } = useApi<SportStats>(`/championships/${eventId}/stats/sports/${sportId}`);
   const [allBoards, setAllBoards] = useState(false);
 
@@ -325,21 +449,17 @@ export function SportDetail({ eventId, sportId, onPlayer }: { eventId: string; s
         </div>
       </section>
 
+      <WinsByEntrant orgs={orgs} sportId={sportId} sportName={s.name} entrants={entrants} />
+
       {h && (
         <div className="grid gap-5 lg:grid-cols-2">
           <PlayerOfTournament s={s} onPlayer={onPlayer} />
-          <section className={CARD}>
-            <CardHead icon={<Trophy size={16} />} title={noun === 'goals' && h.key === 'goals' ? 'Golden Boot' : `Top ${h.label.toLowerCase()}`} />
-            {s.scorers.length === 0 ? <EmptyState bare compact icon={<Trophy size={22} />} title="Nobody yet" description="Fills in as scored results are locked." /> : (
-              <div className="p-4"><ValueBars unit={h.label.toLowerCase()} rows={s.scorers.slice(0, SPORT_CHART_ROWS).map((r) => ({ id: r.user_id, label: r.name, sub: r.team, value: r.value }))} /></div>
-            )}
-          </section>
+<PerMatch s={s} stat={h.label} />
         </div>
       )}
 
       <div className="grid gap-5 md:grid-cols-2">
-        <MatchCard title="Biggest win" icon={<Swords size={16} />} m={s.biggest_win}
-          note={s.biggest_win ? `Won by ${num(Math.abs(s.biggest_win.home_score - s.biggest_win.away_score))} ${noun}` : ''} />
+        <BiggestWin m={s.biggest_win} noun={noun} />
         <TopMatches s={s} />
       </div>
 
@@ -347,7 +467,7 @@ export function SportDetail({ eventId, sportId, onPlayer }: { eventId: string; s
         {s.milestone_name ? (
           <section className={CARD}>
             <CardHead icon={<Medal size={16} />} title={s.milestone_name} action={<span className={cn('ml-auto', MUTED)}>{plural(s.milestones.length, 'time')}</span>} />
-            {s.milestones.length === 0 ? <EmptyState bare compact icon={<Medal size={22} />} title="None yet" description="Shows each time a player reaches the mark in one match." /> : (
+            {s.milestones.length === 0 ? playerEmpty(s, <Medal size={22} />, 'None yet', 'Shows each time a player reaches the mark in one match.') : (
               <ul className="max-h-80 overflow-y-auto">
                 {s.milestones.map((m, i) => (
                   <li key={i} className="flex items-center gap-3 border-t border-slate-100 px-4 py-2.5 first:border-t-0 dark:border-slate-800">
@@ -361,28 +481,33 @@ export function SportDetail({ eventId, sportId, onPlayer }: { eventId: string; s
               </ul>
             )}
           </section>
-        ) : (
+        ) : !s.bests_possible ? null : (
           <section className={CARD}>
             <CardHead icon={<Flame size={16} />} title="Best in a single match" />
-            {s.bests.length === 0 ? <EmptyState bare compact icon={<Flame size={22} />} title="No standout games yet" description="The best one-match figures show once scored results are locked." /> : (
-              <ul>
-                {s.bests.map((b) => (
-                  <li key={b.key} className="flex items-center gap-3 border-t border-slate-100 px-4 py-2.5 first:border-t-0 dark:border-slate-800">
-                    <span className="grid h-10 w-12 shrink-0 place-items-center rounded-xl bg-amber-50 text-lg font-black tabular-nums text-amber-700 dark:bg-amber-500/10 dark:text-amber-300">{num(b.value)}</span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[13px] font-bold text-slate-800 dark:text-slate-100">{b.label} <span className="font-semibold text-slate-500">· {b.name}</span></span>
-                      <span className={cn('block truncate', MUTED)}>{[b.team, b.opponent ? `vs ${b.opponent}` : null, b.date].filter(Boolean).join(' · ')}</span>
-                    </span>
-                  </li>
-                ))}
-              </ul>
+            {s.bests.length === 0 ? playerEmpty(s, <Flame size={22} />, 'No standout games yet', 'The best one-match figures show once scored results are locked.') : (
+              <Bests s={s} onPlayer={onPlayer} />
             )}
           </section>
         )}
-        <section className={CARD}>
-          <CardHead icon={<Layers size={16} />} title={`${cap(noun)} by round`} />
+        {/* Per match rather than totals: a round's total mostly reflects how many matches it had. Fills the card's height. */}
+        <section className={cn(CARD, 'flex flex-col', !s.milestone_name && !s.bests_possible && 'lg:col-span-2')}>
+          <CardHead icon={<Layers size={16} />} title={`${cap(noun)} per match, by round`} />
           {s.by_round.length === 0 ? <EmptyState bare compact icon={<Layers size={22} />} title="Nothing yet" description="Shows once results are locked." /> : (
-            <div className="p-4"><ValueBars unit={noun} rows={s.by_round.map((r) => ({ id: r.stage, label: r.stage, sub: `${plural(r.matches, 'match', 'matches')}${r.per_match != null ? ` · ${num(r.per_match)} per match` : ''}`, value: r.scored }))} /></div>
+            <>
+              <p className={cn('px-4 pt-3', MUTED)}>Average {noun} scored in a match (both sides together) in each round, so rounds with more matches don't look bigger.</p>
+              <div className="min-h-56 flex-1 p-4">
+                <Columns fill labelAll unit={`${noun} per match`} height={180}
+                  bins={s.by_round.map((r) => ({ label: r.stage, value: r.per_match ?? 0, tip: `${r.stage}: ${num(r.per_match ?? 0)} ${noun} per match, ${num(r.scored)} in ${plural(r.matches, 'match', 'matches')}` }))} />
+              </div>
+              {(() => {
+                const top = [...s.by_round].filter((r) => r.per_match != null).sort((a, b) => (b.per_match ?? 0) - (a.per_match ?? 0))[0];
+                return top && s.by_round.length > 1 ? (
+                  <p className="border-t border-slate-100 px-4 py-2 text-[11px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                    Highest-scoring round: <b className="font-semibold text-slate-700 dark:text-slate-200">{top.stage}</b>, {num(top.per_match ?? 0)} {noun} a match ({num(top.scored)} across {plural(top.matches, 'match', 'matches')}).
+                  </p>
+                ) : null;
+              })()}
+            </>
           )}
         </section>
       </div>
@@ -393,7 +518,7 @@ export function SportDetail({ eventId, sportId, onPlayer }: { eventId: string; s
             <button type="button" onClick={() => setAllBoards((v) => !v)} className={LINK_CHIP}>{allBoards ? 'Show fewer' : `Show all ${s.boards.length}`}</button>
           ) : undefined} />
         {s.boards.length === 0 ? (
-          <EmptyState bare compact icon={<BarChart3 size={22} />} title="No player stats yet" description={`${s.name} leaderboards fill in as its scored results are locked.`} />
+          playerEmpty(s, <BarChart3 size={22} />, 'No player stats yet', `${s.name} leaderboards fill in as its scored results are locked.`)
         ) : (
           <div className="grid gap-2.5 p-4 sm:grid-cols-2 xl:grid-cols-4">{boards.map((b) => <Board key={b.key} board={b} />)}</div>
         )}
@@ -405,23 +530,13 @@ export function SportDetail({ eventId, sportId, onPlayer }: { eventId: string; s
         {s.milestone_name && s.bests.length > 0 ? (
           <section className={CARD}>
             <CardHead icon={<Flame size={16} />} title="Best in a single match" />
-            <ul>
-              {s.bests.map((b) => (
-                <li key={b.key} className="flex items-center gap-3 border-t border-slate-100 px-4 py-2.5 first:border-t-0 dark:border-slate-800">
-                  <span className="grid h-10 w-12 shrink-0 place-items-center rounded-xl bg-amber-50 text-lg font-black tabular-nums text-amber-700 dark:bg-amber-500/10 dark:text-amber-300">{num(b.value)}</span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[13px] font-bold text-slate-800 dark:text-slate-100">{b.label} <span className="font-semibold text-slate-500">· {b.name}</span></span>
-                    <span className={cn('block truncate', MUTED)}>{[b.team, b.opponent ? `vs ${b.opponent}` : null, b.date].filter(Boolean).join(' · ')}</span>
-                  </span>
-                </li>
-              ))}
-            </ul>
+            <Bests s={s} onPlayer={onPlayer} />
           </section>
         ) : null}
         <section className={cn(CARD, !(s.milestone_name && s.bests.length > 0) && 'lg:col-span-2')}>
           <CardHead icon={<Sigma size={16} />} title={`${s.name} in numbers`} />
           {s.totals.length === 0 && s.faults.length === 0 ? (
-            <EmptyState bare compact icon={<Sigma size={22} />} title="No totals yet" description="Totals add up as scored results are locked." />
+            playerEmpty(s, <Sigma size={22} />, 'No totals yet', 'Totals add up as scored results are locked.')
           ) : (
             <div className="space-y-4 p-4">
               {s.totals.length > 0 && (
@@ -446,7 +561,6 @@ export function SportDetail({ eventId, sportId, onPlayer }: { eventId: string; s
         </section>
       </div>
 
-      <TeamTable stats={s} />
 
       <div className="grid gap-5 lg:grid-cols-2">
         <section className={CARD}>

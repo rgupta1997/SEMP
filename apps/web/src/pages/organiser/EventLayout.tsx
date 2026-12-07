@@ -60,7 +60,7 @@ export const useEvent = () => useOutletContext<EventCtx>();
 
 // The legal "next" status + button label for the go-live flow.
 /** Event pages that open on their own hero, without the back / status / lifecycle row. */
-const BARE_SEGMENTS = new Set(['schedule', 'results', 'standings', 'participants', 'organisers', 'setup', 'communications', 'certificates', 'awards', 'settings']);
+const BARE_SEGMENTS = new Set(['schedule', 'results', 'standings', 'participants', 'organisers', 'setup', 'communications', 'certificates', 'awards', 'settings', 'stats']);
 
 // Each step says, before it happens, what it changes for everyone involved.
 const NEXT_STATUS: Record<string, { to: string; label: string; confirm: string } | null> = {

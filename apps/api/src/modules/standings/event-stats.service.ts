@@ -1,16 +1,16 @@
 import {
-  EVENT_STATS_AGE_BANDS, EVENT_STATS_BOARDS_PER_SPORT, EVENT_STATS_LEADERS, EVENT_STATS_MIN_COHORT, EVENT_STATS_TOP_STATES, STATS_LEADER_CARD_ROWS,
-  GENDERS, GENDER_LABEL, KNOCKOUT_ROUND, ageFrom, contingentKey, foldCareerStats, headlineMetricsFor, scoreNounFor, statSpecFor,
-  type EventStats, type EventStatsBoard, type EventStatsChampion, type EventStatsCount, type EventStatsH2H, type EventStatsOrg, type EventStatsOrgSport,
+  STATS_STAR_METRIC, type EventStatsStar, type EventStatsTopPlayers, EVENT_STATS_AGE_BANDS, EVENT_STATS_BOARDS_PER_SPORT, EVENT_STATS_LEADERS, EVENT_STATS_MIN_COHORT, EVENT_STATS_TOP_STATES, STATS_LEADER_CARD_ROWS,
+  GENDERS, GENDER_LABEL, KNOCKOUT_ROUND, ageFrom, metricsFor, eventLocalDay, isStatsMatch, contingentKey, foldCareerStats, headlineMetricsFor, scoreNounFor, statSpecFor,
+  type EventStats, type EventStatsBoard, type EventStatsChampion, type EventStatsCount, type EventStatsDay, type EventStatsH2H, type EventStatsOrg, type EventStatsOrgSport,
   type EventStatsPlayer, type EventStatsRecord, type EventStatsSport, type Gender, type StatMetric,
 } from '@semp/shared';
 import { Prisma } from '@prisma/client';
 import type { Db } from '../../infra/prisma.js';
+import { championshipPointsByDay } from './standings.service.js';
 
 // Event statistics, live: match-derived figures count LOCKED fixtures only, so nothing
 // unofficial shows and nothing changes after the fact; participation shows as it exists.
 
-const NOT_A_MATCH = new Set(['bye', 'cancelled']);
 const PLAYED = new Set(['completed', 'walkover']);
 // Families where a person's own wins say something; in team sports the whole squad shares them.
 export const WINS_BOARD_FAMILIES = new Set(['racquet', 'board', 'combat']);
@@ -19,7 +19,7 @@ interface DrawRow { id: string; sport_id: string; sport: string; icon: string | 
 interface FixtureRow {
   id: string; draw_id: string; status: string; round: string | null; stage_sequence: number;
   locked_at: Date | null; scheduled_at: Date | null; venue_ground_id: string | null; home_team_id: string | null; away_team_id: string | null; winner_team_id: string | null;
-  home_score: number | null; away_score: number | null;
+  home_score: number | null; away_score: number | null; home_slot_label: string | null; away_slot_label: string | null;
 }
 interface LineRow { fixture_id: string; team_id: string | null; sport_id: string; user_id: string; name: string; team: string | null; outcome: string | null; stats: unknown }
 interface EntryRow { team_id: string; organization_id: string; org_unit_id: string | null; sport_id: string; name: string; short: string | null; label: string }
@@ -44,6 +44,47 @@ export function boardMetrics(sport: string, limit: number = EVENT_STATS_BOARDS_P
   return picked.slice(0, limit);
 }
 
+/** A player's folded stats in one sport, ready for the star pick. */
+export interface StarCandidate { user_id: string; name: string; team: string | null; bag: Record<string, number> }
+
+// Everyone ranked on the sport's star stat: highest first, then more on its `more` stats (1st places), fewer on
+// its `fewer` stat, then fewer matches. Level on all of these shares a rank; names only order the list.
+export function rankOnStar(sport: string, players: StarCandidate[]) {
+  const rule = STATS_STAR_METRIC[sport.trim().toLowerCase()];
+  const recorded = rule?.keys.find((k) => players.some((p) => (p.bag[k] ?? 0) > 0));
+  const own = recorded ? metricsFor(sport).find((m) => m.key === recorded) : undefined;
+  const metric = own ?? boardMetrics(sport, 1)[0];
+  if (!metric) return null;
+  const fewer = own ? rule!.fewer : undefined;
+  const scale = own ? rule!.scale ?? 1 : 1;
+  const more = own ? rule!.more ?? [] : [];
+  const key = (p: StarCandidate) => [-(p.bag[metric.key] ?? 0), ...more.map((k) => -(p.bag[k] ?? 0)), fewer ? p.bag[fewer] ?? 0 : 0, p.bag.matches ?? 0];
+  const ranked = players.filter((p) => (p.bag[metric.key] ?? 0) > 0)
+    .map((p) => ({ p, k: key(p) }))
+    .sort((a, b) => a.k.reduce((d, v, i) => d || v - b.k[i], 0) || a.p.name.localeCompare(b.p.name));
+  const same = (a: number[], b: number[]) => a.every((v, i) => v === b[i]);
+  const rows = ranked.map((r, i) => ({ ...r, value: r.p.bag[metric.key] * scale, matches: r.p.bag.matches ?? 0, rank: 0, i }));
+  rows.forEach((r, i) => { r.rank = i && same(r.k, rows[i - 1].k) ? rows[i - 1].rank : i + 1; });
+  return { label: (own && rule!.label) || metric.label, rows };
+}
+
+/** The sport's star: rank 1 on its star stat. Anyone level shares it, listed in `level`, never settled by the alphabet. */
+export function pickStar(sport: string, players: StarCandidate[]): EventStatsStar | null {
+  const r = rankOnStar(sport, players);
+  const top = r?.rows[0];
+  if (!r || !top) return null;
+  const level = r.rows.slice(1).filter((x) => x.rank === 1).map((x) => ({ user_id: x.p.user_id, name: x.p.name, team: x.p.team }));
+  return { user_id: top.p.user_id, name: top.p.name, team: top.p.team, label: r.label, value: top.value, matches: top.matches, level };
+}
+
+/** The top rows on the star stat, plus everyone level with the last of them, so a tie at the cut-off drops nobody. */
+export function topOnStar(sport: string, players: StarCandidate[], rows = STATS_LEADER_CARD_ROWS): EventStatsTopPlayers | null {
+  const r = rankOnStar(sport, players);
+  if (!r || !r.rows.length) return null;
+  const cut = r.rows[Math.min(rows, r.rows.length) - 1].rank;
+  return { label: r.label, rows: r.rows.filter((x) => x.rank <= cut).map((x) => ({ user_id: x.p.user_id, name: x.p.name, team: x.p.team, value: x.value, matches: x.matches, rank: x.rank })) };
+}
+
 function countsOf(values: string[], label: (v: string) => string): EventStatsCount[] {
   const m = new Map<string, number>();
   for (const v of values) m.set(label(v), (m.get(label(v)) ?? 0) + 1);
@@ -66,7 +107,7 @@ export async function readEventStats(db: Db, championshipId: string): Promise<Ev
   const [fixtures, entries, members, people, lines, awardRows, eventAwards, certificates] = await Promise.all([
     drawIds.length ? db.$queryRaw<FixtureRow[]>`
       select id, tournament_discipline_id as draw_id, status, round, stage_sequence, locked_at, scheduled_at, venue_ground_id,
-             home_team_id, away_team_id, winner_team_id, home_score, away_score
+             home_team_id, away_team_id, winner_team_id, home_score, away_score, home_slot_label, away_slot_label
       from fixtures where tournament_discipline_id = any(${drawIds}::uuid[])` : Promise.resolve([] as FixtureRow[]),
     // Each entered team and the contingent it stands for (unit, else organisation), like standings.
     db.$queryRaw<EntryRow[]>`
@@ -118,14 +159,13 @@ export async function readEventStats(db: Db, championshipId: string): Promise<Ev
   ]);
 
   // ---- progress -------------------------------------------------------------
-  const matches = fixtures.filter((f) => !NOT_A_MATCH.has(f.status));
+  const matches = fixtures.filter((f) => isStatsMatch(f, drawById.get(f.draw_id)?.sport ?? ''));
   const locked = matches.filter((f) => f.locked_at);
-  const days = new Set(locked.map((f) => (f.scheduled_at ?? f.locked_at)!.toISOString().slice(0, 10)));
   const progress = {
     total: matches.length,
     locked: locked.length,
     awaiting_lock: matches.filter((f) => !f.locked_at && PLAYED.has(f.status)).length,
-    match_days: days.size,
+    match_days: new Set(locked.map((f) => eventLocalDay((f.scheduled_at ?? f.locked_at)!))).size,
     final: matches.length > 0 && locked.length === matches.length,
   };
 
@@ -174,8 +214,8 @@ export async function readEventStats(db: Db, championshipId: string): Promise<Ev
       teams: entries.filter((e) => e.sport_id === d.sport_id).length,
       athletes: new Set(members.filter((m) => entryOf.get(m.team_id)?.sport_id === d.sport_id).map((m) => m.user_id)).size,
       noun: scoreNounFor(d.sport, statSpecFor(d.sport)?.family, ds.every((x) => x.entry_type === 'team')),
-      scored: 0, drawn: 0, biggest_win: null, top_sides: [],
-      champions: championsBySport.get(d.sport_id) ?? [], boards: [],
+      scored: 0, drawn: 0, sweeps: 0, biggest_win: null, top_sides: [],
+      champions: championsBySport.get(d.sport_id) ?? [], boards: [], star: null, top_players: null,
     });
   }
   const sideWins = new Map<string, Map<string, { won: number; drawn: number; played: number }>>(); // sport -> contingent
@@ -187,6 +227,7 @@ export async function readEventStats(db: Db, championshipId: string): Promise<Ev
     const hs = f.home_score ?? 0, as = f.away_score ?? 0, margin = Math.abs(hs - as);
     s.scored += hs + as;
     if (!f.winner_team_id) s.drawn += 1;
+    else if (Math.min(hs, as) === 0 && margin > 0) s.sweeps += 1;
     const big = s.biggest_win;
     if (f.winner_team_id && margin > 0 && (!big || margin > Math.abs(big.home_score - big.away_score))) {
       s.biggest_win = { home: teamNames.get(f.home_team_id ?? '') ?? 'TBD', away: teamNames.get(f.away_team_id ?? '') ?? 'TBD', home_score: hs, away_score: as, round: f.round };
@@ -225,6 +266,9 @@ export async function readEventStats(db: Db, championshipId: string): Promise<Ev
         .map(({ p, bag }) => ({ user_id: p.user_id, name: p.name, team: p.team, value: bag[m.key], matches: bag.matches ?? p.bags.length }));
       return { key: m.key, label: m.label, short: m.short, percent: !!m.percent, unit: m.unit ?? null, leaders };
     }).filter((b) => b.leaders.length > 0);
+    const candidates = folded.map(({ p, bag }) => ({ user_id: p.user_id, name: p.name, team: p.team, bag: { ...bag, matches: bag.matches ?? p.bags.length } }));
+    s.star = pickStar(s.name, candidates);
+    s.top_players = topOnStar(s.name, candidates);
   }
 
   // ---- organisations: entries, squads and the record over official results ----
@@ -263,6 +307,22 @@ export async function readEventStats(db: Db, championshipId: string): Promise<Ev
     h2h.set(`${x.key}|${y.key}`, row);
   }
 
+  // ---- timeline: official matches and wins per contingent, day by day -----------
+  const dayOf = (f: { scheduled_at: Date | null; locked_at: Date | null }) => eventLocalDay((f.scheduled_at ?? f.locked_at)!);
+  const timelineByDay = new Map<string, EventStatsDay>();
+  for (const f of locked) {
+    const date = dayOf(f);
+    const day = timelineByDay.get(date) ?? { date, matches: 0, wins: {}, points: {} };
+    day.matches += 1;
+    const w = f.winner_team_id ? entryOf.get(f.winner_team_id)?.key : undefined;
+    if (w) day.wins[w] = (day.wins[w] ?? 0) + 1;
+    timelineByDay.set(date, day);
+  }
+
+  const timeline = [...timelineByDay.values()].sort((a, b) => a.date.localeCompare(b.date));
+  const pointsByDay = await championshipPointsByDay(db, championshipId, timeline.map((d) => d.date));
+  timeline.forEach((d, i) => { d.points = pointsByDay[i]; });
+
   // ---- players: every athlete, with official matches, wins and awards ---------
   const lockedById = new Map(locked.map((f) => [f.id, f]));
   const players = new Map<string, EventStatsPlayer & { fixtures: Set<string>; won: Set<string>; sportSet: Set<string> }>();
@@ -289,6 +349,7 @@ export async function readEventStats(db: Db, championshipId: string): Promise<Ev
   const genderLabel = (g: string) => GENDER_LABEL[(GENDERS as readonly string[]).includes(g) ? (g as Gender) : 'other'];
   return {
     head_to_head: [...h2h.values()],
+    timeline,
     progress,
     participation: {
       entrants: orgs.size,

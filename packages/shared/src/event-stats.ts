@@ -1,5 +1,57 @@
+import { isKnockoutRound } from './enums.js';
+import { isRankingSport } from './event-templates.js';
+
 // Event statistics: one read model that fills in while the event runs.
 // Match-derived numbers count LOCKED fixtures only; participation shows as soon as it exists.
+
+/** Schedules are local Indian time, so match days are counted in it (a 00:30 IST match is not the previous UTC day). */
+export const EVENT_STATS_TIME_ZONE = 'Asia/Kolkata';
+const LOCAL_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: EVENT_STATS_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' });
+/** The local calendar day of a moment, as YYYY-MM-DD. */
+export const eventLocalDay = (d: Date) => LOCAL_DAY.format(d);
+
+/** Fixture statuses that are never a match. */
+export const EVENT_STATS_NOT_A_MATCH: ReadonlySet<string> = new Set(['bye', 'cancelled']);
+
+/**
+ * A schedule slot that is not a match, such as a weigh-in or briefing: no sides, no slot waiting to be
+ * filled, and not a knockout tie. Ranking sports (swimming, athletics) record results without sides, so never.
+ */
+export function isScheduleOnly(f: {
+  home_team_id: string | null; away_team_id: string | null; home_slot_label: string | null; away_slot_label: string | null;
+  round: string | null; stage_sequence: number | null;
+}, sport: string): boolean {
+  if (isRankingSport(sport)) return false;
+  if (f.home_team_id || f.away_team_id || f.home_slot_label || f.away_slot_label) return false;
+  return !isKnockoutRound(f.round) && (f.stage_sequence ?? 1) <= 1;
+}
+
+/** Fixtures the stats count as matches. */
+export const isStatsMatch = (f: Parameters<typeof isScheduleOnly>[0] & { status: string }, sport: string) =>
+  !EVENT_STATS_NOT_A_MATCH.has(f.status) && !isScheduleOnly(f, sport);
+
+/**
+ * How a sport's star is picked when match wins alone would tie too often: `keys` are tried in
+ * order (the first anyone has recorded wins), `fewer` breaks a tie, `scale` turns a stored
+ * figure into the shown one. A sport with none of them recorded falls back to its main stat.
+ */
+export interface StatsStarRule {
+  keys: string[];
+  /** Tie-breaks where more is better, in order (1st places, then 2nd). */
+  more?: string[];
+  fewer?: string; label?: string; scale?: number;
+}
+const RACQUET_STAR: StatsStarRule = { keys: ['games_won'], fewer: 'games_lost' };
+/** Ranking events read like a medal table: podiums, then 1st places, then 2nd places. */
+const PODIUM_STAR: StatsStarRule = { keys: ['podium_finishes'], more: ['first_places', 'second_places'] };
+export const STATS_STAR_METRIC: Record<string, StatsStarRule> = {
+  carrom: { keys: ['boards_won'], fewer: 'boards_lost' },
+  'pool/snooker': { keys: ['frames_won'], fewer: 'frames_lost' },
+  // Chess points are stored doubled (a draw is half a point): per game first, else per match.
+  chess: { keys: ['chess_points_x2', 'result_points_x2'], label: 'Points', scale: 0.5 },
+  badminton: RACQUET_STAR, 'table tennis': RACQUET_STAR, squash: RACQUET_STAR, tennis: RACQUET_STAR, pickleball: RACQUET_STAR,
+  swimming: PODIUM_STAR, athletics: PODIUM_STAR, powerlifting: PODIUM_STAR,
+};
 
 /** Players shown per leaderboard. */
 export const EVENT_STATS_LEADERS = 5;
@@ -58,6 +110,23 @@ export interface EventStatsLeader {
   matches: number;
 }
 
+/** A sport's star: best on its star stat. `level` names everyone still tied after every tie-break. */
+export interface EventStatsStar {
+  user_id: string;
+  name: string;
+  team: string | null;
+  label: string;
+  value: number;
+  matches: number;
+  level: Array<{ user_id: string; name: string; team: string | null }>;
+}
+
+/** A sport's players ranked on its star stat: the top rows plus anyone level with the last of them. */
+export interface EventStatsTopPlayers {
+  label: string;
+  rows: Array<{ user_id: string; name: string; team: string | null; value: number; matches: number; rank: number }>;
+}
+
 export interface EventStatsBoard {
   key: string;
   label: string;
@@ -101,11 +170,17 @@ export interface EventStatsSport {
   /** Both sides' scores added over official matches. */
   scored: number;
   drawn: number;
+  /** Official wins where the loser scored nothing (a 2-0 in rubbers, 3-0 in sets). */
+  sweeps: number;
   biggest_win: EventStatsSportMatch | null;
   /** Contingents with most official wins in this sport, best first (STATS_LEADER_CARD_ROWS). */
   top_sides: EventStatsSportSide[];
   champions: EventStatsChampion[];
   boards: EventStatsBoard[];
+  /** The sport's top performer across the event. */
+  star: EventStatsStar | null;
+  /** Top STATS_LEADER_CARD_ROWS on the star stat, ties at the cut-off included. */
+  top_players: EventStatsTopPlayers | null;
 }
 
 export interface EventStatsAwardLeader {
@@ -158,18 +233,35 @@ export interface EventStatsPlayer {
   awards: number;
 }
 
+/** Score units where nearly every win has the same margin (2-0 in rubbers), so a biggest win says little; these sports show clean sweeps instead. */
+export const STATS_SWEEP_NOUNS: readonly string[] = ['rubbers', 'sets', 'games'];
+
 /** Leader cards on the Organisations and Players tabs. */
 export const STATS_LEADER_CARD_ROWS = 3;
 /** Best win rate needs this many official matches, so one lucky win does not top it. */
 export const STATS_MIN_MATCHES_FOR_RATE = 3;
+/** Win-rate boards also need this share of the busiest entry's matches, so a small sample can't top a big one. */
+export const STATS_RATE_MIN_SHARE = 0.5;
+/** Matches needed to qualify for a win-rate board, given everyone's match counts. */
+export const rateQualifier = (played: number[]) =>
+  Math.max(STATS_MIN_MATCHES_FOR_RATE, Math.ceil(Math.max(0, ...played) * STATS_RATE_MIN_SHARE));
 /** Results shown before "Show all" on an organisation or player. */
 export const STATS_RECENT_RESULTS = 8;
 
 /** Two contingents' meetings over official results; `a` sorts before `b`. */
 export interface EventStatsH2H { a: string; b: string; a_won: number; b_won: number; drawn: number }
 
+/** One match day over official results: matches made official and wins per contingent that day. */
+export interface EventStatsDay {
+  date: string; matches: number; wins: Record<string, number>;
+  /** Championship points per contingent after this day (running total, from the point system). */
+  points: Record<string, number>;
+}
+
 export interface EventStats {
   head_to_head: EventStatsH2H[];
+  /** Match days in order, for the day-by-day race. */
+  timeline: EventStatsDay[];
   progress: EventStatsProgress;
   participation: EventStatsParticipation;
   people: EventStatsPeople;
@@ -249,33 +341,23 @@ export interface SportStatsDraw {
   third: string | null;
 }
 
-export const SPORT_TEAM_STATUS = ['champion', 'in', 'out', 'finished'] as const;
-export type SportTeamStatus = (typeof SPORT_TEAM_STATUS)[number];
-export const SPORT_TEAM_STATUS_LABEL: Record<SportTeamStatus, string> = { champion: 'Champion', in: 'Still in', out: 'Out', finished: 'Finished' };
-
-export interface SportStatsTeam extends EventStatsRecord {
-  team_id: string;
-  label: string;
-  draw: string;
-  scored: number;
-  conceded: number;
-  clean_sheets: number;
-  status: SportTeamStatus;
-}
-
 /** Named one-match milestones, by the stat they count: a hat-trick is 3 goals. */
 export const SPORT_MILESTONES: Record<string, { name: string; min: number }> = {
   goals: { name: 'Hat-tricks', min: 3 },
   raid_points: { name: 'Super 10s', min: 10 },
   tackle_points: { name: 'High 5s', min: 5 },
 };
-/** Player of the Tournament: index = main stat + main stat in knockout matches x KNOCKOUT. */
-export const SPORT_POTT_WEIGHTS = { knockout: 1 } as const;
+/** Player of the Tournament: points per main stat outside knockouts and in knockouts (a knockout goal is worth double). */
+export const SPORT_POTT_WEIGHTS = { group: 1, knockout: 2 } as const;
 /** A side's top players: points per match award and per win. */
 export const STATS_PLAYER_POINTS = { award: 2, win: 1 } as const;
 export const playerPoints = (p: { awards: number; wins: number }) => p.awards * STATS_PLAYER_POINTS.award + p.wins * STATS_PLAYER_POINTS.win;
+/** Stats that only mirror the other side's gain (boards lost, runs conceded): event-wide they equal the "won" total, so sport totals skip them. */
+/** Families with no one-match bests: a ranking meet is one fixture holding every race, so its best repeats the event total. */
+export const NO_MATCH_BESTS_FAMILIES: ReadonlySet<string> = new Set(['measured']);
+
+export const STATS_MIRROR_KEY = /(^|_)(lost|losses|conceded)$/;
 export const SPORT_POTT_ROWS = 10;
-export const SPORT_CHART_ROWS = 10;
 export const SPORT_REMAINING_ROWS = 20;
 export const SPORT_TOP_MATCHES = 3;
 
@@ -286,6 +368,10 @@ export interface SportStatsScorer { user_id: string; name: string; team: string 
 export interface SportStatsPott {
   user_id: string; name: string; team: string | null;
   stat: number; knockout: number; milestones: number; awards: number; still_in: boolean; index: number;
+  /** Matches played; fewer breaks a tie after awards. */
+  matches: number;
+  /** Shared only when level on index, awards and matches. */
+  rank: number;
 }
 
 export interface SportStatsTotal { key: string; label: string; short: string; value: number }
@@ -294,7 +380,10 @@ export interface SportStatsBest {
   key: string;
   label: string;
   value: number;
+  user_id: string;
   name: string;
+  /** Other players who hit the same one-match figure, each with their own match. */
+  level: Array<{ user_id: string; name: string; team: string | null; opponent: string | null; date: string | null }>;
   team: string | null;
   opponent: string | null;
   date: string | null;
@@ -313,10 +402,11 @@ export interface SportStats {
   biggest_win: SportStatsMatch | null;
   highest_scoring: SportStatsMatch | null;
   draws: SportStatsDraw[];
-  teams: SportStatsTeam[];
   boards: EventStatsBoard[];
   /** Best single-match figure per board stat. */
   bests: SportStatsBest[];
+  /** False when no stat of this sport can make a one-match best (ranking meets, side tallies only). */
+  bests_possible: boolean;
   /** Everything the players did, summed: achievements, then discipline and errors. */
   totals: SportStatsTotal[];
   faults: SportStatsTotal[];
@@ -357,8 +447,8 @@ export interface OrgStatsSport extends EventStatsRecord {
   score_noun: string;
   scored: number;
   conceded: number;
-  /** The side's best player here on the sport's first headline stat. */
-  star: { user_id: string; name: string; label: string; value: number } | null;
+  /** The side's best player here on the sport's star stat. */
+  star: EventStatsStar | null;
 }
 
 export interface OrgStatsAward { award: string; user_id: string | null; name: string; sport: string; opponent: string | null; date: string | null }

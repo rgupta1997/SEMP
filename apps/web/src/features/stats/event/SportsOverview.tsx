@@ -1,176 +1,322 @@
-import { BarChart3, Building2, ChevronRight, Crown, Flame, Sparkles, Trophy, Users } from 'lucide-react';
-import { STATS_LEADER_CARD_ROWS, STATS_MIN_MATCHES_FOR_RATE, type EventStats, type EventStatsSport, type EventStatsSportStatus } from '@semp/shared';
+import { useState } from 'react';
+import { Building2, CheckCircle2, ChevronRight, Flame, ShieldCheck, Sparkles, Trophy, Users } from 'lucide-react';
+import { STATS_LEADER_CARD_ROWS, STATS_MIN_MATCHES_FOR_RATE, STATS_SWEEP_NOUNS, type EventStats, type EventStatsSport } from '@semp/shared';
 import { EmptyState, cn } from '../../../components/ui';
 import { RankBadge } from '../../../components/RankBadge';
-import { useUrlState } from '../../../components/primitives';
+import { Sheet, useUrlState } from '../../../components/primitives';
 import { ViewTabs } from '../../schedule/ScheduleParts';
-import { CARD, CardHead, FactsCard, HEAD_CELL, LeaderCard, MUTED, ROW_BTN, num, plural, sharedRanks, type LeaderRow } from './parts';
+import { CARD, LeaderCard, MUTED, StandoutHead, StandoutSlot, StandoutValue, num, plural, sharedRanks, type LeaderRow } from './parts';
+import { Donut, Kpi, KpiRow, Legend, LineChart, ReportSection, SERIES, ShareBar, Visual, dayLabel, grow, useSeenOnce, type Series } from './report';
 
 // All sports at once: where each stands, titles, results awaiting the lock, the
 // sides and players on top. Picking a sport opens its full page.
 
-const STATUS: Record<EventStatsSportStatus, { label: string; tone: string }> = {
-  final: { label: 'Final', tone: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300' },
-  live: { label: 'In progress', tone: 'bg-brand-50 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300' },
-  upcoming: { label: 'Not started', tone: 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400' },
-};
-// The unbeaten card lists this many; the hint gives the full count.
-const UNBEATEN_SHOWN = 5;
-const STATUS_ORDER: Record<EventStatsSportStatus, number> = { live: 0, final: 1, upcoming: 2 };
-// Sport, then Teams Athletes Official Avg Awaiting Draws, Top side, Leader.
-const GRID = { gridTemplateColumns: 'minmax(0,1.2fr) repeat(2, 3.25rem) 5rem 5.5rem repeat(2, 3.25rem) minmax(0,1fr) minmax(0,1.3fr) 1rem' };
-
-const avgOf = (s: EventStatsSport) => (s.locked ? num(Math.round((s.scored / s.locked) * 10) / 10) : '-');
+// The "Top on wins" card lists this many rows; the unbeaten card matches its height and scrolls for the rest.
+const STANDOUT_ROWS = 5;
 const margin = (s: EventStatsSport) => (s.biggest_win ? Math.abs(s.biggest_win.home_score - s.biggest_win.away_score) : 0);
 
-function StatusChip({ s }: { s: EventStatsSport }) {
-  const st = STATUS[s.status];
-  return <span className={cn('shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold', st.tone)}>{st.label}</span>;
-}
+const PROGRESS_SERIES: Series[] = [{ key: 'official', label: 'Official' }, { key: 'awaiting', label: 'Awaiting lock' }, { key: 'open', label: 'To play' }];
 
-/** Official, awaiting the lock and still to play, one stacked bar per sport. */
-function Progress({ sports, onPick }: { sports: EventStatsSport[]; onPick: (id: string) => void }) {
-  const rows = [...sports].sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || b.locked / (b.total || 1) - a.locked / (a.total || 1) || a.name.localeCompare(b.name));
+const toPlay = (s: { total: number; locked: number; awaiting: number }) => Math.max(0, s.total - s.locked - s.awaiting);
+const pctOf = (n: number, of: number) => (of ? Math.round((n / of) * 100) : 0);
+// Balance needs this many decided matches in a sport, so a 2-match sport doesn't read as total dominance.
+const BALANCE_MIN_DECIDED = 4;
+
+/** Small card: how much of the event is official, and which sports are still running. */
+function EventProgress({ sports, onPick }: { sports: EventStatsSport[]; onPick: (id: string) => void }) {
+  const total = sports.reduce((n, s) => n + s.total, 0);
+  const locked = sports.reduce((n, s) => n + s.locked, 0);
+  const awaiting = sports.reduce((n, s) => n + s.awaiting, 0);
+  const running = sports.filter((s) => s.status !== 'final')
+    .sort((a, b) => b.locked / (b.total || 1) - a.locked / (a.total || 1) || a.name.localeCompare(b.name));
   return (
-    <section className={CARD}>
-      <CardHead icon={<BarChart3 size={16} />} title="Progress by sport" />
-      <div className="flex flex-wrap gap-x-4 gap-y-1 px-4 pt-3 text-[11px] text-slate-500 dark:text-slate-400">
-        <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-brand-600 dark:bg-brand-400" />Official</span>
-        <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-amber-400" />Awaiting lock</span>
-        <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-slate-200 dark:bg-slate-700" />To play</span>
+    <Visual title="Event progress" subtitle={`${locked} of ${total} matches official`}>
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="text-2xl font-bold text-slate-900 dark:text-white">{pctOf(locked, total)}%</span>
+        <span className="text-xs text-slate-500 dark:text-slate-400">{sports.length - running.length} of {plural(sports.length, 'sport')} finished</span>
       </div>
-      <ul className="p-2">
-        {rows.map((s) => {
-          const w = (n: number) => `${s.total ? (n / s.total) * 100 : 0}%`;
-          return (
-            <li key={s.sport_id}>
-              <button type="button" onClick={() => onPick(s.sport_id)} title={`${s.locked} official, ${s.awaiting} awaiting lock, ${s.total - s.locked - s.awaiting} to play`}
-                className="grid w-full grid-cols-[minmax(0,8.5rem)_minmax(0,1fr)_3.5rem] items-center gap-3 rounded-lg px-2 py-1.5 text-left transition hover:bg-slate-50 dark:hover:bg-slate-800/50">
-                <span className="flex min-w-0 items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200">
-                  <span aria-hidden>{s.icon || '🏅'}</span><span className="truncate">{s.name}</span>
-                </span>
-                <span className="flex h-2.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-                  <span className="h-full bg-brand-600 dark:bg-brand-400" style={{ width: w(s.locked) }} />
-                  <span className="h-full bg-amber-400" style={{ width: w(s.awaiting) }} />
-                </span>
-                <span className="text-right text-[11px] font-bold tabular-nums text-slate-600 dark:text-slate-300">{s.locked}/{s.total}</span>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-    </section>
-  );
-}
-
-function Titles({ sports }: { sports: EventStatsSport[] }) {
-  const titles = sports.flatMap((s) => s.champions.map((c) => ({ ...c, sport: s.name, icon: s.icon })));
-  const open = sports.reduce((n, s) => n + s.draws, 0) - titles.length;
-  return (
-    <section className={CARD}>
-      <CardHead icon={<Crown size={16} />} title="Titles decided" action={<span className={cn('ml-auto', MUTED)}>{titles.length} won · {open} open</span>} />
-      {titles.length === 0 ? (
-        <EmptyState bare compact icon={<Crown size={22} />} title="No titles yet" description="A title shows once its final is locked." />
+      <ShareBar className="mt-2 h-2.5" series={PROGRESS_SERIES} parts={[locked, awaiting, Math.max(0, total - locked - awaiting)]} />
+      <Legend className="mt-2" series={PROGRESS_SERIES} />
+      {running.length === 0 ? (
+        <p className="mt-4 flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200">
+          <CheckCircle2 size={14} className="text-[#0aac23]" aria-hidden />Every sport has finished
+        </p>
       ) : (
-        <ul className="divide-y divide-slate-100 dark:divide-slate-800">
-          {titles.map((t) => (
-            <li key={t.draw_id} className="flex items-center gap-2.5 px-4 py-2">
-              <span className="text-lg" aria-hidden>{t.icon || '🏅'}</span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-[13px] font-bold text-slate-800 dark:text-slate-100">🏆 {t.team}</span>
-                <span className={cn('block truncate', MUTED)}>{[t.sport === t.draw ? t.sport : `${t.sport} · ${t.draw}`, t.runner_up ? `beat ${t.runner_up}` : null].filter(Boolean).join(' · ')}</span>
-              </span>
+        <ul className="mt-3 space-y-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+          {running.map((s) => (
+            <li key={s.sport_id}>
+              <button type="button" onClick={() => onPick(s.sport_id)} className="w-full text-left" title={`${s.locked} official, ${s.awaiting} awaiting lock, ${toPlay(s)} to play`}>
+                <span className="flex justify-between gap-2 text-xs">
+                  <span className="truncate font-semibold text-slate-700 hover:text-brand-700 dark:text-slate-200">{s.icon || '🏅'} {s.name}</span>
+                  <span className="shrink-0 tabular-nums text-slate-500">{s.locked}/{s.total}</span>
+                </span>
+                <ShareBar className="mt-1 h-1.5" series={PROGRESS_SERIES} parts={[s.locked, s.awaiting, toPlay(s)]} />
+              </button>
             </li>
           ))}
         </ul>
       )}
-    </section>
+    </Visual>
   );
 }
 
-function Compared({ sports, onPick }: { sports: EventStatsSport[]; onPick: (id: string) => void }) {
-  const desk = 'hidden items-center gap-x-2 lg:grid';
+// One colour per side, the same in every sport (categorical slots 1-7, validated together). Sides past these share grey.
+const SIDE_DOTS = [
+  'bg-[#257de0] dark:bg-[#338ced]', 'bg-[#f47230] dark:bg-[#e76624]', 'bg-[#00b894] dark:bg-[#00a888]', 'bg-[#f2a600] dark:bg-[#d28e05]',
+  'bg-[#ee7fac] dark:bg-[#e24d8b]', 'bg-[#008a17] dark:bg-[#0aac23]', 'bg-[#6a4ce2] dark:bg-[#9887ef]',
+];
+const OTHER_DOT = 'bg-slate-400 dark:bg-slate-500';
+// Dots on the same share sit side by side, this far apart, so none hides another.
+const DOT_STACK_PX = 14;
+const DOT_PLOT_H = 260;
+
+/** Dot plot: one column per sport, a dot per side that won there, raised to its share of the sport's wins. */
+function CompetitiveBalance({ sports, orgs, onPick }: { sports: EventStatsSport[]; orgs: EventStats['organisations']; onPick: (id: string) => void }) {
+  const [plotRef, seen, reduced] = useSeenOnce<HTMLDivElement>();
+  const sides = [...orgs].sort((a, b) => b.won - a.won || a.name.localeCompare(b.name));
+  const dotOf = new Map(sides.map((o, i) => [o.entity_id, SIDE_DOTS[i] ?? OTHER_DOT]));
+  const named = sides.slice(0, SIDE_DOTS.length);
+  const short = (o: { short: string | null; name: string }) => o.short || o.name;
+  const all = sports.map((s) => {
+    const winners = sides.map((o) => ({ o, won: o.sports.find((x) => x.sport_id === s.sport_id)?.won ?? 0 })).filter((b) => b.won > 0)
+      .sort((a, b) => b.won - a.won || a.o.name.localeCompare(b.o.name));
+    const total = winners.reduce((n, b) => n + b.won, 0);
+    // Every side that entered the sport, winners or not: an even split gives each 1/entered of the wins.
+    const entered = Math.max(winners.length, sides.filter((o) => o.sports.some((x) => x.sport_id === s.sport_id)).length);
+    const share = total ? ((winners[0]?.won ?? 0) / total) * 100 : 0;
+    // How many times its even share the best side took; compares a 3-side sport fairly with a 7-side one.
+    const dominance = share / (100 / entered);
+    return { s, winners, total, top: winners[0], entered, dominance, share: Math.round(share) };
+  });
+  const cols = all.filter((c) => c.total >= BALANCE_MIN_DECIDED).sort((a, b) => b.dominance - a.dominance || a.s.name.localeCompare(b.s.name));
+  if (!cols.length) {
+    // The minimum is per sport, so name the nearest one; an event-wide total would read as if it should qualify.
+    const closest = [...all].sort((a, b) => b.total - a.total || a.s.name.localeCompare(b.s.name))[0];
+    return (
+      <Visual title="How evenly were the wins shared in each sport?">
+        <p className="py-6 text-center text-xs text-slate-400">
+          Needs {BALANCE_MIN_DECIDED}+ decided matches in a single sport.{' '}
+          {closest?.total ? <>Closest so far: <b className="font-semibold text-slate-600 dark:text-slate-300">{closest.s.name}</b> with {closest.total}.</> : 'No sport has a decided match yet.'}
+        </p>
+      </Visual>
+    );
+  }
+  // Headroom above the highest share so its dot never meets the top edge.
+  const scaleMax = Math.max(50, Math.floor(Math.max(...cols.map((c) => c.share)) / 10) * 10 + 10);
+  const ticks = Array.from({ length: scaleMax / 10 + 1 }, (_, i) => i * 10);
+  const yp = (pct: number) => (pct / scaleMax) * 100;
+  const most = cols[0];
+  const open = cols[cols.length - 1];
+  // An even share in words: whole when it divides cleanly, else one decimal.
+  const evenPct = (n: number) => { const v = 100 / n; return Number.isInteger(v) ? String(v) : v.toFixed(1); };
+
   return (
-    <section className={CARD}>
-      <CardHead icon={<Trophy size={16} />} title="Sports compared" action={<span className={cn('ml-auto', MUTED)}>Tap one for its full stats</span>} />
-      <div className={cn(desk, HEAD_CELL, 'px-4 py-2')} style={GRID}>
-        <span>Sport</span>
-        {['Teams', 'Athl.', 'Official', 'Avg score', 'To lock', 'Draws'].map((h) => <span key={h} className="text-center">{h}</span>)}
-        <span>Top side</span><span>Leader</span><span />
+    <Visual title="How evenly were the wins shared in each sport?"
+      subtitle={<>
+        Each column is a sport and each dot a side, raised by its share of that sport's wins. Most one-sided on the left.
+        <span className="mt-1.5 block rounded-md bg-slate-50 px-2.5 py-1.5 text-slate-600 dark:bg-slate-800/60 dark:text-slate-300">
+          <b className="font-semibold text-slate-800 dark:text-slate-100">Score = top side's share of wins ÷ even share</b> (100% ÷ sides entered).{' '}
+          E.g. {most.s.name}: {short(most.top!.o)} took {most.share}% of the wins between {plural(most.entered, 'side')}; an even share is {evenPct(most.entered)}%, so {most.share} ÷ {evenPct(most.entered)} = <b className="font-semibold text-slate-800 dark:text-slate-100">{most.dominance.toFixed(1)}× even</b>.
+          It scales by field size, so a small sport isn't one-sided just for being small.
+        </span>
+      </>}
+      footer={
+        <span className="text-slate-500 dark:text-slate-400">
+          <b className="font-semibold text-slate-700 dark:text-slate-200">{most.s.name}</b> was the most one-sided: {short(most.top!.o)} took {most.share}% of the wins, {most.dominance.toFixed(1)} times an even split between {plural(most.entered, 'side')}.{' '}
+          {open.s.sport_id !== most.s.sport_id && <><b className="font-semibold text-slate-700 dark:text-slate-200">{open.s.name}</b> was the most open: its best side took {open.share}%, only {open.dominance.toFixed(1)} times an even split between {plural(open.entered, 'side')}.</>}
+        </span>
+      }>
+      <ul className="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
+        {named.map((o) => <li key={o.entity_id} className="inline-flex items-center gap-1.5"><span className={cn('h-2.5 w-2.5 rounded-full', dotOf.get(o.entity_id))} aria-hidden />{short(o)}</li>)}
+        {sides.length > named.length && <li className="inline-flex items-center gap-1.5"><span className={cn('h-2.5 w-2.5 rounded-full', OTHER_DOT)} aria-hidden />Other</li>}
+      </ul>
+      <div className="overflow-x-auto pb-1 pt-2">
+        <div className="relative ml-9" style={{ minWidth: `${cols.length * 2.25}rem` }}>
+          {/* Share axis and gridlines. */}
+          <div ref={plotRef} className="relative" style={{ height: DOT_PLOT_H }}>
+            {ticks.map((t) => (
+              <div key={t} className={cn('absolute inset-x-0 border-t', t === 0 ? 'border-slate-300 dark:border-slate-600' : 'border-slate-100 dark:border-slate-800')} style={{ bottom: `${yp(t)}%` }}>
+                <span className="absolute -left-9 w-8 -translate-y-1/2 text-right text-[10px] tabular-nums text-slate-400">{t}%</span>
+              </div>
+            ))}
+            <div className="absolute inset-0 flex">
+              {cols.map((c, ci) => {
+                const sameShare = new Map<number, number>();
+                return (
+                  <button key={c.s.sport_id} type="button" onClick={() => onPick(c.s.sport_id)}
+                    title={`${c.s.name}: ${plural(c.winners.length, 'side')} won; ${short(c.top!.o)} took ${c.share}%`}
+                    className="group relative h-full min-w-0 flex-1 rounded-sm transition hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                    <span className="absolute inset-y-0 left-1/2 w-px bg-slate-100 dark:bg-slate-800" aria-hidden />
+                    {c.winners.map((w) => {
+                      const pct = (w.won / c.total) * 100;
+                      const key = Math.round(pct);
+                      const n = sameShare.get(key) ?? 0; sameShare.set(key, n + 1);
+                      const dx = n === 0 ? 0 : (n % 2 ? -1 : 1) * Math.ceil(n / 2) * DOT_STACK_PX;
+                      return (
+                        <span key={w.o.entity_id} title={`${w.o.name} in ${c.s.name}: ${w.won} of ${c.total} wins (${Math.round(pct)}%)`}
+                          className={cn('absolute h-3 w-3 translate-y-1/2 rounded-full ring-2 ring-white dark:ring-slate-900', dotOf.get(w.o.entity_id))}
+                          style={{
+                            bottom: `${yp(pct)}%`, left: `calc(50% - 6px + ${dx}px)`, willChange: 'transform',
+                            // Drawn in place; slides up from the baseline (a transform, so no relayout per frame).
+                            transform: seen ? 'none' : `translateY(${(yp(pct) / 100) * DOT_PLOT_H}px)`, opacity: seen ? 1 : 0,
+                            transition: reduced ? 'none' : `${grow('transform', reduced, ci)}, opacity 300ms ease-out ${ci * 40}ms`,
+                          }} />
+                      );
+                    })}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          {/* Sport names under each column, read bottom to top. */}
+          <div className="mt-1.5 flex">
+            {cols.map((c) => (
+              <span key={c.s.sport_id} className="flex min-w-0 flex-1 flex-col items-center gap-1" title={c.s.name}>
+                <span className="text-center leading-none" title={`${short(c.top!.o)} took ${c.share}%, ${c.dominance.toFixed(1)} times an even split between ${c.entered} sides (${evenPct(c.entered)}% each)`}>
+                  <b className="block text-base font-bold tabular-nums text-slate-900 dark:text-white">{c.dominance.toFixed(1)}×</b>
+                  <span className="mt-0.5 block text-[10px] font-medium text-slate-500 dark:text-slate-400">even</span>
+                </span>
+                <span className="text-[10px] tabular-nums text-slate-400">top {c.share}%</span>
+                <span className="text-sm leading-none" aria-hidden>{c.s.icon || '🏅'}</span>
+                <span className="flex items-start justify-center">
+                  <span className="max-h-24 truncate text-[10.5px] font-semibold text-slate-600 [writing-mode:vertical-rl] rotate-180 dark:text-slate-300">{c.s.name}</span>
+                </span>
+              </span>
+            ))}
+          </div>
+        </div>
       </div>
-      <ul>
-        {sports.map((s) => {
-          const lead = s.boards[0]?.leaders[0];
-          return (
-            <li key={s.sport_id} className="border-t border-slate-100 dark:border-slate-800">
-              <button type="button" onClick={() => onPick(s.sport_id)} className={cn(ROW_BTN, 'text-sm')}>
-                <span className={cn(desk, 'px-4 py-2.5')} style={GRID}>
-                  <span className="flex min-w-0 items-center gap-2">
-                    <span aria-hidden>{s.icon || '🏅'}</span>
-                    <span className="truncate font-semibold text-slate-800 dark:text-slate-100">{s.name}</span>
-                    <StatusChip s={s} />
+    </Visual>
+  );
+}
+
+/** Sides with no loss in a sport (after enough matches): one row per side listing every such sport; more on request. */
+function UnbeatenCard({ orgs, onOrg }: { orgs: EventStats['organisations']; onOrg: (id: string) => void }) {
+  const groups = orgs.map((o) => ({
+    o, runs: o.sports.filter((sp) => sp.played >= STATS_MIN_MATCHES_FOR_RATE && sp.lost === 0)
+      .sort((a, b) => b.played - a.played || b.won - a.won || a.name.localeCompare(b.name)),
+  })).filter((g) => g.runs.length)
+    // Most unbeaten sports first, then most matches without a loss.
+    .sort((a, b) => b.runs.length - a.runs.length || b.runs.reduce((n, r) => n + r.played, 0) - a.runs.reduce((n, r) => n + r.played, 0) || a.o.name.localeCompare(b.o.name));
+  const runs = groups.reduce((n, g) => n + g.runs.length, 0);
+  return (
+    <div className={cn(CARD, 'flex flex-col p-3')}>
+      <StandoutHead title="Unbeaten so far"
+        hint={`No losses in a sport after ${STATS_MIN_MATCHES_FOR_RATE}+ official matches.${runs ? ` ${plural(runs, 'unbeaten run')} across ${plural(groups.length, 'side')}.` : ''}`} />
+      {groups.length === 0 ? <p className={cn('px-1 py-2', MUTED)}>Every side has lost at least once</p> : (
+        // Takes no height of its own (h-0 grow), so the card matches its neighbour and the list scrolls inside it;
+        // the minimum keeps it usable when the cards stack on a phone.
+        <ol className="h-0 min-h-60 grow overflow-y-auto overscroll-contain">
+          {groups.map(({ o, runs: r }) => (
+            <li key={o.entity_id}>
+              <button type="button" onClick={() => onOrg(o.entity_id)} className="flex w-full items-center gap-3 rounded-lg px-1 py-2 text-left transition hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                <StandoutSlot><ShieldCheck size={20} className="text-emerald-500" aria-hidden /></StandoutSlot>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[15px] font-bold text-slate-900 dark:text-white">{o.short || o.name}</span>
+                  <span className="mt-0.5 flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400">
+                    {r.map((sp) => (
+                      <span key={sp.sport_id} className="whitespace-nowrap" title={`${sp.name}: won ${sp.won}, drew ${sp.drawn}, lost 0`}>
+                        <span aria-hidden>{sp.icon || '🏅'}</span> {sp.name}{' '}
+                        <b className="font-semibold tabular-nums text-slate-800 dark:text-slate-100">{sp.won} won</b>{sp.drawn ? <>, <b className="font-semibold tabular-nums text-slate-800 dark:text-slate-100">{sp.drawn} drawn</b></> : null}
+                      </span>
+                    ))}
                   </span>
-                  {[s.teams, s.athletes].map((n, i) => <span key={i} className="text-center tabular-nums text-slate-500">{n}</span>)}
-                  <span className="text-center tabular-nums text-slate-600 dark:text-slate-300">{s.locked}/{s.total}</span>
-                  <span className="text-center tabular-nums text-slate-700 dark:text-slate-200" title={`${s.noun} per official match, both sides`}>{avgOf(s)} <span className="text-[10px] text-slate-400">{s.noun}</span></span>
-                  <span className={cn('text-center tabular-nums', s.awaiting ? 'font-bold text-amber-600 dark:text-amber-400' : 'text-slate-500')} title="Played, awaiting the lock">{s.awaiting}</span>
-                  <span className="text-center tabular-nums text-slate-500">{s.drawn}</span>
-                  <span className="truncate text-xs text-slate-600 dark:text-slate-300">{s.top_sides[0] ? <><span className="font-semibold">{s.top_sides[0].name}</span> · {s.top_sides[0].won}W</> : <span className="text-slate-300 dark:text-slate-600">-</span>}</span>
-                  <span className="truncate text-xs text-slate-600 dark:text-slate-300">{lead ? <><span className="font-semibold">{lead.name}</span> · {num(lead.value)} {s.boards[0].short}</> : <span className="text-slate-300 dark:text-slate-600">-</span>}</span>
-                  <ChevronRight size={15} className="text-slate-400" />
                 </span>
-                <span className="flex items-center gap-2.5 px-3 py-2.5 lg:hidden">
-                  <span className="text-lg" aria-hidden>{s.icon || '🏅'}</span>
-                  <span className="min-w-0 flex-1">
-                    <span className="flex items-center gap-2"><span className="truncate font-semibold text-slate-800 dark:text-slate-100">{s.name}</span><StatusChip s={s} /></span>
-                    <span className={cn('block truncate', MUTED)}>
-                      {[`${s.locked}/${s.total} official`, s.awaiting ? `${s.awaiting} to lock` : null, s.locked ? `${avgOf(s)} ${s.noun} a match` : null, s.top_sides[0] ? `top: ${s.top_sides[0].name}` : null].filter(Boolean).join(' · ')}
-                    </span>
-                    {lead && <span className="block truncate text-[11px] text-slate-500 dark:text-slate-400">{s.boards[0].label}: {lead.name} ({num(lead.value)})</span>}
-                  </span>
-                  <ChevronRight size={15} className="shrink-0 text-slate-400" />
-                </span>
+                <StandoutValue value={plural(r.length, 'sport')} />
               </button>
             </li>
-          );
-        })}
-      </ul>
-      <p className="border-t border-slate-100 px-4 py-2 text-[11px] text-slate-400 dark:border-slate-800">
-        Official results only. Avg score adds both sides. To lock: played, waiting to be made official.
-      </p>
-    </section>
+          ))}
+        </ol>
+      )}
+    </div>
   );
 }
 
-function BiggestWins({ sports }: { sports: EventStatsSport[] }) {
-  const rows = sports.filter((s) => s.biggest_win).sort((a, b) => margin(b) - margin(a));
+/** "2 done · 2 live · 1 upcoming" on one line, each with its ring colour; empty states are left out. */
+function StatusSplit({ parts }: { parts: Array<{ key: 'official' | 'awaiting' | 'open'; label: string; value: number }> }) {
   return (
-    <section className={CARD}>
-      <CardHead icon={<Flame size={16} />} title="Biggest win in each sport" />
-      {rows.length === 0 ? <EmptyState bare compact icon={<Flame size={22} />} title="No wins yet" description="Shows once results are locked." /> : (
-        <ul className="divide-y divide-slate-100 dark:divide-slate-800">
-          {rows.map((s) => {
-            const b = s.biggest_win!;
-            const homeWon = b.home_score > b.away_score;
-            return (
-              <li key={s.sport_id} className="flex items-center gap-2.5 px-4 py-2">
-                <span aria-hidden>{s.icon || '🏅'}</span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[13px] text-slate-700 dark:text-slate-200">
-                    <span className={cn(homeWon && 'font-bold text-slate-900 dark:text-white')}>{b.home}</span> vs <span className={cn(!homeWon && 'font-bold text-slate-900 dark:text-white')}>{b.away}</span>
-                  </span>
-                  <span className={cn('block truncate', MUTED)}>{[s.name, b.round].filter(Boolean).join(' · ')}</span>
-                </span>
-                <span className="shrink-0 text-right">
-                  <span className="block text-sm font-black tabular-nums text-slate-800 dark:text-slate-100">{num(b.home_score)}-{num(b.away_score)}</span>
-                  <span className="block text-[10px] text-slate-400">by {num(margin(s))} {s.noun}</span>
-                </span>
-              </li>
-            );
-          })}
-        </ul>
+    <span className="flex flex-wrap gap-x-2 gap-y-0.5">
+      {parts.filter((p) => p.value > 0).map((p) => (
+        <span key={p.key} className="inline-flex items-center gap-1 whitespace-nowrap">
+          <span className={cn('h-2 w-2 rounded-full', SERIES[p.key].fill)} aria-hidden />
+          <b className="font-semibold tabular-nums text-slate-700 dark:text-slate-200">{p.value}</b> {p.label}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+const SWEEP_SERIES: Series[] = [{ key: 'official', label: 'Clean sweeps' }, { key: 'open', label: 'Loser took a rubber or set' }];
+
+/** Biggest win by margin where the score allows it; for rubber and set sports, how many wins were clean sweeps. */
+function BiggestWins({ sports }: { sports: EventStatsSport[] }) {
+  const sweepSport = (s: EventStatsSport) => STATS_SWEEP_NOUNS.includes(s.noun);
+  const rows = sports.filter((s) => s.biggest_win && !sweepSport(s)).sort((a, b) => margin(b) - margin(a));
+  const sweeps = sports.map((s) => ({ s, won: s.locked - s.drawn })).filter((x) => sweepSport(x.s) && x.won > 0)
+    .sort((a, b) => b.s.sweeps / b.won - a.s.sweeps / a.won || b.won - a.won || a.s.name.localeCompare(b.s.name));
+  // A part's header: what it shows in big type, how to read it underneath.
+  const head = (icon: React.ReactNode, title: string, note: React.ReactNode) => (
+    <div className="flex items-start gap-2.5 border-t border-slate-100 bg-slate-50/70 px-4 py-3 dark:border-slate-800 dark:bg-slate-800/30">
+      <span className="mt-0.5 shrink-0 text-slate-500 dark:text-slate-400" aria-hidden>{icon}</span>
+      <div className="min-w-0">
+        <h4 className="text-[15px] font-bold text-slate-900 dark:text-white">{title}</h4>
+        <p className="mt-0.5 text-xs leading-snug text-slate-500 dark:text-slate-400">{note}</p>
+      </div>
+    </div>
+  );
+  return (
+    <Visual flush title="Most one-sided results" subtitle="The most lopsided wins of the event, in two parts: the widest winning margin in each sport, and how often winners gave the loser nothing at all.">
+      {rows.length === 0 && sweeps.length === 0 ? <EmptyState bare compact icon={<Flame size={22} />} title="No wins yet" description="Shows once results are locked." /> : (
+        <>
+          {rows.length > 0 && (
+            <>
+              {head(<Trophy size={18} />, 'Biggest win in each sport', <>The match each sport was won by the most. The <b className="font-semibold text-slate-700 dark:text-slate-200">winner is in bold</b>, the score is shown as played, and the widest margin comes first.</>)}
+              <ul className="grid border-t border-slate-100 md:grid-cols-2 dark:border-slate-800">
+                {rows.map((s) => {
+                  const b = s.biggest_win!;
+                  const homeWon = b.home_score > b.away_score;
+                  return (
+                    <li key={s.sport_id} className="flex items-center gap-2.5 border-b border-slate-100 px-4 py-2 md:odd:border-r dark:border-slate-800">
+                      <span aria-hidden>{s.icon || '🏅'}</span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[13px] text-slate-700 dark:text-slate-200">
+                          <span className={cn(homeWon && 'font-bold text-slate-900 dark:text-white')}>{b.home}</span> vs <span className={cn(!homeWon && 'font-bold text-slate-900 dark:text-white')}>{b.away}</span>
+                        </span>
+                        <span className={cn('block truncate', MUTED)}>{[s.name, b.round].filter(Boolean).join(' · ')}</span>
+                      </span>
+                      <span className="shrink-0 text-right">
+                        <span className="block text-sm font-black tabular-nums text-slate-800 dark:text-slate-100">{num(b.home_score)}-{num(b.away_score)}</span>
+                        <span className="block text-[10px] text-slate-400">by {num(margin(s))} {s.noun}</span>
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
+          )}
+          {sweeps.length > 0 && (
+            <>
+              {head(<Sparkles size={18} />, 'Clean sweeps', <>For sports won in rubbers or sets: the share of wins where the loser didn't take a single one (2-0, 3-0). <b className="font-semibold text-slate-700 dark:text-slate-200">Higher means more one-sided</b>.</>)}
+              <ul className="grid border-t border-slate-100 md:grid-cols-2 dark:border-slate-800">
+                {sweeps.map(({ s, won }) => (
+                  <li key={s.sport_id} className="flex items-center gap-2.5 border-b border-slate-100 px-4 py-2.5 md:odd:border-r dark:border-slate-800">
+                    <span aria-hidden>{s.icon || '🏅'}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-baseline justify-between gap-2">
+                        <span className="truncate text-[13px] font-semibold text-slate-700 dark:text-slate-200">{s.name}</span>
+                        <span className="shrink-0 text-sm font-black tabular-nums text-slate-800 dark:text-slate-100">{Math.round((s.sweeps / won) * 100)}%</span>
+                      </span>
+                      <ShareBar className="mt-1 h-1.5" series={SWEEP_SERIES} parts={[s.sweeps, won - s.sweeps]} />
+                      <span className={cn('mt-0.5 block', MUTED)}>{s.sweeps} of {plural(won, 'win')} without dropping a {s.noun.replace(/s$/, '')}</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </>
       )}
-    </section>
+    </Visual>
   );
 }
 
@@ -182,7 +328,9 @@ function Leaders({ sports, entrants, onPlayer, onOrg, onPick }: {
 }) {
   const [view, setView] = useUrlState<LeaderView>('lv', 'players');
   const orgs = view === 'orgs';
-  const shown = sports.filter((s) => (orgs ? s.top_sides.length > 0 : !!s.boards[0]));
+  const shown = sports.filter((s) => (orgs ? s.top_sides.length > 0 : !!s.top_players));
+  // Players level at the cut-off past the visible rows, opened in a sheet so the grid never stretches.
+  const [levelOf, setLevelOf] = useState<EventStatsSport | null>(null);
   const row = (key: string, rank: number, onClick: () => void, name: string, sub: string | null, value: string) => (
     <li key={key}>
       <button type="button" onClick={onClick} className="flex w-full items-center gap-2 rounded-lg px-1.5 py-1.5 text-left transition hover:bg-slate-50 dark:hover:bg-slate-800/50">
@@ -196,36 +344,64 @@ function Leaders({ sports, entrants, onPlayer, onOrg, onPick }: {
     </li>
   );
   return (
-    <section className={CARD}>
-      <CardHead icon={<Sparkles size={16} />} title="Leaders by sport"
-        action={<span className="ml-auto"><ViewTabs size="sm" value={view} onChange={setView} options={[{ value: 'players', label: 'Players', icon: Users }, { value: 'orgs', label: entrants, icon: Building2 }]} /></span>} />
-      <p className={cn('px-4 pt-2.5', MUTED)}>{orgs ? 'Ranked by official wins, then fewer matches. Level sides share a rank.' : "Ranked on each sport's headline stat. Level players share a rank."}</p>
+    <Visual flush title="Top three in each sport"
+      subtitle={orgs ? 'Ranked by official wins, then fewer matches. Level sides share a rank.' : "Ranked on each sport's key stat (boards won in carrom, games won in racquet sports), then the same tie-breaks as the star player. Level players share a rank."}
+      action={<ViewTabs size="sm" value={view} onChange={setView} options={[{ value: 'players', label: 'Players', icon: Users }, { value: 'orgs', label: entrants, icon: Building2 }]} />}>
       {shown.length === 0 ? (
         <EmptyState bare compact icon={<Sparkles size={22} />} title={orgs ? 'No wins yet' : 'No player stats yet'} description="Leaders show once results are locked." />
       ) : (
-        <div className="grid gap-3 p-3 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid gap-3 px-3 pb-3 sm:grid-cols-2 xl:grid-cols-3">
           {shown.map((s) => {
-            const players = s.boards[0]?.leaders.slice(0, STATS_LEADER_CARD_ROWS) ?? [];
-            // Sides share a rank on equal wins and matches; players on an equal value.
-            const ranks = orgs ? sharedRanks(s.top_sides.map((t) => `${t.won}|${t.played}`)) : sharedRanks(players.map((l) => l.value));
+            const players = s.top_players?.rows.slice(0, STATS_LEADER_CARD_ROWS) ?? [];
+            const moreLevel = (s.top_players?.rows.length ?? 0) - players.length;
+            // Sides share a rank on equal wins and matches; players carry theirs from the server.
+            const ranks = orgs ? sharedRanks(s.top_sides.map((t) => `${t.won}|${t.played}`)) : players.map((l) => l.rank);
             return (
             <div key={s.sport_id} className="min-w-0 rounded-xl border border-slate-100 dark:border-slate-800">
               <button type="button" onClick={() => onPick(s.sport_id)} className="flex w-full items-center gap-2 px-3 pt-2.5 text-left">
                 <span aria-hidden>{s.icon || '🏅'}</span>
                 <span className="min-w-0 flex-1 truncate text-[13px] font-bold text-slate-700 hover:underline dark:text-slate-200">{s.name}</span>
-                <span className="text-[10px] font-bold uppercase tracking-wide text-slate-400">{orgs ? 'Wins' : s.boards[0].label}</span>
+                <span className="text-[10px] font-bold uppercase tracking-wide text-slate-400">{orgs ? 'Wins' : s.top_players!.label}</span>
               </button>
               <ol className="px-1.5 pb-1.5 pt-1">
                 {orgs
                   ? s.top_sides.map((t, i) => row(t.entity_id, ranks[i], () => onOrg(t.entity_id), t.name, `won ${t.won} of ${plural(t.played, 'match', 'matches')}${t.drawn ? `, ${t.drawn} drawn` : ''}`, String(t.won)))
-                  : players.map((l, i) => row(l.user_id, ranks[i], () => onPlayer(l.user_id), l.name, l.team, `${num(l.value)}${s.boards[0].percent ? '%' : ''}`))}
+                  : players.map((l, i) => row(l.user_id, ranks[i], () => onPlayer(l.user_id), l.name, l.team, num(l.value)))}
               </ol>
+              {!orgs && moreLevel > 0 && (
+                <button type="button" onClick={() => setLevelOf(s)}
+                  className="mx-3 mb-2.5 inline-flex items-center gap-1 rounded-full bg-brand-50 py-1 pl-2 pr-1.5 text-[11px] font-medium text-brand-700 ring-1 ring-inset ring-brand-200 hover:bg-brand-100 dark:bg-brand-500/15 dark:text-brand-300 dark:ring-brand-500/30">
+                  <Users size={12} aria-hidden />+{moreLevel} more level on {num(players[players.length - 1].value)}<ChevronRight size={12} aria-hidden />
+                </button>
+              )}
             </div>
             );
           })}
         </div>
       )}
-    </section>
+      {levelOf?.top_players && (() => {
+        const tp = levelOf.top_players;
+        const last = tp.rows[STATS_LEADER_CARD_ROWS - 1];
+        const level = tp.rows.filter((r) => r.rank === last.rank);
+        return (
+          <Sheet size="sm" title={`Level in ${levelOf.name}`} description={`${level.length} players on ${num(last.value)} ${tp.label.toLowerCase()}, with nothing to split them`} onClose={() => setLevelOf(null)}>
+            <ul className="divide-y divide-slate-100 px-2 pb-3 dark:divide-slate-800">
+              {level.map((r) => (
+                <li key={r.user_id}>
+                  <button type="button" onClick={() => { setLevelOf(null); onPlayer(r.user_id); }}
+                    className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                    <RankBadge pos={r.rank} />
+                    <span className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-800 dark:text-slate-100">{r.name}</span>
+                    {r.team && <span className="shrink-0 text-xs text-slate-500 dark:text-slate-400">{r.team}</span>}
+                    <ChevronRight size={14} className="shrink-0 text-slate-400" aria-hidden />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </Sheet>
+        );
+      })()}
+    </Visual>
   );
 }
 
@@ -246,46 +422,62 @@ export function SportsOverview({ stats, entrants, onPick, onPlayer, onOrg }: {
     t.sports.push(s.name); topped.set(lead.entity_id, t);
   }
   // Sides with no losses in a sport; across sports they can't be ranked, only listed.
-  const unbeaten: LeaderRow[] = stats.organisations.flatMap((o) => o.sports
-    .filter((sp) => sp.played >= STATS_MIN_MATCHES_FOR_RATE && sp.lost === 0)
-    .map((sp) => ({ o, sp })))
-    .sort((a, b) => b.sp.played - a.sp.played || b.sp.won - a.sp.won || a.sp.name.localeCompare(b.sp.name))
-    .map(({ o, sp }) => ({ id: `${o.entity_id}|${sp.sport_id}`, name: o.short || o.name, sub: `${sp.icon || '🏅'} ${sp.name}`, value: `${sp.won}-${sp.drawn}-${sp.lost}` }));
   const toppedRows: LeaderRow[] = [...topped].sort(([, a], [, b]) => b.sports.length - a.sports.length || a.name.localeCompare(b.name))
-    .slice(0, STATS_LEADER_CARD_ROWS).map(([id, t]) => ({ id, name: t.name, sub: t.sports.join(', '), value: plural(t.sports.length, 'sport') }));
-  const top = (rows: Array<{ s: EventStatsSport; v: number; value: string; sub: string; label?: string }>): LeaderRow[] =>
-    rows.filter((r) => r.v > 0).sort((a, b) => b.v - a.v || a.s.name.localeCompare(b.s.name)).slice(0, STATS_LEADER_CARD_ROWS)
-      .map((r) => ({ id: r.s.sport_id, name: r.label ?? `${r.s.icon || '🏅'} ${r.s.name}`, sub: r.sub, value: r.value }));
+    .slice(0, STANDOUT_ROWS).map(([id, t]) => ({ id, name: t.name, sub: t.sports.join(', '), value: plural(t.sports.length, 'sport') }));
+
+  const finished = sports.filter((s) => s.status === 'final').length;
+  const busiest = stats.timeline.map((d, i) => ({ ...d, i })).sort((a, b) => b.matches - a.matches || a.i - b.i)[0];
+  const live = sports.filter((s) => s.status === 'live').length;
+  // The ring's key, spelt out under the number so the colours need no legend.
+  const statusParts = [
+    { key: 'official' as const, label: 'done', value: finished },
+    { key: 'awaiting' as const, label: 'live', value: live },
+    { key: 'open' as const, label: 'upcoming', value: sports.length - finished - live },
+  ];
 
   return (
-    <div className="space-y-5">
-      <FactsCard figures={[
-        ['Sports', sports.length],
-        ['Finished', sports.filter((s) => s.status === 'final').length],
-        ['In progress', sports.filter((s) => s.status === 'live').length],
-        ['Titles decided', `${titles}/${draws}`],
-        ['Official matches', `${locked}/${total}`],
-        ['Awaiting lock', awaiting],
-      ]} />
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <LeaderCard title="Leading the most sports" hint="Side with the most wins in a sport leads it; count of sports led." rows={toppedRows} onPick={onOrg} empty="No wins yet" />
-        <LeaderCard title="Unbeaten so far" ranked={false} onPick={(k) => onOrg(k.split('|')[0])} empty="Every side has lost at least once"
-          hint={`No losses in a sport after ${STATS_MIN_MATCHES_FOR_RATE}+ official matches.${unbeaten.length > UNBEATEN_SHOWN ? ` ${unbeaten.length} sides; most matches first.` : ''}`}
-          rows={unbeaten.slice(0, UNBEATEN_SHOWN)} />
-        <LeaderCard title="Most matches played" hint="Official matches so far." onPick={onPick}
-          rows={top(sports.map((s) => ({ s, v: s.locked, value: String(s.locked), sub: `${s.locked} of ${s.total} official` })))} />
-        <LeaderCard title="Biggest field" hint="Athletes entered in the sport." onPick={onPick}
-          rows={top(sports.map((s) => ({ s, v: s.athletes, value: String(s.athletes), sub: plural(s.teams, 'team') })))} />
-      </div>
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <Progress sports={sports} onPick={onPick} />
-        <Titles sports={sports} />
-      </div>
-      <Compared sports={sports} onPick={onPick} />
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+    <div className="space-y-8">
+      <ReportSection no="01" title="Summary" desc="Where every sport stands right now">
+        <KpiRow>
+          <Kpi label="Sports" value={sports.length} sub={<StatusSplit parts={statusParts} />}
+            visual={<Donut label="Sport status" size={40} thickness={6} parts={statusParts} />} />
+          <Kpi label="Finished" value={finished} sub={`${live} in progress`} />
+          <Kpi label="Titles decided" value={`${titles}/${draws}`} sub={draws - titles ? `${draws - titles} still open` : 'All decided'} />
+          <Kpi label="Official matches" value={`${locked}/${total}`} sub={total ? `${Math.round((locked / total) * 100)}% complete` : undefined} />
+          <Kpi label="Awaiting lock" value={awaiting} sub="played, not yet official" />
+          <Kpi label="Top on wins, most sports" value={toppedRows[0]?.name ?? '-'} sub={toppedRows[0] ? `most match wins in ${toppedRows[0].value}` : 'No wins yet'} />
+        </KpiRow>
+        <EventProgress sports={sports} onPick={onPick} />
+      </ReportSection>
+
+      <ReportSection no="02" title="Balance" desc="How evenly each sport was fought">
+        <CompetitiveBalance sports={sports} orgs={stats.organisations} onPick={onPick} />
+      </ReportSection>
+
+      <ReportSection no="03" title="Schedule" desc="How the matches were spread over the event">
+        <div>
+          <Visual title="The event's rhythm" subtitle="Official matches played on each match day"
+            footer={busiest ? <span className="text-slate-500 dark:text-slate-400">Busiest day: <b className="font-semibold text-slate-700 dark:text-slate-200">day {busiest.i + 1} ({dayLabel(busiest.date)})</b> with {plural(busiest.matches, 'match', 'matches')}, about {Math.round((busiest.matches / (locked || 1)) * 100)}% of the event.</span> : undefined}>
+            {stats.timeline.length < 2
+              ? <p className="py-6 text-center text-xs text-slate-400">Shows once official results span two match days.</p>
+              : <LineChart unit="matches" height={220} x={stats.timeline.map((d, i) => ({ label: `Day ${i + 1}`, sub: dayLabel(d.date) }))}
+                  series={[{ id: 'matches', label: 'Matches', values: stats.timeline.map((d) => d.matches), key: 'cat1', emphasis: true }]} />}
+          </Visual>
+        </div>
+      </ReportSection>
+
+      <ReportSection no="04" title="Standouts" desc="Who is dominating, who has not lost, and the most one-sided results">
+        <div className="grid gap-4 md:grid-cols-2">
+          <LeaderCard title="Top on wins, most sports" hint="Sports where the side has the most match wins (not titles). Level wins go to fewer matches." rows={toppedRows} onPick={onOrg} empty="No wins yet" />
+          <UnbeatenCard orgs={stats.organisations} onOrg={onOrg} />
+        </div>
         <BiggestWins sports={sports} />
+      </ReportSection>
+
+      <ReportSection no="05" title="Leaders by sport" desc="The top players, or sides, in every sport">
         <Leaders sports={sports} entrants={entrants} onPlayer={onPlayer} onOrg={onOrg} onPick={onPick} />
-      </div>
+      </ReportSection>
+
     </div>
   );
 }

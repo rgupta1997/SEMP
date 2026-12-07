@@ -58,6 +58,8 @@ export interface StatMetric {
   percent?: boolean;
   /** Stored only to compute a rate; not shown as a tile of its own. */
   hidden?: boolean;
+  /** The side's result, copied onto every player on it: never an individual record. */
+  side?: boolean;
 }
 
 /**
@@ -620,10 +622,10 @@ const NET_EVENTS: StatEventSpec[] = [
 
 // Team figures, credited to the whole team sheet (netLineStats) - volleyball and throwball.
 const NET_TEAM_METRICS: StatMetric[] = [
-  rally('points_won', 'Points won', 'Pts', { headline: true }),
-  rally('points_lost', 'Points lost', 'PL', { higherIsBetter: false, hidden: true }),
-  rally('sets_won', 'Sets won', 'SW'),
-  rally('sets_lost', 'Sets lost', 'SL', { higherIsBetter: false }),
+  rally('points_won', 'Points won', 'Pts', { headline: true, side: true }),
+  rally('points_lost', 'Points lost', 'PL', { higherIsBetter: false, hidden: true, side: true }),
+  rally('sets_won', 'Sets won', 'SW', { side: true }),
+  rally('sets_lost', 'Sets lost', 'SL', { higherIsBetter: false, side: true }),
   share('set_win_pct', 'Set win %', 'Set%', ['sets_won', 'sets_lost'], true),
   share('point_win_pct', 'Point win %', 'Pt%', ['points_won', 'points_lost']),
 ];
@@ -672,26 +674,26 @@ const THROW_METRICS: StatMetric[] = [
 // Carrom. Boards are real boards (carromLineStats); a 25-point game is `carrom_games`.
 const BOARD_METRICS: StatMetric[] = [
   ...UNIVERSAL,
-  rally('boards_won', 'Boards won', 'BW', { headline: true }),
-  rally('boards_lost', 'Boards lost', 'BL', { higherIsBetter: false }),
+  rally('boards_won', 'Boards won', 'BW', { headline: true, side: true }),
+  rally('boards_lost', 'Boards lost', 'BL', { higherIsBetter: false, side: true }),
   share('board_win_pct', 'Board win %', 'B%', ['boards_won', 'boards_lost'], true),
-  rally('carrom_games', 'Games', 'G'),
-  rally('carrom_games_won', 'Games won', 'GW'),
-  rally('carrom_games_lost', 'Games lost', 'GL', { higherIsBetter: false }),
+  rally('carrom_games', 'Games', 'G', { side: true }),
+  rally('carrom_games_won', 'Games won', 'GW', { side: true }),
+  rally('carrom_games_lost', 'Games lost', 'GL', { higherIsBetter: false, side: true }),
   rate('game_win_pct', 'Game win %', 'G%', ['carrom_games_won', 'carrom_games'], true),
-  rally('carrom_points_for', 'Points scored', 'Pts'),
-  rally('carrom_points_against', 'Points conceded', 'PA', { higherIsBetter: false }),
-  rally('best_board', 'Best board', 'Best', { aggregate: 'max' }),
+  rally('carrom_points_for', 'Points scored', 'Pts', { side: true }),
+  rally('carrom_points_against', 'Points conceded', 'PA', { higherIsBetter: false, side: true }),
+  rally('best_board', 'Best board', 'Best', { aggregate: 'max', side: true }),
   // Covered, not merely pocketed: a queen only counts once it is covered.
-  count('queens', 'Queens covered', 'Q', { fromEvents: ['queen'], headline: true }),
-  rally('slams', 'Slams', 'Slam'),
-  rally('carrom_fouls', 'Fouls (dues)', 'F', { higherIsBetter: false }),
+  count('queens', 'Queens covered', 'Q', { fromEvents: ['queen'], headline: true, side: true }),
+  rally('slams', 'Slams', 'Slam', { side: true }),
+  rally('carrom_fouls', 'Fouls (dues)', 'F', { higherIsBetter: false, side: true }),
   // ICF: whoever breaks plays white, so "on the break" IS "with white".
   rally('boards_broken', 'Boards with white (broke)', 'Wh', { hidden: true }),
   rally('board_wins_on_break', 'Boards won with white', 'WhW', { hidden: true }),
   rate('break_win_pct', 'Win % with white (on the break)', 'Wh%', ['board_wins_on_break', 'boards_broken']),
   rally('carrom_deciders', 'Deciding games', 'Dec', { hidden: true }),
-  rally('carrom_deciders_won', 'Deciding games won', 'DecW'),
+  rally('carrom_deciders_won', 'Deciding games won', 'DecW', { side: true }),
   rate('carrom_decider_pct', 'Deciding game win %', 'Dec%', ['carrom_deciders_won', 'carrom_deciders']),
   // Only the old +1 deck recorded this, one tap per coin; the board console does not.
   count('coins', 'Coins pocketed', 'C', { fromEvents: ['coin'], hidden: true }),
@@ -816,7 +818,14 @@ const PLACEMENT_METRICS: StatMetric[] = [
     source: 'entry', sourceKey: 'podium', aggregate: 'sum', headline: true },
   { key: 'measured_appearances', label: 'Measured appearances', short: 'Meas.',
     source: 'entry', sourceKey: 'measured', aggregate: 'sum' },
+  // Places per race, so podiums can be ordered like a medal table (more 1st places, then 2nd).
+  { key: 'first_places', label: '1st places', short: '1st', source: 'entry', sourceKey: 'firsts', aggregate: 'sum' },
+  { key: 'second_places', label: '2nd places', short: '2nd', source: 'entry', sourceKey: 'seconds', aggregate: 'sum' },
+  { key: 'third_places', label: '3rd places', short: '3rd', source: 'entry', sourceKey: 'thirds', aggregate: 'sum' },
 ];
+
+/** Ranking sports where an athlete enters one class per meet: a second class's mark is an artifact, so it never counts as another podium. */
+export const ONE_CLASS_SPORTS: ReadonlySet<string> = new Set(['powerlifting']);
 
 const measured = (sport: string, bestAgg: 'min' | 'max', markNoun: string, unit?: string): SportStatSpec => ({
   sport, family: 'measured', events: [],

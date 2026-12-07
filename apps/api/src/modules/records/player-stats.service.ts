@@ -7,7 +7,7 @@ import {
   type BattingRow, type BowlingRow, type EventSpec, type EventState, type FieldingRow,
   type FormatTemplate, type MatchOutcome, type Pairing, type RallyEvent, type RallyLog, type ScoringFormat, type Side,
 } from '@semp/shared';
-import { POWERLIFTING_LIFTS, disciplineResultType, isCalledDraw, matchJerseys, mixesSubEvents, relayCredits, subEventScopeOf, withExtraSubEvents, type ParticipantResult } from '@semp/shared';
+import { ONE_CLASS_SPORTS, POWERLIFTING_LIFTS, disciplineResultType, isCalledDraw, matchJerseys, mixesSubEvents, relayCredits, subEventScopeOf, withExtraSubEvents, type ParticipantResult } from '@semp/shared';
 import { Prisma } from '@prisma/client';
 import type { Db } from '../../infra/prisma.js';
 import { writeCategoryLines, type CategoryLineInput } from './category-lines.service.js';
@@ -205,7 +205,15 @@ export async function buildPlayerStatRows(
         // `measured`/`podium` are unit-free counts, so unlike `mark` they stay
         // meaningful summed across categories that don't share a unit.
         stats = { mark: best.mark, measured: 1 };
-        if (best.rank != null) { stats.rank = best.rank; if (best.rank <= 3) stats.podium = 1; }
+        if (best.rank != null) stats.rank = best.rank;
+        // Every race counts towards podiums, not just the best one: 1st in one and 3rd in another is 2.
+        const counted = ONE_CLASS_SPORTS.has((sportName ?? '').trim().toLowerCase()) ? [best] : ranked;
+        const places = counted.map((r) => r.rank).filter((r): r is number => r != null && r <= 3);
+        if (places.length) stats.podium = places.length;
+        for (const [n, k] of [[1, 'firsts'], [2, 'seconds'], [3, 'thirds']] as const) {
+          const c = places.filter((r) => r === n).length;
+          if (c) stats[k] = c;
+        }
       }
       // Powerlifting lifts come from the same class as the total (partial lifts with no total still count).
       // A 0 is a failed lift, never a best.

@@ -19,7 +19,7 @@ export function SportsTab({ stats, eventId, entrants, onPlayer, onOrg }: {
     <div className="space-y-5">
       <SportChips sports={options} showCounts={false} label="Stats for" value={sport ? [sport.sport_id] : []}
         onChange={(ids) => choose(ids.filter((i) => i !== sport?.sport_id).pop() ?? '')} />
-      {sport ? <SportDetail key={sport.sport_id} eventId={eventId} sportId={sport.sport_id} onPlayer={onPlayer} />
+      {sport ? <SportDetail key={sport.sport_id} eventId={eventId} sportId={sport.sport_id} orgs={stats.organisations} entrants={entrants} onPlayer={onPlayer} />
         : <SportsOverview stats={stats} entrants={entrants} onPick={choose} onPlayer={onPlayer} onOrg={onOrg} />}
     </div>
   );

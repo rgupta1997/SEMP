@@ -1,7 +1,7 @@
 import { foldCareerStats, scoreNounFor, statSpecFor, type OrgStats, type OrgStatsResult, type OrgStatsSport } from '@semp/shared';
 import type { Db } from '../../infra/prisma.js';
 import { NotFoundError } from '../../shared/errors.js';
-import { boardMetrics } from './event-stats.service.js';
+import { pickStar } from './event-stats.service.js';
 
 // One contingent (unit, else organisation) in depth for the Stats page. Official
 // (locked) results only, like the rest of the page.
@@ -115,20 +115,14 @@ export async function readOrgStats(db: Db, championshipId: string, entityId: str
   });
   for (const s of sports.values()) {
     const spec = statSpecFor(s.name);
-    const metric = boardMetrics(s.name, 1)[0];
-    if (!spec || !metric) continue;
+    if (!spec) continue;
     const byUser = new Map<string, { name: string; bags: Record<string, number>[] }>();
     for (const l of lines.filter((x) => x.sport_id === s.sport_id)) {
       const e = byUser.get(l.user_id) ?? { name: l.name, bags: [] };
       e.bags.push({ ...((l.stats ?? {}) as Record<string, number>), matches: 1, wins: l.outcome === 'won' ? 1 : 0 });
       byUser.set(l.user_id, e);
     }
-    let best: OrgStatsSport['star'] = null;
-    for (const [userId, u] of byUser) {
-      const v = foldCareerStats(spec, u.bags)[metric.key] ?? 0;
-      if (v > 0 && (!best || v > best.value)) best = { user_id: userId, name: u.name, label: metric.label, value: v };
-    }
-    s.star = best;
+    s.star = pickStar(s.name, [...byUser].map(([userId, u]) => ({ user_id: userId, name: u.name, team: null, bag: { ...foldCareerStats(spec, u.bags), matches: u.bags.length } })));
   }
 
   return {
