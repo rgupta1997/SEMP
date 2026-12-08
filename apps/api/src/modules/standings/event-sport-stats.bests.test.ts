@@ -64,6 +64,22 @@ describe('bestMetricsFor', () => {
     expect(matchBests('Swimming', [line('Aarav', 'HTU', 18, 'LSC', { podium: 2, firsts: 1 })])).toEqual([]);
   });
 
+  it('keeps only per-player figures for racquet sports', () => {
+    expect(keys('Badminton')).toEqual(['aces', 'service_points_won', 'return_points_won', 'winners']);
+    expect(keys('Tennis')).toEqual(['aces', 'service_points_won', 'return_points_won', 'winners', 'love_holds']);
+    for (const k of ['points_won', 'games_won', 'sets_won', 'break_points_won', 'match_points_saved', 'service_points_played']) {
+      expect(keys('Tennis')).not.toContain(k);
+    }
+  });
+
+  it('does not tie doubles partners on the pair scoreline', () => {
+    const bests = matchBests('Badminton', [
+      line('Asha', 'IIMK', 24, 'IIMN', { points_won: 42, games_won: 2, deuce_points_won: 3, aces: 3 }),
+      line('Bela', 'IIMK', 24, 'IIMN', { points_won: 42, games_won: 2, deuce_points_won: 3, aces: 1 }),
+    ]);
+    expect(bests).toEqual([expect.objectContaining({ key: 'aces', name: 'Asha', level: [] })]);
+  });
+
   it('has nothing for carrom, whose figures are all side tallies', () => {
     expect(keys('Carrom')).toEqual([]);
   });

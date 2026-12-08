@@ -413,3 +413,41 @@ describe('buildPlayerStatRows · stats typed with a final score', () => {
     expect(stat(rows, 'a2').goals).toBe(1);
   });
 });
+
+describe('buildPlayerStatRows · team sheet appearances', () => {
+  const person = (id: string, team: string) => ({ user_id: id, team_id: team, organization_id: `o${team}`, competitor_id: null, name: id });
+  const squad: FixtureParticipants = {
+    resolved: [person('a1', 'tA'), person('a2', 'tA'), person('a3', 'tA'), person('a4', 'tA'), person('a5', 'tA'), person('b1', 'tB'), person('b2', 'tB')],
+    unmatched: [],
+  };
+  const football = (live_state: unknown) => fakeDb({
+    id: 'fx1', round: 'Match 1', stage_sequence: null, home_team_id: 'tA', away_team_id: 'tB',
+    live_state, lock_version: 1, scheduled_at: new Date('2026-11-19'),
+    winner_team_id: 'tA', home_score: 1, away_score: 0,
+    tournament_disciplines: {
+      disciplines: { name: 'Open', entry_type: 'team' },
+      tournament_sports: { sport_id: 'sp-fb', sports: { name: 'Football' } },
+    },
+  });
+  const playedIds = (rows: Awaited<ReturnType<typeof buildPlayerStatRows>>) => rows.filter((r) => r.played).map((r) => r.user_id).sort();
+
+  it('plays the starters, subs who came on or scored, and who they replaced; not the unused bench', async () => {
+    const rows = await buildPlayerStatRows(football({
+      // After the swap: a3 came on for a2 through the Sub button. a4 scored from the bench.
+      teamSheet: { A: { playing: ['a1', 'a3'], bench: ['a4', 'a5', 'a2'] }, B: { playing: ['b1'], bench: ['b2'] } },
+      rally: [
+        { t: 'sub', side: 'A', onId: 'a3', offId: 'a2' },
+        { t: 'point', side: 'A', pts: 1, kind: 'goal', playerId: 'a4' },
+        { t: 'point', side: 'A', pts: 0, kind: 'yellow', playerId: 'a5' },
+      ],
+    }), 'fx1', squad);
+    expect(playedIds(rows)).toEqual(['a1', 'a2', 'a3', 'a4', 'b1']);
+    // The unused sub keeps a line, with no appearance.
+    expect(rows.find((r) => r.user_id === 'a5')).toMatchObject({ played: false });
+  });
+
+  it('falls back to the whole squad for a side with no sheet', async () => {
+    const rows = await buildPlayerStatRows(football({ rally: [] }), 'fx1', squad);
+    expect(playedIds(rows)).toEqual(['a1', 'a2', 'a3', 'a4', 'a5', 'b1', 'b2']);
+  });
+});

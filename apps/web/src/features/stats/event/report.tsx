@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, type LucideIcon } from 'lucide-react';
+import { ArrowDown, ArrowUp } from 'lucide-react';
 import { cn } from '../../../components/ui';
+import { CARD, CARD_TITLE, ICON_TILE } from './parts';
 
 // The report kit: sections, visual cards, KPI tiles and the few chart forms the
 // stats pages use. One look across every tab, so the page reads as a report.
@@ -65,16 +66,15 @@ export const compact = (v: number) =>
 // ---- layout ----------------------------------------------------------------
 
 /** A numbered report section: what it covers, then its visuals. */
-export function ReportSection({ no, title, desc, action, children }: {
-  no: string; title: string; desc?: string; action?: React.ReactNode; children: React.ReactNode;
+export function ReportSection({ title, desc, action, children }: {
+  title: string; desc?: string; action?: React.ReactNode; children: React.ReactNode;
 }) {
   return (
     <section className="space-y-3">
-      <header className="flex flex-wrap items-end gap-x-3 gap-y-1 border-b border-slate-200 pb-2 dark:border-slate-800">
-        <span className="pb-0.5 text-[11px] font-bold tabular-nums tracking-wider text-brand-700 dark:text-brand-300">{no}</span>
+      <header className="flex flex-wrap items-end gap-x-3 gap-y-1 pt-1">
         <div className="min-w-0 flex-1">
-          <h2 className="text-[15px] font-bold text-slate-900 dark:text-slate-50">{title}</h2>
-          {desc && <p className="text-xs text-slate-500 dark:text-slate-400">{desc}</p>}
+          <h2 className="text-xl font-black tracking-tight text-slate-900 sm:text-2xl dark:text-slate-50">{title}</h2>
+          {desc && <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">{desc}</p>}
         </div>
         {action}
       </header>
@@ -95,16 +95,17 @@ export function Visual({ title, icon, subtitle, action, footer, children, classN
   fill?: boolean;
 }) {
   return (
-    <section className={cn('flex min-w-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:border-slate-800 dark:bg-slate-900', className)}>
-      <header className="flex items-start gap-3 px-4 pt-3.5">
-        <div className="min-w-0 flex-1">
-          <h3 className="flex items-center gap-1.5 text-[13px] font-semibold text-slate-800 dark:text-slate-100">{icon}{title}</h3>
-          {subtitle && <p className="mt-0.5 text-[11.5px] leading-snug text-slate-500 dark:text-slate-400">{subtitle}</p>}
+    <section className={cn(CARD, 'flex flex-col', className)}>
+      <header className="flex items-start gap-2.5 border-b border-slate-100 px-4 py-3 dark:border-slate-800">
+        {icon && <span className={ICON_TILE} aria-hidden>{icon}</span>}
+        <div className="min-w-0 flex-1 self-center">
+          <h3 className={CARD_TITLE}>{title}</h3>
+          {subtitle && <p className="mt-0.5 text-xs leading-snug text-slate-500 dark:text-slate-400">{subtitle}</p>}
         </div>
-        {action && <div className="shrink-0">{action}</div>}
+        {action && <div className="shrink-0 self-center">{action}</div>}
       </header>
-      <div className={cn('min-w-0 flex-1', fill && 'flex flex-col', flush ? 'pt-3' : 'px-4 pb-4 pt-3')}>{children}</div>
-      {footer && <footer className="border-t border-slate-100 px-4 py-2 text-[11px] text-slate-400 dark:border-slate-800">{footer}</footer>}
+      <div className={cn('min-w-0 flex-1', fill && 'flex flex-col', flush ? '' : 'p-4')}>{children}</div>
+      {footer && <footer className="border-t border-slate-100 bg-slate-50/60 px-4 py-2.5 text-xs text-slate-500 dark:border-slate-800 dark:bg-slate-800/20 dark:text-slate-400">{footer}</footer>}
     </section>
   );
 }
@@ -114,16 +115,15 @@ export function Kpi({ label, value, sub, visual }: { label: string; value: React
   return (
     // Two rows of the KpiRow grid (subgrid): every body in a row shares one height and every footer another,
     // so the dividers line up even when one footer wraps.
-    <div className="relative row-span-2 grid min-w-0 grid-rows-subgrid gap-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:border-slate-800 dark:bg-slate-900">
-      <span className="absolute inset-y-0 left-0 w-[3px] bg-brand-600 dark:bg-brand-400" aria-hidden />
-      <div className="px-4 pb-2.5 pt-3">
-        <div className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-slate-500 dark:text-slate-400">{label}</div>
+    <div className={cn(CARD, 'relative row-span-2 grid grid-rows-subgrid gap-0')}>
+      <div className="px-4 pb-3 pt-3.5">
+        <div className="text-[13px] font-medium text-slate-500 dark:text-slate-400">{label}</div>
         <div className="mt-1 flex items-end justify-between gap-2">
-          <div className="min-w-0 truncate text-2xl font-bold leading-tight text-slate-900 dark:text-white">{value}</div>
+          <div className="min-w-0 truncate text-2xl font-black leading-tight tabular-nums text-slate-900 dark:text-white">{value}</div>
           {visual}
         </div>
       </div>
-      {sub && <div className="border-t border-slate-100 px-4 py-2 text-[11.5px] leading-snug text-slate-500 dark:border-slate-800 dark:text-slate-400">{sub}</div>}
+      {sub && <div className="border-t border-slate-100 bg-slate-50/60 px-4 py-2 text-xs leading-snug text-slate-500 dark:border-slate-800 dark:bg-slate-800/20 dark:text-slate-400">{sub}</div>}
     </div>
   );
 }
@@ -191,9 +191,11 @@ export interface BarRow { id: string; label: string; sub?: string | null; value:
 export const STACK_ROWS_IN_VIEW = 8;
 /** Results charts (won/drawn/lost, win rate) sit in equal pairs, so they can show more before scrolling. */
 export const RESULT_ROWS_IN_VIEW = 12;
+/** Sides shown on the "Who won which titles?" shelf before it scrolls. */
+export const TITLE_ROWS_IN_VIEW = 12;
 
 /** Caps a bar list at `maxRows` rows: the box is sized to them and the rest scroll inside. */
-function useRowScroll(maxRows: number | undefined, count: number) {
+export function useRowScroll(maxRows: number | undefined, count: number, grow = false) {
   const box = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState<number>();
   const scrolls = !!maxRows && count > maxRows;
@@ -203,24 +205,26 @@ function useRowScroll(maxRows: number | undefined, count: number) {
   }, [scrolls, maxRows, count]);
   const wrap = (list: React.ReactNode) => (
     <>
-      <div ref={box} className={cn('relative', scrolls && 'overflow-y-auto overscroll-contain pr-1')} style={{ maxHeight: height }}>{list}</div>
+      <div ref={box} className={cn('relative', scrolls ? 'overflow-y-auto overscroll-contain pr-1' : grow && 'flex flex-1 flex-col')} style={{ maxHeight: height }}>{list}</div>
       {scrolls && <p className="mt-2 text-center text-[11px] text-slate-400">Showing {maxRows} of {count}, scroll for the rest</p>}
     </>
   );
   return wrap;
 }
 
-export function HBars({ rows, onPick, unit = '', labelWidth = '8.5rem', empty = 'Nothing to show yet', maxRows }: {
+export function HBars({ rows, onPick, unit = '', labelWidth = '8.5rem', empty = 'Nothing to show yet', maxRows, spread = false }: {
   rows: BarRow[]; onPick?: (id: string) => void; unit?: string; labelWidth?: string; empty?: string;
+  /** Spread the rows over the height left in a stretched card (needs a `fill` Visual). */
+  spread?: boolean;
   /** Rows in view; the rest scroll inside a box that height. */
   maxRows?: number;
 }) {
   const [ref, seen, reduced] = useSeenOnce<HTMLOListElement>();
-  const wrap = useRowScroll(maxRows, rows.length);
+  const wrap = useRowScroll(maxRows, rows.length, spread);
   if (!rows.length) return <p className="py-6 text-center text-xs text-slate-400">{empty}</p>;
   const max = Math.max(...rows.map((r) => r.value), 1);
   return wrap(
-    <ol ref={ref} className="space-y-1">
+    <ol ref={ref} className={spread ? 'flex flex-1 flex-col justify-around gap-1' : 'space-y-1'}>
       {rows.map((r, i) => {
         const inner = (
           <>
@@ -313,26 +317,6 @@ export function StackedBars({ rows, series, onPick, labelWidth = '8.5rem', total
   );
 }
 
-/** Page tabs, report style: a hairline with the active page underlined. */
-export function PageTabs<T extends string>({ value, onChange, options }: {
-  value: T; onChange: (v: T) => void; options: Array<{ value: T; label: string; icon?: LucideIcon }>;
-}) {
-  return (
-    <nav className="-mb-px flex gap-1 overflow-x-auto" role="tablist">
-      {options.map((o) => {
-        const on = o.value === value;
-        const Icon = o.icon;
-        return (
-          <button key={o.value} type="button" role="tab" aria-selected={on} onClick={() => onChange(o.value)}
-            className={cn('inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm font-semibold transition',
-              on ? 'border-brand-600 text-slate-900 dark:border-brand-400 dark:text-white' : 'border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200')}>
-            {Icon && <Icon size={15} />}{o.label}
-          </button>
-        );
-      })}
-    </nav>
-  );
-}
 
 /** One whole split into parts on a 100% scale, 2px between parts, rounded ends. */
 export function ShareBar({ parts, series, className = 'h-2' }: { parts: number[]; series: Series[]; className?: string }) {
@@ -350,11 +334,12 @@ export function ShareBar({ parts, series, className = 'h-2' }: { parts: number[]
   );
 }
 
-/** A round axis top and step for a maximum: steps of 1, 2 or 5 times a power of ten. */
-export function niceScale(max: number, ticks = 4) {
+/** A round axis top and step for a maximum: steps of 1, 2 or 5 times a power of ten. `whole` keeps steps at 1 or more, for counts. */
+export function niceScale(max: number, ticks = 4, whole = false) {
   const raw = Math.max(max, 1) / ticks;
   const pow = 10 ** Math.floor(Math.log10(raw));
-  const step = [1, 2, 5, 10].map((m) => m * pow).find((s) => s >= raw)!;
+  const nice = [1, 2, 5, 10].map((m) => m * pow).find((s) => s >= raw)!;
+  const step = whole ? Math.max(1, nice) : nice;
   return { top: Math.ceil(Math.max(max, 1) / step) * step, step };
 }
 
@@ -538,12 +523,12 @@ export function LineChart({ x, series, height = 260, unit = '' }: {
           ))}
         </div>
       </div>
-      <div className="relative mt-2 h-7 text-[10.5px]" style={{ marginLeft: '2.25rem', marginRight: labelRoom }}>
+      <div className="relative mt-2 h-9 text-xs" style={{ marginLeft: '2.25rem', marginRight: labelRoom }}>
         {x.map((d, i) => (
           <span key={i} className={cn('absolute whitespace-nowrap leading-tight', n > 1 && i === 0 ? 'text-left' : n > 1 && i === n - 1 ? '-translate-x-full text-right' : '-translate-x-1/2 text-center')}
             style={{ left: `${xp(i)}%` }}>
-            <span className={cn('block font-semibold', hover === i ? 'text-slate-900 dark:text-white' : 'text-slate-600 dark:text-slate-300')}>{d.label}</span>
-            {d.sub && <span className="block text-slate-400">{d.sub}</span>}
+            <span className={cn('block text-[13px] font-bold', hover === i ? 'text-brand-700 dark:text-brand-300' : 'text-slate-800 dark:text-slate-100')}>{d.label}</span>
+            {d.sub && <span className="block text-slate-500 dark:text-slate-400">{d.sub}</span>}
           </span>
         ))}
       </div>
@@ -564,8 +549,10 @@ export interface ColumnBin { label: string; value: number; tip?: string }
 /** Columns a chart fits before it keeps that width per column and scrolls sideways instead of squeezing. */
 export const COLUMNS_IN_VIEW = 12;
 
-export function Columns({ bins, height = 150, unit = '', touching = false, labelAll = false, fill = false, empty = 'Nothing to show yet', maxCols }: {
+export function Columns({ bins, height = 150, unit = '', touching = false, labelAll = false, fill = false, empty = 'Nothing to show yet', maxCols, xTitle, yTitle }: {
   bins: ColumnBin[]; height?: number; unit?: string; touching?: boolean;
+  /** Axis names, for charts where both axes are counts (athletes up, matches along). */
+  xTitle?: string; yTitle?: string;
   /** Grow to fill the card's body (height becomes the minimum), so a stretched card has no gap. */
   fill?: boolean;
   /** Print every column's value, for a few close categories; otherwise only the peak shows until hovered. */
@@ -576,13 +563,22 @@ export function Columns({ bins, height = 150, unit = '', touching = false, label
   const [ref, seen, reduced] = useSeenOnce<HTMLDivElement>();
   const peak = Math.max(0, ...bins.map((b) => b.value));
   if (!peak) return <p className="py-6 text-center text-xs text-slate-400">{empty}</p>;
-  const { top, step } = niceScale(peak, 3);
+  // Counts get whole-number ticks; averages keep fractional ones.
+  const { top, step } = niceScale(peak, 3, bins.every((b) => Number.isInteger(b.value)));
   const ticks = Array.from({ length: top / step + 1 }, (_, i) => i * step);
   const scrolls = !!maxCols && bins.length > maxCols;
   const plotH = fill ? { minHeight: height } : { height };
   const gaps = touching ? 'gap-[2px]' : 'gap-2 px-1';
   return (
-    <div ref={ref} className={cn('flex', fill && 'h-full')}>
+    <div className={cn('flex flex-col', fill && 'h-full')}>
+    {/* One key line above the plot, like a legend, instead of loose axis titles. */}
+    {(yTitle || xTitle) && (
+      <div className="mb-4 flex flex-wrap gap-x-7 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
+        {yTitle && <span className="inline-flex items-center gap-1.5"><span className="h-3 w-2 rounded-t-[2px] bg-brand-300 dark:bg-brand-500/60" aria-hidden /><span>Bar height: <b className="font-semibold text-slate-700 dark:text-slate-200">{yTitle}</b></span></span>}
+        {xTitle && <span>Along the bottom: <b className="font-semibold text-slate-700 dark:text-slate-200">{xTitle}</b></span>}
+      </div>
+    )}
+    <div ref={ref} className={cn('flex', fill && 'flex-1')}>
       {/* Axis numbers sit outside the scroller, so they stay visible while the columns scroll. */}
       <div className="flex w-7 shrink-0 flex-col" aria-hidden>
         <div className={cn('relative', fill && 'flex-1')} style={plotH}>
@@ -617,6 +613,7 @@ export function Columns({ bins, height = 150, unit = '', touching = false, label
           </div>
         </div>
       </div>
+    </div>
     </div>
   );
 }

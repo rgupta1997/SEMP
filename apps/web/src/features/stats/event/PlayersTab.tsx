@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { ArrowDown, ArrowUp, Sparkles, Users } from 'lucide-react';
+import { ArrowDown, ArrowUp, Award, CalendarDays, Percent, Shuffle, Sparkles, Star, Trophy, Users } from 'lucide-react';
 import {
   EVENT_STATS_MIN_COHORT, STATS_LEADER_CARD_ROWS, rateQualifier,
   type EventStats, type EventStatsPlayer,
@@ -9,11 +9,10 @@ import { useTableControls } from '../../../lib/hooks';
 import { useUrlState } from '../../../components/primitives';
 import { PickList } from '../../../components/PickList';
 import { CARD, CardHead, HEAD_CELL, MUTED, Meter, StarName, num, plural } from './parts';
-import { PlayerDetail } from './PlayerDetail';
 import { Columns, Donut, HBars, Kpi, KpiRow, ReportSection, SERIES, Visual, type BarRow, type SeriesKey } from './report';
 
 // Player level: leaders, each sport's star, award winners, who the athletes are
-// (totals only), every player, and one player in depth.
+// (totals only) and every player. A player's own report lives on their profile, not here.
 
 const PAGE_SIZE = 10;
 type SortKey = 'name' | 'matches' | 'wins' | 'awards';
@@ -25,20 +24,20 @@ const SORTS: Record<SortKey, (a: EventStatsPlayer, b: EventStatsPlayer) => numbe
 };
 const COLS = 'grid-cols-[minmax(0,1fr)_minmax(0,1fr)_4.5rem_4rem_4.5rem]';
 
-function AwardsCard({ stats, onPlayer }: { stats: EventStats; onPlayer: (id: string) => void }) {
+function AwardsCard({ stats }: { stats: EventStats }) {
   const a = stats.awards;
   const figures: Array<[string, number]> = [['Match awards', a.match_awards], ['Event awards', a.event_awards], ['Certificates', a.certificates]];
   return (
-    <Visual title="Awards" subtitle="Recognition handed out so far; leaders on match awards">
+    <Visual fill icon={<Award size={16} />} title="Awards" subtitle="Recognition handed out so far; leaders on match awards">
       <dl className="mb-4 grid grid-cols-3 gap-2">
         {figures.map(([label, n]) => (
           <div key={label} className="rounded-lg bg-slate-50 px-2.5 py-2 dark:bg-slate-800/50">
-            <dt className="truncate text-[10.5px] font-semibold uppercase tracking-[0.06em] text-slate-500 dark:text-slate-400">{label}</dt>
+            <dt className="truncate text-xs font-medium text-slate-500 dark:text-slate-400">{label}</dt>
             <dd className="mt-0.5 text-lg font-bold text-slate-900 dark:text-white">{n}</dd>
           </div>
         ))}
       </dl>
-      <HBars onPick={onPlayer} labelWidth="7.5rem" unit="awards" empty="Player of the Match and other awards count once the match is locked."
+      <HBars spread labelWidth="7.5rem" unit="awards" empty="Player of the Match and other awards count once the match is locked."
         rows={a.leaders.map((l) => ({ id: l.user_id, label: l.name, sub: l.team, value: l.count }))} />
     </Visual>
   );
@@ -87,7 +86,7 @@ function Workload({ stats }: { stats: EventStats }) {
 
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-      <Visual title="How many matches did athletes play?" subtitle="Athletes grouped by official matches played, in equal-width bands"
+      <Visual icon={<CalendarDays size={16} />} title="How many matches did athletes play?" subtitle="Athletes grouped by official matches played, in equal-width bands"
         footer={players.length ? (
           <span className="text-slate-500 dark:text-slate-400">
             {peak && <>The most common load was <b className="font-semibold text-slate-700 dark:text-slate-200">{peak.label} {peak.label === '1' ? 'match' : 'matches'}</b> ({plural(peak.value, 'athlete')}). </>}
@@ -95,9 +94,9 @@ function Workload({ stats }: { stats: EventStats }) {
             {none ? `${plural(none, 'athlete')} in a squad never played an official match.` : 'Every athlete in a squad played.'}
           </span>
         ) : undefined}>
-        <Columns touching fill unit="athletes" height={170} bins={bins} empty="Shows once squads are entered." />
+        <Columns touching fill unit="athletes" height={170} bins={bins} yTitle="number of athletes" xTitle="official matches played" empty="Shows once squads are entered." />
       </Visual>
-      <Visual title="How many athletes played more than one sport?" subtitle="Every athlete at the event, grouped by how many different sports they entered"
+      <Visual icon={<Shuffle size={16} />} title="How many athletes played more than one sport?" subtitle="Every athlete at the event, grouped by how many different sports they entered"
         footer={players.length ? (
           <span className="text-slate-500 dark:text-slate-400">
             <b className="font-semibold text-slate-700 dark:text-slate-200">{two + more} of {players.length} athletes ({multiPct}%)</b> played more than one sport{more ? `, and ${more} of them played three or more` : ''}.
@@ -147,7 +146,7 @@ function AthletesCard({ stats }: { stats: EventStats }) {
   if (!p.gender.split && !p.age.bands && !p.states.top) {
     const rows = [['Gender', p.gender.answered], ['Age', p.age.answered], ['Home state', p.states.answered]] as const;
     return (
-      <Visual title="Who the athletes are" subtitle={subtitle}>
+      <Visual icon={<Users size={16} />} title="Who the athletes are" subtitle={subtitle}>
         <div className="mx-auto flex max-w-sm flex-col items-center py-4 text-center">
           <span className="grid h-10 w-10 place-items-center rounded-full bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500"><Users size={18} aria-hidden /></span>
           <p className="mt-3 text-sm font-semibold text-slate-800 dark:text-slate-100">Not enough answers yet</p>
@@ -166,7 +165,7 @@ function AthletesCard({ stats }: { stats: EventStats }) {
     );
   }
   return (
-    <Visual title="Who the athletes are" subtitle={subtitle}>
+    <Visual icon={<Users size={16} />} title="Who the athletes are" subtitle={subtitle}>
       <div className="grid gap-6 sm:grid-cols-2">
         <div className="min-w-0">
           {head('Gender', `${p.gender.answered} of ${athletes} answered`)}
@@ -211,10 +210,10 @@ function AthletesCard({ stats }: { stats: EventStats }) {
 }
 
 /** The best individual in each sport on its main stat (most goals, most points); not the title winners. */
-function SportStars({ stats, onPlayer }: { stats: EventStats; onPlayer: (id: string) => void }) {
+function SportStars({ stats }: { stats: EventStats }) {
   const stars = stats.sports.flatMap((s) => (s.star ? [{ s, l: s.star }] : []));
   return (
-    <Visual title="Top performer in each sport"
+    <Visual icon={<Star size={16} />} title="Top performer in each sport"
       subtitle="The player with the best figure on each sport's main stat, such as most goals in football or most points in basketball. These are individual leaders, not the title winners.">
       {stars.length === 0 ? (
         <EmptyState bare compact icon={<Sparkles size={22} />} title="No top performers yet" description="Each sport's leader shows once its scored results are locked." />
@@ -222,13 +221,13 @@ function SportStars({ stats, onPlayer }: { stats: EventStats; onPlayer: (id: str
         <ul className="grid auto-rows-fr gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {stars.map(({ s, l }) => (
             <li key={s.sport_id} className="flex">
-              <div className="group relative flex w-full flex-col rounded-lg bg-slate-50 px-4 py-3 text-left transition hover:bg-slate-100 dark:bg-slate-800/40 dark:hover:bg-slate-800/70">
-                <span className="flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-slate-500 dark:text-slate-400">
+              <div className="relative flex w-full flex-col rounded-lg bg-slate-50 px-4 py-3 text-left dark:bg-slate-800/40">
+                <span className="flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400">
                   <span className="text-sm normal-case" aria-hidden>{s.icon || '🏅'}</span>{s.name}
                 </span>
                 {/* Name and figure share a line, side and stat the next, so both columns read across. */}
                 <span className="mt-1.5 grid flex-1 grid-cols-[minmax(0,1fr)_auto] content-start items-baseline gap-x-3">
-                  <StarName star={l} sport={s.name} stat={`${num(l.value)} ${l.label.toLowerCase()}`} onPlayer={onPlayer} showTeam
+                  <StarName star={l} sport={s.name} stat={`${num(l.value)} ${l.label.toLowerCase()}`} showTeam
                     className="col-start-1 row-start-1 !mt-0 text-[15px]" sharedClassName="col-span-2 row-start-3 !mt-2 w-fit" />
                   <span className="col-start-2 row-start-1 text-right text-xl font-bold leading-tight tabular-nums text-slate-900 dark:text-white">{num(l.value)}</span>
                   <span className="col-start-1 row-start-2 truncate text-xs text-slate-500 dark:text-slate-400">{l.team ?? 'No side'}</span>
@@ -243,7 +242,7 @@ function SportStars({ stats, onPlayer }: { stats: EventStats; onPlayer: (id: str
   );
 }
 
-function PlayerList({ stats, entrants, onPlayer }: { stats: EventStats; entrants: string; onPlayer: (id: string) => void }) {
+function PlayerList({ stats, entrants }: { stats: EventStats; entrants: string }) {
   const [org, setOrg] = useUrlState<string>('porg', '');
   const [sport, setSport] = useUrlState<string>('psport', '');
   const rows = useMemo(() => stats.players.filter((p) => (!org || p.entity_id === org) && (!sport || p.sports.includes(sport))), [stats.players, org, sport]);
@@ -282,7 +281,7 @@ function PlayerList({ stats, entrants, onPlayer }: { stats: EventStats; entrants
           <ul>
             {t.view.map((p) => (
               <li key={p.user_id} className="border-t border-slate-100 dark:border-slate-800">
-                <button type="button" onClick={() => onPlayer(p.user_id)} className="w-full text-left transition hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
+                <div>
                   <span className={cn('hidden items-center gap-x-3 px-4 py-2.5 text-sm md:grid', COLS)}>
                     <span className="min-w-0">
                       <span className="block truncate font-semibold text-slate-800 dark:text-slate-100">{p.name}</span>
@@ -302,7 +301,7 @@ function PlayerList({ stats, entrants, onPlayer }: { stats: EventStats; entrants
                       {p.matches}P · <span className="text-emerald-700 dark:text-emerald-300">{p.wins}W</span>{p.awards ? <> · <span className="text-amber-600 dark:text-amber-400">{p.awards}🏅</span></> : null}
                     </span>
                   </span>
-                </button>
+                </div>
               </li>
             ))}
           </ul>
@@ -315,7 +314,7 @@ function PlayerList({ stats, entrants, onPlayer }: { stats: EventStats; entrants
   );
 }
 
-function Overview({ stats, entrants, onPlayer }: { stats: EventStats; entrants: string; onPlayer: (id: string) => void }) {
+function Overview({ stats, entrants }: { stats: EventStats; entrants: string }) {
   const players = stats.players;
   const active = players.filter((p) => p.matches > 0);
   const bars = (score: (p: EventStatsPlayer) => number | null, fmt: (v: number) => string, sub: (p: EventStatsPlayer) => string | null): BarRow[] =>
@@ -331,7 +330,7 @@ function Overview({ stats, entrants, onPlayer }: { stats: EventStats; entrants: 
 
   return (
     <div className="space-y-8">
-      <ReportSection no="01" title="Summary" desc="Who has taken part, and how much">
+      <ReportSection title="Summary" desc="Who has taken part, and how much">
         <KpiRow>
           <Kpi label="Athletes" value={players.length} sub={`${active.length} have played`}
             visual={<Donut label="Athletes" size={40} thickness={6}
@@ -344,43 +343,41 @@ function Overview({ stats, entrants, onPlayer }: { stats: EventStats; entrants: 
         </KpiRow>
       </ReportSection>
 
-      <ReportSection no="02" title="Workload" desc="How much each athlete played, and how many sports they took on">
+      <ReportSection title="Workload" desc="How much each athlete played, and how many sports they took on">
         <Workload stats={stats} />
       </ReportSection>
 
-      <ReportSection no="03" title="Leaderboards" desc="Top players on official results, across every sport">
+      <ReportSection title="Leaderboards" desc="Top players on official results, across every sport">
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <Visual title="Most matches"><HBars onPick={onPlayer} labelWidth="6.5rem" unit="matches" rows={bars((p) => p.matches, String, teamOf)} /></Visual>
-          <Visual title="Most wins"><HBars onPick={onPlayer} labelWidth="6.5rem" unit="wins" rows={bars((p) => p.wins, String, teamOf)} /></Visual>
-          <Visual title="Best win rate" footer={`Players with ${minRate}+ matches (half the most played)`}>
-            <HBars onPick={onPlayer} labelWidth="6.5rem" rows={bars((p) => (p.matches >= minRate ? Math.round((p.wins / p.matches) * 100) : null), (v) => `${v}%`, (p) => `${p.wins} of ${p.matches}`)} />
+          <Visual icon={<CalendarDays size={16} />} title="Most matches"><HBars labelWidth="6.5rem" unit="matches" rows={bars((p) => p.matches, String, teamOf)} /></Visual>
+          <Visual icon={<Trophy size={16} />} title="Most wins"><HBars labelWidth="6.5rem" unit="wins" rows={bars((p) => p.wins, String, teamOf)} /></Visual>
+          <Visual icon={<Percent size={16} />} title="Best win rate" footer={`Players with ${minRate}+ matches (half the most played)`}>
+            <HBars labelWidth="6.5rem" rows={bars((p) => (p.matches >= minRate ? Math.round((p.wins / p.matches) * 100) : null), (v) => `${v}%`, (p) => `${p.wins} of ${p.matches}`)} />
           </Visual>
-          <Visual title="Most sports"><HBars onPick={onPlayer} labelWidth="6.5rem" unit="sports" empty="No multi-sport athletes yet"
+          <Visual icon={<Shuffle size={16} />} title="Most sports"><HBars labelWidth="6.5rem" unit="sports" empty="No multi-sport athletes yet"
             rows={bars((p) => (p.sports.length > 1 ? p.sports.length : null), String, (p) => p.sports.join(', '))} /></Visual>
         </div>
       </ReportSection>
 
-      <ReportSection no="04" title="Top performers" desc="The best individual in every sport, on that sport's main stat">
-        <SportStars stats={stats} onPlayer={onPlayer} />
+      <ReportSection title="Top performers" desc="The best individual in every sport, on that sport's main stat">
+        <SportStars stats={stats} />
       </ReportSection>
 
-      <ReportSection no="05" title="Awards and athletes" desc="Recognition so far, and the make-up of the field">
-        <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-          <AwardsCard stats={stats} onPlayer={onPlayer} />
+      <ReportSection title="Awards and athletes" desc="Recognition so far, and the make-up of the field">
+        {/* Both cards share the row height; the awards leaders spread to fill it. */}
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+          <AwardsCard stats={stats} />
           <AthletesCard stats={stats} />
         </div>
       </ReportSection>
 
-      <ReportSection no="06" title="Player directory" desc="Search, filter and sort; open a player for their own report">
-        <PlayerList stats={stats} entrants={entrants} onPlayer={onPlayer} />
+      <ReportSection title="Player directory" desc="Search, filter and sort every player at the event">
+        <PlayerList stats={stats} entrants={entrants} />
       </ReportSection>
     </div>
   );
 }
 
-export function PlayersTab({ stats, eventId, entrants }: { stats: EventStats; eventId: string; entrants: string }) {
-  const [player, setPlayer] = useUrlState<string>('player', '');
-  const open = (id: string) => { setPlayer(id); window.scrollTo({ top: 0, behavior: 'smooth' }); };
-  if (player) return <PlayerDetail key={player} eventId={eventId} userId={player} onBack={() => setPlayer('')} />;
-  return <Overview stats={stats} entrants={entrants} onPlayer={open} />;
+export function PlayersTab({ stats, entrants }: { stats: EventStats; entrants: string }) {
+  return <Overview stats={stats} entrants={entrants} />;
 }

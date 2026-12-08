@@ -1,7 +1,8 @@
-import { Crown, Trophy } from 'lucide-react';
+import { Crown, LayoutGrid, Target, Trophy } from 'lucide-react';
 import type { EventStatsOrg, EventStatsSport } from '@semp/shared';
 import { EmptyState, cn } from '../../../components/ui';
-import { Legend, SERIES, STACK_ROWS_IN_VIEW, StackedBars, Visual, type Series, type SeriesKey, type StackRow } from './report';
+import { Legend, SERIES, STACK_ROWS_IN_VIEW, StackedBars, TITLE_ROWS_IN_VIEW, Visual, useRowScroll, type Series, type SeriesKey, type StackRow } from './report';
+import { TeamAvatar } from '../../schedule/ScheduleParts';
 import { rateQualifier } from '@semp/shared';
 import { plural } from './parts';
 
@@ -27,8 +28,8 @@ const FINALS_SERIES: Series[] = [{ key: 'won', label: 'Finals won' }, { key: 'lo
 
 interface Title { draw_id: string; sport_id: string; sport: string; icon: string | null; draw: string | null; category: Category; winner: string; runner_up: string | null }
 
-export function ChampionsBoard({ sports, orgs, onPick }: {
-  sports: EventStatsSport[]; orgs: EventStatsOrg[]; onPick?: (entityId: string) => void;
+export function ChampionsBoard({ sports, orgs }: {
+  sports: EventStatsSport[]; orgs: EventStatsOrg[];
 }) {
   // Finals name sides by their label; match it back to the contingent by short name or name.
   const byLabel = new Map<string, EventStatsOrg>();
@@ -40,7 +41,7 @@ export function ChampionsBoard({ sports, orgs, onPick }: {
   const draws = sports.reduce((n, s) => n + s.draws, 0);
   if (!titles.length) {
     return (
-      <Visual title="Champions">
+      <Visual icon={<Crown size={16} />} title="Champions">
         <EmptyState bare compact icon={<Crown size={22} />} title="No titles yet" description="Each draw's winner shows here once its final is locked." />
       </Visual>
     );
@@ -69,61 +70,34 @@ export function ChampionsBoard({ sports, orgs, onPick }: {
   const leader = byCategory[0];
   const pctOf = (w: number, l: number) => Math.round((w / (w + l || 1)) * 100);
 
-  // Mosaic: a column per side, as wide as its titles; a tile per title.
-  const mosaicSides = sides.filter((o) => won(o.entity_id).length);
+  const cabinet = sides.filter((o) => won(o.entity_id).length).map((o) => ({
+    o, mine: won(o.entity_id).sort((x, y) => x.sport.localeCompare(y.sport) || CATEGORIES.indexOf(x.category) - CATEGORIES.indexOf(y.category)),
+  }));
   const swept = sports.filter((sp) => sp.draws > 1 && sp.champions.length === sp.draws && new Set(sp.champions.map((c) => c.entity_id ?? c.team)).size === 1);
 
   return (
     <div className="space-y-4">
-      <Visual title="Who won which titles?"
-        subtitle="One column per side, as wide as the titles it won; one tile per title, coloured by category. Hover a tile for the final."
+      <Visual icon={<LayoutGrid size={16} />} title="Who won which titles?"
+        subtitle="Every side that won a title, most first, with one chip per title coloured by category. Hover a chip for the final."
         footer={
           <span className="text-slate-500 dark:text-slate-400">
-            <b className="font-semibold text-slate-700 dark:text-slate-200">{label(mosaicSides[0].entity_id)}</b> holds {won(mosaicSides[0].entity_id).length} of {titles.length} titles.
+            <b className="font-semibold text-slate-700 dark:text-slate-200">{label(cabinet[0].o.entity_id)}</b> holds {cabinet[0].mine.length} of {plural(titles.length, 'title')}.
             {swept.length > 0 && ` Swept every title in ${swept.map((sp) => `${sp.name} (${label(sp.champions[0].entity_id ?? sp.champions[0].team)})`).join(', ')}.`}
           </span>
         }>
-        <Legend series={CATEGORY_SERIES} className="mb-3" />
-        {/* Tiles never go below 2rem; a side with many titles makes the chart scroll down inside its usual height. */}
-        <div className="max-h-80 overflow-auto overscroll-contain pb-1">
-          <div className="flex min-h-[calc(20rem-0.25rem)] gap-[3px]" style={{ minWidth: `${mosaicSides.length * 6}rem` }}>
-            {mosaicSides.map((o) => {
-              const mine = won(o.entity_id).sort((a, b) => a.sport.localeCompare(b.sport) || CATEGORIES.indexOf(a.category) - CATEGORIES.indexOf(b.category));
-              return (
-                <div key={o.entity_id} className="flex min-w-[6rem] flex-col" style={{ flexGrow: mine.length, flexBasis: 0 }}>
-                  <button type="button" disabled={!onPick} onClick={() => onPick?.(o.entity_id)} title={o.name}
-                    className="sticky top-0 z-10 flex min-w-0 items-center gap-1 bg-white pb-1.5 text-left text-xs font-semibold text-slate-800 hover:text-brand-700 dark:bg-slate-900 dark:text-slate-100">
-                    <Trophy size={14} className="shrink-0 fill-[#e0a100]/25 text-[#e0a100]" aria-hidden />
-                    <span className="truncate">{label(o.entity_id)}</span>
-                    <span className="shrink-0 font-normal tabular-nums text-slate-400">{plural(mine.length, 'title')}</span>
-                  </button>
-                  <div className="flex flex-1 flex-col gap-[3px]">
-                    {mine.map((t) => (
-                      <span key={t.draw_id} title={`${t.sport}${t.draw ? ` ${t.draw}` : ''}: ${label(o.entity_id)}${t.runner_up ? ` beat ${t.runner_up}` : ''}`}
-                        className={cn('relative flex min-h-8 flex-1 items-center gap-1.5 overflow-hidden rounded-md py-1 pl-2 pr-6 text-[11px] font-semibold', SERIES[CATEGORY[t.category].key].fill, SERIES[CATEGORY[t.category].key].ink)}>
-                        <span className="shrink-0" aria-hidden>{t.icon || '🏅'}</span>
-                        <span className="line-clamp-2 leading-tight">{t.sport}</span>
-                        <Trophy size={12} className="absolute right-1.5 top-1.5 opacity-70" aria-hidden />
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
+        <TitleShelf rows={cabinet} label={label} />
       </Visual>
       <div className="grid gap-4 lg:grid-cols-2">
-        <Visual title="Who won the most titles?" subtitle={`${titles.length} of ${draws} titles decided, split by category`}
+        <Visual icon={<Trophy size={16} />} title="Who won the most titles?" subtitle={`${titles.length} of ${draws} titles decided, split by category`}
           footer={leader ? (
             <span className="text-slate-500 dark:text-slate-400">
               <b className="font-semibold text-slate-700 dark:text-slate-200">{leader.label}</b> won the most titles ({leader.parts.reduce((n, v) => n + v, 0)}):{' '}
               {CATEGORIES.map((c, i) => (leader.parts[i] ? `${leader.parts[i]} ${CATEGORY[c].label.toLowerCase()}` : null)).filter(Boolean).join(', ')}.
             </span>
           ) : undefined}>
-          <StackedBars rows={byCategory} series={CATEGORY_SERIES} onPick={onPick} labelWidth="6.5rem" maxRows={STACK_ROWS_IN_VIEW} />
+          <StackedBars rows={byCategory} series={CATEGORY_SERIES} labelWidth="6.5rem" maxRows={STACK_ROWS_IN_VIEW} />
         </Visual>
-        <Visual title="Who converts finals?" subtitle="Finals won and lost by each side; the figure is the share won"
+        <Visual icon={<Target size={16} />} title="Who converts finals?" subtitle="Finals won and lost by each side; the figure is the share won"
           footer={best ? (
             <span className="text-slate-500 dark:text-slate-400">
               <b className="font-semibold text-slate-700 dark:text-slate-200">{label(best.o.entity_id)}</b> won {best.w} of its {plural(best.w + best.l, 'final')} ({pctOf(best.w, best.l)}%).
@@ -131,10 +105,54 @@ export function ChampionsBoard({ sports, orgs, onPick }: {
               {` Ranked with ${minFinals}+ finals (half the most reached).`}
             </span>
           ) : undefined}>
-          <StackedBars rows={finalsRows} series={FINALS_SERIES} onPick={onPick} labelWidth="6.5rem" maxRows={STACK_ROWS_IN_VIEW} total={(r) => `${pctOf(r.parts[0], r.parts[1])}%`} />
+          <StackedBars rows={finalsRows} series={FINALS_SERIES} labelWidth="6.5rem" maxRows={STACK_ROWS_IN_VIEW} total={(r) => `${pctOf(r.parts[0], r.parts[1])}%`} />
         </Visual>
       </div>
 
     </div>
+  );
+}
+
+/** One row per side, most titles first: its badge, name and count, then a chip per title. Grows a row at a time. */
+function TitleShelf({ rows, label }: { rows: Array<{ o: EventStatsOrg; mine: Title[] }>; label: (id: string) => string }) {
+  const wrap = useRowScroll(TITLE_ROWS_IN_VIEW, rows.length);
+  const used = CATEGORIES.filter((c) => rows.some((r) => r.mine.some((t) => t.category === c)));
+  return (
+    <>
+      {/* Only the categories that appear; one category needs no key. */}
+      {used.length > 1 && <Legend series={CATEGORY_SERIES.filter((s) => used.some((c) => CATEGORY[c].key === s.key))} className="mb-3" />}
+      {wrap(
+        <ol className="divide-y divide-slate-100 dark:divide-slate-800">
+          {rows.map(({ o, mine }) => (
+            <li key={o.entity_id} className="grid gap-x-4 gap-y-2 py-3 first:pt-0 last:pb-0 sm:grid-cols-[11rem_minmax(0,1fr)] sm:items-center">
+              <div className="flex min-w-0 items-center gap-2.5" title={o.name}>
+                <TeamAvatar name={o.name} short={o.short} size="sm" />
+                <span className="min-w-0">
+                  <span className="block truncate text-sm font-black text-slate-900 dark:text-white">{label(o.entity_id)}</span>
+                  <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-[#e0a100]/[0.12] py-0.5 pl-1.5 pr-2 text-[11px] font-semibold text-[#8a6100] ring-1 ring-inset ring-[#e0a100]/30 dark:bg-[#e0a100]/15 dark:text-[#f0c040] dark:ring-[#e0a100]/30">
+                    <Trophy size={12} strokeWidth={2.4} className="shrink-0 fill-[#e0a100] text-[#e0a100]" aria-hidden />
+                    <b className="font-black tabular-nums">{mine.length}</b>{mine.length === 1 ? 'title' : 'titles'}
+                  </span>
+                </span>
+              </div>
+              <ul className="flex flex-wrap gap-1.5">
+                {mine.map((t) => (
+                  <li key={t.draw_id} title={`${t.sport}${t.draw ? ` ${t.draw}` : ''}: ${label(o.entity_id)}${t.runner_up ? ` beat ${t.runner_up}` : ''}`}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white py-1 pl-2 pr-2.5 text-xs font-semibold text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200">
+                    <span className={cn('h-2 w-2 shrink-0 rounded-full', SERIES[CATEGORY[t.category].key].fill)} aria-hidden />
+                    <span aria-hidden>{t.icon || '🏅'}</span>
+                    {t.sport}
+                    {/* Same sport twice in a row: name the category, not just its colour. */}
+                    {mine.filter((x) => x.sport === t.sport).length > 1
+                      ? <span className="font-medium text-slate-500 dark:text-slate-400">{CATEGORY[t.category].label}</span>
+                      : <span className="sr-only">{CATEGORY[t.category].label}</span>}
+                  </li>
+                ))}
+              </ul>
+            </li>
+          ))}
+        </ol>,
+      )}
+    </>
   );
 }

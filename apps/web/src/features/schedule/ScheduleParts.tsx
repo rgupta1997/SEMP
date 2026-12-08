@@ -317,7 +317,7 @@ export function PillButton({ icon: Icon, children, onClick, disabled, title, ton
 export interface TeamSide { key: string; label: string; full: string; logo: string | null; ids: Set<string>; matches: number; live: number }
 
 /** Institutes as round badges, scores-app style; tap one to see only its matches. */
-export function TeamChips({ sides, value, onChange }: { sides: TeamSide[]; value: string; onChange: (key: string) => void }) {
+export function TeamChips({ sides, value, onChange, allLabel = 'All teams' }: { sides: TeamSide[]; value: string; onChange: (key: string) => void; allLabel?: string }) {
   if (sides.length < 2) return null;
   // `label` sits under the badge: the code when a logo fills it, else the match count.
   const chip = (key: string, label: string, title: string, badge: ReactNode, live = 0) => {
@@ -337,7 +337,7 @@ export function TeamChips({ sides, value, onChange }: { sides: TeamSide[]; value
   };
   return (
     <nav aria-label="Filter by team" className="-mx-1 flex snap-x gap-2 overflow-x-auto px-1 pb-1 pt-1 [scrollbar-width:thin]">
-      {chip('', 'All teams', 'All teams',
+      {chip('', allLabel, allLabel,
         <span className="grid h-12 w-12 place-items-center rounded-full bg-slate-100 text-xs font-black text-slate-600 dark:bg-slate-800 dark:text-slate-300">ALL</span>)}
       {sides.map((s) => chip(s.key, s.logo ? s.label : `${s.matches} match${s.matches === 1 ? '' : 'es'}`, `${s.full} · ${s.matches} match${s.matches === 1 ? '' : 'es'}`,
         s.logo

@@ -60,6 +60,8 @@ export interface StatMetric {
   hidden?: boolean;
   /** The side's result, copied onto every player on it: never an individual record. */
   side?: boolean;
+  /** How often something happened (a denominator), not something the player achieved. */
+  tally?: boolean;
 }
 
 /**
@@ -177,29 +179,29 @@ const RACQUET_CORE: StatMetric[] = [
   rally('draws', 'Draws', 'D'),
   rate('win_pct', 'Win %', 'Win%', ['wins', 'matches'], true),
 
-  rally('points_won', 'Points won', 'Pts', { headline: true }),
-  rally('points_lost', 'Points lost', 'PtsL', { higherIsBetter: false }),
+  rally('points_won', 'Points won', 'Pts', { headline: true, side: true }),
+  rally('points_lost', 'Points lost', 'PtsL', { higherIsBetter: false, side: true }),
   rally('point_diff', 'Point difference', '+/-', { source: 'derived', formula: { op: 'diff', of: ['points_won', 'points_lost'] } }),
 
   // Yours in doubles: rallies YOU served, and rallies YOU had to return the serve in.
-  rally('service_points_played', 'Points on your serve', 'SvP'),
+  rally('service_points_played', 'Points on your serve', 'SvP', { tally: true }),
   rally('service_points_won', 'Won on your serve', 'SvW'),
   rate('service_win_pct', 'Serve win %', 'Sv%', ['service_points_won', 'service_points_played'], true),
 
-  rally('return_points_played', 'Points receiving', 'RtP'),
+  rally('return_points_played', 'Points receiving', 'RtP', { tally: true }),
   rally('return_points_won', 'Won receiving', 'RtW'),
   rate('return_win_pct', 'Receive win %', 'Rt%', ['return_points_won', 'return_points_played']),
 
   // Doubles only: the pair's totals, beside the personal ones above.
-  rally('pair_service_points_played', 'Points your pair served', 'PSv'),
-  rally('pair_service_points_won', 'Won when your pair served', 'PSvW'),
+  rally('pair_service_points_played', 'Points your pair served', 'PSv', { side: true }),
+  rally('pair_service_points_won', 'Won when your pair served', 'PSvW', { side: true }),
   rate('pair_service_win_pct', 'Pair serve win %', 'PSv%', ['pair_service_points_won', 'pair_service_points_played']),
-  rally('pair_return_points_played', 'Points your pair received', 'PRt'),
-  rally('pair_return_points_won', 'Won when your pair received', 'PRtW'),
+  rally('pair_return_points_played', 'Points your pair received', 'PRt', { side: true }),
+  rally('pair_return_points_won', 'Won when your pair received', 'PRtW', { side: true }),
   rate('pair_return_win_pct', 'Pair receive win %', 'PRt%', ['pair_return_points_won', 'pair_return_points_played']),
 
   // Side-out scoring (traditional pickleball, English squash): only the server scores.
-  rally('side_outs_won', 'Side-outs won', 'SO'),
+  rally('side_outs_won', 'Side-outs won', 'SO', { side: true }),
   // The opponents' service turns you faced: side-out % is how many of them you ended.
   rally('service_turns_faced', 'Service turns faced', 'STF', { hidden: true }),
   rate('side_out_pct', 'Side-out %', 'SO%', ['side_outs_won', 'service_turns_faced']),
@@ -209,21 +211,21 @@ const RACQUET_CORE: StatMetric[] = [
     { source: 'derived', formula: { op: 'per', of: ['service_turn_points', 'service_turns'] } }),
 
   // Table tennis expedite system - present only for matches it came into.
-  rally('expedite_matches', 'Expedite matches', 'ExM'),
-  rally('expedite_wins', 'Expedite wins', 'ExW'),
+  rally('expedite_matches', 'Expedite matches', 'ExM', { side: true }),
+  rally('expedite_wins', 'Expedite wins', 'ExW', { side: true }),
   rally('expedite_points_played', 'Expedite points', 'ExP', { hidden: true }),
   rally('expedite_points_won', 'Expedite points won', 'ExPW', { hidden: true }),
   rate('expedite_point_win_pct', 'Expedite point win %', 'Ex%', ['expedite_points_won', 'expedite_points_played']),
-  rally('expedite_return_wins', 'Won by 13 returns', '13W'),
+  rally('expedite_return_wins', 'Won by 13 returns', '13W', { side: true }),
   // Against the SERVER personally: their opponent survived 13 returns on their serve.
   rally('expedite_return_losses', 'Lost to 13 returns', '13L', { higherIsBetter: false }),
 
-  rally('games_won', 'Games won', 'GW'),
-  rally('games_lost', 'Games lost', 'GL', { higherIsBetter: false }),
-  rally('deciders_won', 'Deciders won', 'DecW', { headline: true }),
-  rally('deciders_lost', 'Deciders lost', 'DecL', { higherIsBetter: false }),
-  rally('deuce_points_won', 'Deuce points won', 'DcW'),
-  rally('deuce_points_played', 'Deuce points', 'DcP'),
+  rally('games_won', 'Games won', 'GW', { side: true }),
+  rally('games_lost', 'Games lost', 'GL', { higherIsBetter: false, side: true }),
+  rally('deciders_won', 'Deciders won', 'DecW', { headline: true, side: true }),
+  rally('deciders_lost', 'Deciders lost', 'DecL', { higherIsBetter: false, side: true }),
+  rally('deuce_points_won', 'Deuce points won', 'DcW', { side: true }),
+  rally('deuce_points_played', 'Deuce points', 'DcP', { side: true }),
   rate('deuce_win_pct', 'Deuce win %', 'Dc%', ['deuce_points_won', 'deuce_points_played']),
 
   // Pressure: a rally that would win the game (or match) for one side.
@@ -237,16 +239,16 @@ const RACQUET_CORE: StatMetric[] = [
   rally('match_points_won', 'Match points converted', 'MPW', { hidden: true }),
   rate('match_point_conversion_pct', 'Match point conversion %', 'MP%', ['match_points_won', 'match_points_played']),
   rally('match_points_faced', 'Match points faced', 'MPF', { hidden: true }),
-  rally('match_points_saved', 'Match points saved', 'MPS'),
+  rally('match_points_saved', 'Match points saved', 'MPS', { side: true }),
   // Won a game after trailing by COMEBACK_GAME_DEFICIT or more in it.
-  rally('comeback_games', 'Games won from behind', 'GFB'),
+  rally('comeback_games', 'Games won from behind', 'GFB', { side: true }),
 
-  rally('longest_streak', 'Longest point streak', 'Strk', { aggregate: 'max', headline: true }),
-  rally('comeback_wins', 'Comeback wins', 'CB', { headline: true }),
-  rally('whitewashes', 'Straight-games wins', 'SGW'),
-  rally('lets', 'Lets', 'Let', { higherIsBetter: false }),
-  rally('retirements', 'Retirements', 'RET', { higherIsBetter: false }),
-  rally('walkovers_received', 'Walkovers received', 'W/O'),
+  rally('longest_streak', 'Longest point streak', 'Strk', { aggregate: 'max', headline: true, side: true }),
+  rally('comeback_wins', 'Comeback wins', 'CB', { headline: true, side: true }),
+  rally('whitewashes', 'Straight-games wins', 'SGW', { side: true }),
+  rally('lets', 'Lets', 'Let', { higherIsBetter: false, side: true }),
+  rally('retirements', 'Retirements', 'RET', { higherIsBetter: false, side: true }),
+  rally('walkovers_received', 'Walkovers received', 'W/O', { side: true }),
 
   // AN ACE IS A REAL THING IN ALL FIVE RACQUET SPORTS, not only tennis.
   //
@@ -276,28 +278,28 @@ const TENNIS_EXTRA: StatMetric[] = [
   rally('service_games_won', 'Service games held', 'Held', { hidden: true }),
   rate('service_games_held_pct', 'Service games held %', 'Hold%', ['service_games_won', 'service_games_played'], true),
   rally('return_games_played', 'Return games', 'RtG', { hidden: true }),
-  rally('return_games_won', 'Breaks of serve', 'Brk'),
+  rally('return_games_won', 'Breaks of serve', 'Brk', { side: true }),
   rate('return_games_won_pct', 'Return games won %', 'Brk%', ['return_games_won', 'return_games_played']),
-  rally('break_points_won', 'Break points won', 'BPW', { headline: true }),
-  rally('break_points_played', 'Break points', 'BP'),
-  rally('break_points_saved', 'Break points saved', 'BPS'),
+  rally('break_points_won', 'Break points won', 'BPW', { headline: true, side: true }),
+  rally('break_points_played', 'Break points', 'BP', { side: true }),
+  rally('break_points_saved', 'Break points saved', 'BPS', { side: true }),
   rate('break_point_pct', 'Break point conversion', 'BP%', ['break_points_won', 'break_points_played']),
   // Break points against you on your own serve - what "saved %" is measured against.
   rally('break_points_faced', 'Break points faced', 'BPF', { hidden: true }),
   rate('break_point_save_pct', 'Break points saved %', 'BPS%', ['break_points_saved', 'break_points_faced']),
-  rally('tiebreaks_won', 'Tie-breaks won', 'TBW'),
-  rally('tiebreaks_lost', 'Tie-breaks lost', 'TBL', { higherIsBetter: false }),
+  rally('tiebreaks_won', 'Tie-breaks won', 'TBW', { side: true }),
+  rally('tiebreaks_lost', 'Tie-breaks lost', 'TBL', { higherIsBetter: false, side: true }),
   share('tiebreak_win_pct', 'Tie-break win %', 'TB%', ['tiebreaks_won', 'tiebreaks_lost']),
-  rally('sets_won', 'Sets won', 'SW'),
-  rally('sets_lost', 'Sets lost', 'SL', { higherIsBetter: false }),
+  rally('sets_won', 'Sets won', 'SW', { side: true }),
+  rally('sets_lost', 'Sets lost', 'SL', { higherIsBetter: false, side: true }),
   share('set_win_pct', 'Set win %', 'Set%', ['sets_won', 'sets_lost'], true),
   share('game_win_pct', 'Games won %', 'G%', ['games_won', 'games_lost']),
   // The deciding set (one set all, or two all).
   share('decider_win_pct', 'Deciding-set win %', 'Dec%', ['deciders_won', 'deciders_lost']),
   rally('love_holds', 'Love holds', 'LH'),
   // "To love", not "6-0": a short set (Fast4) is won 4-0.
-  rally('bagels', 'Bagels (sets won to love)', 'Bgl'),
-  rally('won_from_set_down', 'Won from a set down', 'WSD'),
+  rally('bagels', 'Bagels (sets won to love)', 'Bgl', { side: true }),
+  rally('won_from_set_down', 'Won from a set down', 'WSD', { side: true }),
 ];
 
 /** Racquet metrics that never apply to tennis - side-out scoring and the TT expedite. */
@@ -308,7 +310,7 @@ const NOT_TENNIS = [
 
 /** A "pickle": a game won with the opponents still on 0 - pickleball's own word for it. */
 const PICKLEBALL_EXTRA: StatMetric[] = [
-  rally('pickles', 'Pickles (games won to 0)', 'Pkl'),
+  rally('pickles', 'Pickles (games won to 0)', 'Pkl', { side: true }),
 ];
 
 /** Explicit taps a keen official can add on top of the free derived set. */

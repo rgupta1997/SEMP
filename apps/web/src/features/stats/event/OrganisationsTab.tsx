@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { Building2, ChevronRight, Grid3x3, Star, Swords, Users } from 'lucide-react';
+import { Award, BarChart3, Building2, ChevronRight, Grid3x3, Medal, Percent, Radar, Shapes, Star, Swords, TrendingUp, UserCheck, Users } from 'lucide-react';
 import {
   STATS_LEADER_CARD_ROWS, STATS_PLAYER_POINTS, rateQualifier, playerPoints,
   type EventStats, type EventStatsChampion, type EventStatsH2H, type EventStatsOrg, type EventStatsPlayer, type OrgStats,
@@ -10,9 +10,9 @@ import { useApi } from '../../../lib/hooks';
 import { useUrlState } from '../../../components/primitives';
 import { RankBadge } from '../../../components/RankBadge';
 import { medalCounts, type MedalStandingRow } from '../../../components/StandingsMedalTable';
-import { TeamAvatar } from '../../schedule/ScheduleParts';
+import { TeamAvatar, TeamChips } from '../../schedule/ScheduleParts';
 import {
-  BackChip, sharedRanks, CARD, CardHead, Figure, HEAD_CELL, LINK_CHIP, MUTED, OutcomeChip, ROW_BTN, RecordLine,
+  sharedRanks, CARD, CardHead, Figure, HEAD_CELL, LINK_CHIP, MUTED, OutcomeChip, ROW_BTN, RecordLine,
   num, plural, winPct, StarIcon, StarName, } from './parts';
 import { ChampionsBoard } from './ChampionsBoard';
 import { AwardWinners, TitleCabinet } from './OrgHonours';
@@ -36,8 +36,11 @@ const statLabel = (label: string, v: number) => { const l = label.toLowerCase();
 
 function MedalPips({ m }: { m: Medals }) {
   return (
-    <span className="inline-flex items-center gap-1.5 text-xs font-bold tabular-nums text-slate-600 dark:text-slate-300">
-      <span title="Gold">🥇{m.gold}</span><span title="Silver">🥈{m.silver}</span><span title="Bronze">🥉{m.bronze}</span>
+    // Each medal and its count stay together and on one centre line; emoji otherwise sit on their own baseline.
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs font-bold tabular-nums leading-none text-slate-600 dark:text-slate-300">
+      {([['Gold', '🥇', m.gold], ['Silver', '🥈', m.silver], ['Bronze', '🥉', m.bronze]] as const).map(([t, e, n]) => (
+        <span key={t} title={t} className="inline-flex items-center gap-0.5"><span className="text-[13px] leading-none" aria-hidden>{e}</span>{n}</span>
+      ))}
     </span>
   );
 }
@@ -49,11 +52,11 @@ function meetings(h2h: EventStatsH2H[], id: string) {
     : { rival: r.a, won: r.b_won, lost: r.a_won, drawn: r.drawn }));
 }
 
-function Comparison({ orgs, medals, entrants, onPick }: { orgs: EventStatsOrg[]; medals: Map<string, Medals>; entrants: string; onPick: (id: string) => void }) {
+function Comparison({ orgs, medals, entrants }: { orgs: EventStatsOrg[]; medals: Map<string, Medals>; entrants: string }) {
   const desk = 'hidden items-center gap-x-2 lg:grid';
   return (
     <section className={CARD}>
-      <CardHead icon={<Building2 size={16} />} title={`${entrants} compared`} action={<span className={cn('ml-auto', MUTED)}>Tap one for its full stats</span>} />
+      <CardHead icon={<Building2 size={16} />} title={`${entrants} compared`} />
       {orgs.length === 0 ? (
         <EmptyState bare compact icon={<Building2 size={22} />} title={`No ${entrants.toLowerCase()} yet`} description="They show here once teams are entered." />
       ) : (
@@ -69,7 +72,7 @@ function Comparison({ orgs, medals, entrants, onPick }: { orgs: EventStatsOrg[];
               const pct = winPct(o);
               return (
                 <li key={o.entity_id} className="border-t border-slate-100 dark:border-slate-800">
-                  <button type="button" onClick={() => onPick(o.entity_id)} className={cn(ROW_BTN, 'text-sm')}>
+                  <div className="text-sm">
                     <span className={cn(desk, 'px-4 py-2.5')} style={GRID}>
                       <span className="flex min-w-0 items-center gap-2.5">
                         <TeamAvatar name={o.name} short={o.short} size="sm" />
@@ -82,7 +85,7 @@ function Comparison({ orgs, medals, entrants, onPick }: { orgs: EventStatsOrg[];
                       <span className="text-center font-bold tabular-nums text-slate-700 dark:text-slate-200">{pct == null ? '-' : `${pct}%`}</span>
                       <span className="text-center"><MedalPips m={m} /></span>
                       <span className="text-center font-bold tabular-nums text-slate-700 dark:text-slate-200">{o.match_awards}</span>
-                      <ChevronRight size={15} className="text-slate-400" />
+                      <span />
                     </span>
                     <span className="flex items-center gap-2.5 px-3 py-2.5 lg:hidden">
                       <TeamAvatar name={o.name} short={o.short} size="sm" />
@@ -93,9 +96,8 @@ function Comparison({ orgs, medals, entrants, onPick }: { orgs: EventStatsOrg[];
                           <span className={MUTED}>{plural(o.athletes, 'athlete')}</span>
                         </span>
                       </span>
-                      <ChevronRight size={15} className="shrink-0 text-slate-400" />
                     </span>
-                  </button>
+                  </div>
                 </li>
               );
             })}
@@ -110,15 +112,15 @@ function Comparison({ orgs, medals, entrants, onPick }: { orgs: EventStatsOrg[];
 const MEDAL_SERIES: Series[] = [{ key: 'gold', label: 'Gold' }, { key: 'silver', label: 'Silver' }, { key: 'bronze', label: 'Bronze' }];
 const RESULT_SERIES: Series[] = [{ key: 'won', label: 'Won' }, { key: 'drawn', label: 'Drawn' }, { key: 'lost', label: 'Lost' }];
 
-function MedalLeaders({ orgs, medals, eventId, onPick }: { orgs: EventStatsOrg[]; medals: Map<string, Medals>; eventId: string; onPick: (id: string) => void }) {
+function MedalLeaders({ orgs, medals, eventId }: { orgs: EventStatsOrg[]; medals: Map<string, Medals>; eventId: string }) {
   const rows: StackRow[] = orgs.map((o) => ({ o, m: medals.get(o.entity_id) ?? NO_MEDALS }))
     .filter(({ m }) => m.gold + m.silver + m.bronze > 0)
     .sort((a, b) => b.m.gold - a.m.gold || b.m.silver - a.m.silver || b.m.bronze - a.m.bronze || a.o.name.localeCompare(b.o.name))
     .map(({ o, m }) => ({ id: o.entity_id, label: o.short || o.name, parts: [m.gold, m.silver, m.bronze] }));
   return (
-    <Visual title="Medal tally" subtitle="Ordered by golds, then silvers, then bronzes"
+    <Visual icon={<Medal size={16} />} title="Medal tally" subtitle="Ordered by golds, then silvers, then bronzes"
       action={<Link to={`/championships/${eventId}/standings?view=medals`} className={LINK_CHIP}>Full table<ChevronRight size={14} /></Link>}>
-      <StackedBars rows={rows} series={MEDAL_SERIES} onPick={onPick} labelWidth="6.5rem" empty="Medals land as finals are locked." />
+      <StackedBars rows={rows} series={MEDAL_SERIES} labelWidth="6.5rem" empty="Medals land as finals are locked." />
     </Visual>
   );
 }
@@ -133,15 +135,17 @@ const H2H_STEPS = [
 ];
 const h2hStep = (w: number, l: number) => H2H_STEPS.find((s) => (w + l ? w / (w + l) : 0.5) >= s.min)!;
 
+const H2H_LABEL_COL = '10rem';
+const H2H_MIN_COL = '4.5rem';
 /** Every contingent against every other: the row side's wins first. */
-function HeadToHeadGrid({ orgs, h2h, onPick }: { orgs: EventStatsOrg[]; h2h: EventStatsH2H[]; onPick: (id: string) => void }) {
+function HeadToHeadGrid({ orgs, h2h }: { orgs: EventStatsOrg[]; h2h: EventStatsH2H[] }) {
   const cell = (a: string, b: string) => {
     const r = h2h.find((x) => (x.a === a && x.b === b) || (x.a === b && x.b === a));
     if (!r) return null;
     return r.a === a ? { w: r.a_won, l: r.b_won, d: r.drawn } : { w: r.b_won, l: r.a_won, d: r.drawn };
   };
   return (
-    <Visual title="Head-to-head matrix" subtitle="Each cell reads across: the row side's wins - losses against the column side"
+    <Visual icon={<Grid3x3 size={16} />} title="Head-to-head matrix" subtitle="Each cell reads across: the row side's wins - losses against the column side"
       footer={h2h.length ? (
         <ul className="flex flex-wrap gap-x-4 gap-y-1">
           {H2H_STEPS.map((s) => <li key={s.label} className="inline-flex items-center gap-1.5"><span className={cn('h-2.5 w-4 rounded-sm', s.cls)} aria-hidden />{s.label}</li>)}
@@ -152,24 +156,30 @@ function HeadToHeadGrid({ orgs, h2h, onPick }: { orgs: EventStatsOrg[]; h2h: Eve
         <EmptyState bare compact icon={<Grid3x3 size={22} />} title="No meetings yet" description="Shows once two sides have an official result between them." />
       ) : (
         <div className="-mx-1 overflow-x-auto">
-          <table className="w-full border-separate border-spacing-[2px] text-xs">
+          {/* Fixed layout: every side's column gets the same width; past a few sides it scrolls. */}
+          <table className="w-full table-fixed border-separate border-spacing-[2px] text-xs" style={{ minWidth: `calc(${H2H_LABEL_COL} + ${orgs.length} * ${H2H_MIN_COL})` }}>
             <thead>
               <tr>
-                <th />
-                {orgs.map((o) => <th key={o.entity_id} className="px-1 pb-1 text-[11px] font-semibold text-slate-500" title={o.name}>{o.short || o.name.slice(0, 6)}</th>)}
+                <th style={{ width: H2H_LABEL_COL }} />
+                {/* Full names, up to two lines, instead of a chopped prefix. */}
+                {orgs.map((o) => (
+                  <th key={o.entity_id} className="px-1 pb-1.5 align-bottom" title={o.name}>
+                    <span className="line-clamp-2 break-words text-xs font-bold leading-tight text-slate-700 dark:text-slate-200">{o.short || o.name}</span>
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody>
               {orgs.map((row) => (
                 <tr key={row.entity_id}>
-                  <th className="whitespace-nowrap pr-2 text-right">
-                    <button type="button" onClick={() => onPick(row.entity_id)} className="text-[11px] font-semibold text-slate-700 hover:text-brand-700 dark:text-slate-200" title={row.name}>{row.short || row.name}</button>
+                  <th className="pr-2 text-left">
+                    <span className="block truncate text-xs font-bold text-slate-800 dark:text-slate-100" title={row.name}>{row.short || row.name}</span>
                   </th>
                   {orgs.map((col) => {
                     if (col.entity_id === row.entity_id) return <td key={col.entity_id} className="rounded-[3px] bg-slate-100 dark:bg-slate-800" />;
                     const c = cell(row.entity_id, col.entity_id);
                     return (
-                      <td key={col.entity_id} className={cn('h-8 min-w-[2.75rem] rounded-[3px] px-1 text-center font-semibold tabular-nums', c ? h2hStep(c.w, c.l).cls : 'text-slate-300 dark:text-slate-600')}
+                      <td key={col.entity_id} className={cn('h-8 rounded-[3px] px-1 text-center font-semibold tabular-nums', c ? h2hStep(c.w, c.l).cls : 'text-slate-300 dark:text-slate-600')}
                         title={c ? `${row.name} vs ${col.name}: ${c.w} won, ${c.l} lost${c.d ? `, ${c.d} drawn` : ''}` : 'Not met yet'}>
                         {c ? `${c.w}-${c.l}` : <span className="mx-auto block h-1.5 w-1.5 rounded-full bg-slate-200 dark:bg-slate-700" aria-hidden />}
                       </td>
@@ -196,7 +206,7 @@ function PointsRace({ stats }: { stats: EventStats }) {
   const title = byPoints ? 'The race for points, day by day' : 'The race for wins, day by day';
   if (days.length < 2) {
     return (
-      <Visual title={title}>
+      <Visual icon={<TrendingUp size={16} />} title={title}>
         <p className="py-6 text-center text-xs text-slate-400">Shows once official results span two match days.</p>
       </Visual>
     );
@@ -227,7 +237,7 @@ function PointsRace({ stats }: { stats: EventStats }) {
   const winner = series[0];
 
   return (
-    <Visual title={title}
+    <Visual icon={<TrendingUp size={16} />} title={title}
       subtitle={byPoints
         ? `Championship points each side had after every one of the ${days.length} match days, from the event's point system. Hover a day to see the order that day, or a side's name to follow its line.`
         : `No point system is set for this event, so this counts official wins across ${days.length} match days. Hover a day to see the order that day, or a side's name to follow its line.`}
@@ -245,8 +255,13 @@ function PointsRace({ stats }: { stats: EventStats }) {
 }
 
 /** Every side against every sport: their record, shaded by how much of it they won. */
-function StrengthMap({ stats, onPick }: { stats: EventStats; onPick: (id: string) => void }) {
-  const sports = [...stats.sports].sort((a, b) => a.name.localeCompare(b.name));
+/** From this many sports the strength map fills the card; fewer keep compact cells instead of stretching. */
+const STRENGTH_FILL_FROM = 8;
+
+function StrengthMap({ stats }: { stats: EventStats }) {
+  // Sports with no official result yet would only be a column of dots.
+  const sports = [...stats.sports].filter((s) => stats.organisations.some((o) => o.sports.some((x) => x.sport_id === s.sport_id && x.played > 0)))
+    .sort((a, b) => a.name.localeCompare(b.name));
   const orgs = [...stats.organisations].sort((a, b) => b.won - a.won || a.name.localeCompare(b.name));
   const breadth = orgs.map((o) => {
     const entered = o.sports.filter((s) => s.played > 0);
@@ -256,7 +271,7 @@ function StrengthMap({ stats, onPick }: { stats: EventStats; onPick: (id: string
   const minSports = rateQualifier(breadth.map((b) => b.of));
   const rounded = breadth.filter((b) => b.of >= minSports).sort((a, b) => b.ahead / b.of - a.ahead / a.of || b.of - a.of)[0];
   return (
-    <Visual title="Strength map: who is good at what"
+    <Visual icon={<Radar size={16} />} title="Strength map: who is good at what"
       subtitle="Each cell is a side's record in one sport (wins - losses). Green means they won most of their matches there, red means they lost most."
       footer={
         <div className="space-y-1.5">
@@ -271,15 +286,16 @@ function StrengthMap({ stats, onPick }: { stats: EventStats; onPick: (id: string
           )}
         </div>
       }>
+      {sports.length === 0 ? <p className="py-6 text-center text-xs text-slate-400">Shows once a sport has an official result.</p> : (
       <div className="-mx-1 overflow-x-auto">
-        <table className="w-full border-separate border-spacing-[2px] text-xs">
+        <table className={cn('border-separate border-spacing-[2px] text-xs', sports.length >= STRENGTH_FILL_FROM ? 'w-full' : 'w-auto')}>
           <thead>
             <tr>
               <th />
               {sports.map((s) => (
-                <th key={s.sport_id} className="px-0.5 pb-1 align-bottom font-semibold text-slate-500" title={s.name}>
+                <th key={s.sport_id} className="px-0.5 pb-1 align-bottom font-semibold text-slate-800 dark:text-slate-100" title={s.name}>
                   <span className="mx-auto flex w-6 flex-col items-center gap-1">
-                    <span className="max-h-20 truncate text-[10.5px] [writing-mode:vertical-rl] rotate-180">{s.name}</span>
+                    <span className="max-h-24 truncate text-xs [writing-mode:vertical-rl] rotate-180">{s.name}</span>
                     <span aria-hidden>{s.icon || '🏅'}</span>
                   </span>
                 </th>
@@ -290,13 +306,13 @@ function StrengthMap({ stats, onPick }: { stats: EventStats; onPick: (id: string
             {orgs.map((o) => (
               <tr key={o.entity_id}>
                 <th className="whitespace-nowrap pr-2 text-right">
-                  <button type="button" onClick={() => onPick(o.entity_id)} className="text-[11px] font-semibold text-slate-700 hover:text-brand-700 dark:text-slate-200" title={o.name}>{o.short || o.name}</button>
+                  <span className="text-xs font-bold text-slate-800 dark:text-slate-100" title={o.name}>{o.short || o.name}</span>
                 </th>
                 {sports.map((s) => {
                   const r = o.sports.find((x) => x.sport_id === s.sport_id);
-                  if (!r || !r.played) return <td key={s.sport_id} className="h-8 min-w-[2.5rem] text-center text-slate-300 dark:text-slate-600" title={`${o.name}: ${r ? 'no official result yet' : 'not entered'} in ${s.name}`}><span className="mx-auto block h-1.5 w-1.5 rounded-full bg-slate-200 dark:bg-slate-700" aria-hidden /></td>;
+                  if (!r || !r.played) return <td key={s.sport_id} className="h-8 min-w-[3.25rem] text-center text-slate-300 dark:text-slate-600" title={`${o.name}: ${r ? 'no official result yet' : 'not entered'} in ${s.name}`}><span className="mx-auto block h-1.5 w-1.5 rounded-full bg-slate-200 dark:bg-slate-700" aria-hidden /></td>;
                   return (
-                    <td key={s.sport_id} className={cn('h-8 min-w-[2.5rem] rounded-[3px] px-1 text-center font-semibold tabular-nums', h2hStep(r.won, r.lost).cls)}
+                    <td key={s.sport_id} className={cn('h-8 min-w-[3.25rem] rounded-[3px] px-1 text-center font-semibold tabular-nums', h2hStep(r.won, r.lost).cls)}
                       title={`${o.name} in ${s.name}: ${r.won} won, ${r.lost} lost${r.drawn ? `, ${r.drawn} drawn` : ''}`}>
                       {r.won}-{r.lost}
                     </td>
@@ -307,12 +323,13 @@ function StrengthMap({ stats, onPick }: { stats: EventStats; onPick: (id: string
           </tbody>
         </table>
       </div>
+      )}
     </Visual>
   );
 }
 
-function Overview({ stats, medals, titles, eventId, entrants, onPick }: {
-  stats: EventStats; medals: Map<string, Medals>; titles: TitleRow[]; eventId: string; entrants: string; onPick: (id: string) => void;
+function Overview({ stats, medals, titles, eventId, entrants }: {
+  stats: EventStats; medals: Map<string, Medals>; titles: TitleRow[]; eventId: string; entrants: string;
 }) {
   const orgs = stats.organisations;
   const one = entrants.replace(/s$/, '').toLowerCase();
@@ -324,6 +341,9 @@ function Overview({ stats, medals, titles, eventId, entrants, onPick }: {
   const sideColumns = (v: (o: EventStatsOrg) => number, noun: string): ColumnBin[] => [...orgs]
     .sort((a, b) => v(b) - v(a) || a.name.localeCompare(b.name))
     .map((o) => ({ label: o.short || o.name, value: v(o), tip: `${o.name}: ${plural(v(o), noun)}` }));
+  // Athletes with at least one official match, per side.
+  const fielded = new Map<string, number>();
+  for (const p of stats.players) if (p.entity_id && p.matches > 0) fielded.set(p.entity_id, (fielded.get(p.entity_id) ?? 0) + 1);
   const meetingsTotal = stats.head_to_head.reduce((n, r) => n + r.a_won + r.b_won + r.drawn, 0);
   const medalSum = (m: Medals) => m.gold + m.silver + m.bronze;
   const medalTotal = [...medals.values()].reduce((n, m) => n + medalSum(m), 0);
@@ -338,10 +358,14 @@ function Overview({ stats, medals, titles, eventId, entrants, onPick }: {
 
   return (
     <div className="space-y-8">
-      <ReportSection no="01" title="Summary" desc={`How the ${entrants.toLowerCase()} stand on official results`}>
+      <ReportSection title="Summary" desc={`How the ${entrants.toLowerCase()} stand on official results`}>
         <KpiRow>
           <Kpi label="Medal leader" value={hasLeader ? (leader.o.short || leader.o.name) : '-'}
-            sub={hasLeader ? `${leader.m.gold} gold · ${leader.m.silver} silver · ${leader.m.bronze} bronze` : 'No medals yet'} />
+            sub={hasLeader ? (
+              <span className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                <b className="font-semibold text-slate-700 dark:text-slate-200">{plural(leader.m.gold + leader.m.silver + leader.m.bronze, 'medal')}</b><MedalPips m={leader.m} />
+              </span>
+            ) : 'No medals yet'} />
           <Kpi label="Best win rate" value={bestRate[0]?.display ?? '-'} sub={bestRate[0] ? `${bestRate[0].label}, ${bestRate[0].sub}` : `Needs ${minRate}+ matches`} />
           <Kpi label="Medals awarded" value={medalTotal} sub={`${plural(titles.length, 'title')} decided`} />
           <Kpi label={`Athletes per ${one}`} value={orgs.length ? num(Math.round((stats.participation.athletes / orgs.length) * 10) / 10) : '-'} sub={`${plural(stats.participation.teams, 'team')} entered`} />
@@ -350,63 +374,66 @@ function Overview({ stats, medals, titles, eventId, entrants, onPick }: {
         </KpiRow>
       </ReportSection>
 
-      <ReportSection no="02" title="Titles and medals" desc="A title is a draw won; medals come from the standings">
-        <ChampionsBoard sports={stats.sports} orgs={orgs} onPick={onPick} />
-        <MedalLeaders orgs={orgs} medals={medals} eventId={eventId} onPick={onPick} />
+      <ReportSection title="Titles and medals" desc="A title is a draw won; medals come from the standings">
+        <ChampionsBoard sports={stats.sports} orgs={orgs} />
+        <MedalLeaders orgs={orgs} medals={medals} eventId={eventId} />
       </ReportSection>
 
-      <ReportSection no="03" title="The race" desc="How the lead was built, one match day at a time">
+      <ReportSection title="The race" desc="How the lead was built, one match day at a time">
         <PointsRace stats={stats} />
       </ReportSection>
 
-      <ReportSection no="04" title="Results" desc="Team matches across every sport, official results only">
+      <ReportSection title="Results" desc="Team matches across every sport, official results only">
         <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-          <Visual title="Won, drawn and lost" subtitle="Ordered by wins; the figure at the end is matches played">
-            <StackedBars rows={results} series={RESULT_SERIES} onPick={onPick} labelWidth="6.5rem" maxRows={RESULT_ROWS_IN_VIEW} empty="No official results yet." />
+          <Visual icon={<BarChart3 size={16} />} title="Won, drawn and lost" subtitle="Ordered by wins; the figure at the end is matches played">
+            <StackedBars rows={results} series={RESULT_SERIES} labelWidth="6.5rem" maxRows={RESULT_ROWS_IN_VIEW} empty="No official results yet." />
           </Visual>
-          <Visual title="Win rate" subtitle={`Share of matches won; sides with ${minRate}+ matches (half the most played)`}>
-            <HBars onPick={onPick} labelWidth="6.5rem" unit="won" rows={bestRate} maxRows={RESULT_ROWS_IN_VIEW} empty={`Shows once a side has played ${minRate} matches.`} />
+          <Visual icon={<Percent size={16} />} title="Win rate" subtitle={`Share of matches won; sides with ${minRate}+ matches (half the most played)`}>
+            <HBars labelWidth="6.5rem" unit="won" rows={bestRate} maxRows={RESULT_ROWS_IN_VIEW} empty={`Shows once a side has played ${minRate} matches.`} />
           </Visual>
         </div>
       </ReportSection>
 
-      <ReportSection no="05" title="Strengths by sport" desc={`Which sports each ${one} won, and where it struggled`}>
-        <StrengthMap stats={stats} onPick={onPick} />
+      <ReportSection title="Strengths by sport" desc={`Which sports each ${one} won, and where it struggled`}>
+        <StrengthMap stats={stats} />
       </ReportSection>
 
-      <ReportSection no="06" title="Depth" desc={`Where each ${one} is strongest beyond the scoreline`}>
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          <Visual title="Match awards" subtitle="Player awards won by each side's athletes">
-            <Columns labelAll maxCols={COLUMNS_IN_VIEW} unit="awards" bins={sideColumns((o) => o.match_awards, 'match award')} empty="No awards yet" />
-          </Visual>
-          <Visual title="Squad size" subtitle="Athletes entered by each side">
+      <ReportSection title="Squads and entries" desc={`How many athletes and sports each ${one} brought, who played, and the awards they won`}>
+        <div className="grid gap-4 md:grid-cols-2">
+          <Visual icon={<Users size={16} />} title="Squad size" subtitle="Athletes entered by each side">
             <Columns labelAll maxCols={COLUMNS_IN_VIEW} unit="athletes" bins={sideColumns((o) => o.athletes, 'athlete')} />
           </Visual>
-          <Visual title="Sports entered" subtitle={`Out of ${plural(stats.sports.length, 'sport')} on offer`}>
+          <Visual icon={<UserCheck size={16} />} title="Athletes who played" subtitle="Athletes with at least one official match">
+            <Columns labelAll maxCols={COLUMNS_IN_VIEW} unit="athletes" bins={sideColumns((o) => fielded.get(o.entity_id) ?? 0, 'athlete')} empty="No official matches yet" />
+          </Visual>
+          <Visual icon={<Award size={16} />} title="Match awards" subtitle="Player awards won by each side's athletes">
+            <Columns labelAll maxCols={COLUMNS_IN_VIEW} unit="awards" bins={sideColumns((o) => o.match_awards, 'match award')} empty="No awards yet" />
+          </Visual>
+          <Visual icon={<Shapes size={16} />} title="Sports entered" subtitle={`Out of ${plural(stats.sports.length, 'sport')} on offer`}>
             <Columns labelAll maxCols={COLUMNS_IN_VIEW} unit="sports" bins={sideColumns((o) => o.sports.length, 'sport')} />
           </Visual>
         </div>
       </ReportSection>
 
-      <ReportSection no="07" title="Head to head" desc="Every pairing that has met, read row against column">
-        <HeadToHeadGrid orgs={orgs} h2h={stats.head_to_head} onPick={onPick} />
+      <ReportSection title="Head to head" desc="Every pairing that has met, read row against column">
+        <HeadToHeadGrid orgs={orgs} h2h={stats.head_to_head} />
       </ReportSection>
 
-      <ReportSection no="08" title="Full table" desc={`Every ${one}; open one for its own report`}>
-        <Comparison orgs={orgs} medals={medals} entrants={entrants} onPick={onPick} />
+      <ReportSection title="Full table" desc={`Every ${one}; open one for its own report`}>
+        <Comparison orgs={orgs} medals={medals} entrants={entrants} />
       </ReportSection>
     </div>
   );
 }
 
 /** A side's top players: points split into where they came from (awards, wins) as one stacked bar each. */
-function TopPlayers({ top, total, onPlayer, onPlayers }: { top: EventStatsPlayer[]; total: number; onPlayer: (id: string) => void; onPlayers: () => void }) {
+function TopPlayers({ top, total, onPlayers }: { top: EventStatsPlayer[]; total: number; onPlayers: () => void }) {
   const [ref, seen, reduced] = useSeenOnce<HTMLOListElement>();
   const max = Math.max(1, ...top.map(playerPoints));
   const ranks = sharedRanks(top.map((x) => `${playerPoints(x)}|${x.awards}`));
   const seriesLegend: Series[] = [{ key: 'gold', label: `Award points (${STATS_PLAYER_POINTS.award} each)` }, { key: 'official', label: `Win points (${STATS_PLAYER_POINTS.win} each)` }];
   return (
-    <Visual title="Top players"
+    <Visual icon={<Star size={16} />} title="Top players"
       subtitle={<>Points = <b className="font-semibold text-slate-700 dark:text-slate-200">match awards × {STATS_PLAYER_POINTS.award} + wins × {STATS_PLAYER_POINTS.win}</b>. Ties go to more awards, then fewer matches. Each bar shows where a player's points came from.</>}
       action={<button type="button" onClick={onPlayers} className={LINK_CHIP}>All {plural(total, 'player')}<ChevronRight size={14} /></button>}>
       {top.length === 0 ? (
@@ -421,9 +448,9 @@ function TopPlayers({ top, total, onPlayer, onPlayers }: { top: EventStatsPlayer
               const pts = playerPoints(p);
               return (
                 <li key={p.user_id}>
-                  <button type="button" onClick={() => onPlayer(p.user_id)}
+                  <div
                     title={`${p.name}: ${pts} points = ${plural(p.awards, 'award')} × ${STATS_PLAYER_POINTS.award} + ${plural(p.wins, 'win')} × ${STATS_PLAYER_POINTS.win}, in ${plural(p.matches, 'match', 'matches')}. Sports: ${p.sports.join(', ')}`}
-                    className="grid w-full grid-cols-[1.75rem_minmax(0,1fr)_3rem] items-center gap-x-3 gap-y-1 rounded-lg px-2 py-1.5 text-left transition hover:bg-slate-50 sm:grid-cols-[1.75rem_minmax(0,15rem)_minmax(0,1fr)_3rem] dark:hover:bg-slate-800/50">
+                    className="grid w-full grid-cols-[1.75rem_minmax(0,1fr)_3rem] items-center gap-x-3 gap-y-1 rounded-lg px-2 py-1.5 text-left sm:grid-cols-[1.75rem_minmax(0,15rem)_minmax(0,1fr)_3rem]">
                     <span className="col-start-1 row-start-1 flex justify-center"><RankBadge pos={ranks[i]} /></span>
                     <span className="col-start-2 row-start-1 min-w-0">
                       <span className="block truncate text-[13px] font-semibold text-slate-800 dark:text-slate-100">{p.name}</span>
@@ -448,7 +475,7 @@ function TopPlayers({ top, total, onPlayer, onPlayers }: { top: EventStatsPlayer
                       <span className="block text-base font-bold leading-none tabular-nums text-slate-900 dark:text-white">{pts}</span>
                       <span className="block text-[10px] font-semibold uppercase tracking-wide text-slate-400">pts</span>
                     </span>
-                  </button>
+                  </div>
                 </li>
               );
             })}
@@ -475,7 +502,7 @@ function StrengthProfile({ org, stats, sports }: { org: EventStatsOrg; stats: Ev
   const worst = gaps[gaps.length - 1];
   const name = org.short || org.name;
   return (
-    <Visual title={`${name}'s record by sport`}
+    <Visual icon={<Radar size={16} />} title={`${name}'s record by sport`}
       subtitle={`How often ${name} won in each sport it played, against all opponents combined. Further from the centre means more wins; the dashed line is the average side in that sport.`}
       footer={best && worst && best !== worst ? (
         <span className="text-slate-500 dark:text-slate-400">
@@ -502,9 +529,9 @@ function StrengthProfile({ org, stats, sports }: { org: EventStatsOrg; stats: Ev
   );
 }
 
-function OrgDetail({ eventId, org, stats, medals, titles, players, entrants, onBack, onPlayers, onPlayer, onPick }: {
-  eventId: string; org: EventStatsOrg; stats: EventStats; medals: Medals; titles: TitleRow[]; players: EventStatsPlayer[]; entrants: string;
-  onBack: () => void; onPlayers: () => void; onPlayer: (id: string) => void; onPick: (id: string) => void;
+function OrgDetail({ eventId, org, stats, medals, titles, players, onPlayers }: {
+  eventId: string; org: EventStatsOrg; stats: EventStats; medals: Medals; titles: TitleRow[]; players: EventStatsPlayer[];
+  onPlayers: () => void;
 }) {
   const { data: d } = useApi<OrgStats>(`/championships/${eventId}/stats/organisations/${org.entity_id}`);
   const pct = winPct(org);
@@ -516,7 +543,6 @@ function OrgDetail({ eventId, org, stats, medals, titles, players, entrants, onB
 
   return (
     <div className="space-y-5">
-      <BackChip label={`All ${entrants.toLowerCase()}`} onClick={onBack} />
       <section className={cn(CARD, 'p-4')}>
         <div className="flex flex-wrap items-center gap-3">
           <TeamAvatar name={org.name} short={org.short} />
@@ -548,14 +574,14 @@ function OrgDetail({ eventId, org, stats, medals, titles, players, entrants, onB
       <div className="grid gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
         <StrengthProfile org={org} stats={stats} sports={d?.sports ?? null} />
         <div className="flex flex-col">
-          <Visual flush fill className="flex-1" title={`${org.short || org.name} against each rival`}
-            subtitle="Head-to-head results against every side it met, all sports together. Select a side to open its report."
+          <Visual icon={<Swords size={16} />} flush fill className="flex-1" title={`${org.short || org.name} against each rival`}
+            subtitle="Head-to-head results against every side it met, all sports together."
             footer={rivals.length > RIVALS_IN_VIEW ? `${plural(rivals.length, 'side')} met, most meetings first. Scroll for the rest.` : undefined}>
             {rivals.length === 0 ? (
               <EmptyState bare compact icon={<Swords size={22} />} title="No meetings yet" description="Shows once this side has an official result against another." />
             ) : (
               <>
-                <div className="px-4 pb-2"><Legend series={RESULT_SERIES} /></div>
+                <div className="px-4 py-2.5"><Legend series={RESULT_SERIES} /></div>
                 {/* No height of its own (h-0 grow): the card takes the radar's height, the rows spread evenly over it,
                     and a long list scrolls inside instead of stretching the row. */}
                 <div className="h-0 min-h-60 grow overflow-y-auto overscroll-contain">
@@ -565,8 +591,7 @@ function OrgDetail({ eventId, org, stats, medals, titles, players, entrants, onB
                     const games = r.won + r.lost + r.drawn;
                     return (
                       <li key={r.rival} className="border-t border-slate-100 dark:border-slate-800">
-                        <button type="button" onClick={() => onPick(r.rival)} title={`${o?.name}: won ${r.won}, drew ${r.drawn}, lost ${r.lost}. Open ${o?.short || o?.name}'s report`}
-                          className={cn(ROW_BTN, 'flex items-center gap-2.5 px-4 py-2.5')}>
+                        <div title={`${o?.name}: won ${r.won}, drew ${r.drawn}, lost ${r.lost}`} className="flex items-center gap-2.5 px-4 py-2.5">
                           <TeamAvatar name={o?.name ?? ''} short={o?.short ?? null} size="sm" />
                           <span className="min-w-0 flex-1">
                             <span className="flex items-baseline justify-between gap-2">
@@ -575,8 +600,7 @@ function OrgDetail({ eventId, org, stats, medals, titles, players, entrants, onB
                             </span>
                             <ShareBar className="mt-1.5 h-2" series={RESULT_SERIES} parts={[r.won, r.drawn, r.lost]} />
                           </span>
-                          <ChevronRight size={15} className="shrink-0 text-slate-400" aria-hidden />
-                        </button>
+                        </div>
                       </li>
                     );
                   })}
@@ -589,17 +613,16 @@ function OrgDetail({ eventId, org, stats, medals, titles, players, entrants, onB
         </div>
       </div>
 
-      <Visual flush title="Star player in each sport" subtitle="This side's top player in every sport, on that sport's key stat"
-        icon={<Star size={15} className="shrink-0 fill-[#e0a100] text-[#e0a100]" aria-hidden />}>
+      <Visual icon={<Star size={16} />} flush title="Star player in each sport" subtitle="This side's top player in every sport, on that sport's key stat">
         {!d ? <div className="p-4"><Skeleton className="h-24" /></div> : (
-          <ul className="grid border-t border-slate-100 sm:grid-cols-2 lg:grid-cols-3 dark:border-slate-800">
+          <ul className="grid sm:grid-cols-2 lg:grid-cols-3">
             {d.sports.filter((s) => s.star).sort((a, b) => a.name.localeCompare(b.name)).map((s) => (
               <li key={s.sport_id} className="border-b border-r border-slate-100 dark:border-slate-800">
                 <div className={cn(ROW_BTN, 'group relative flex items-center gap-3 px-4 py-3')}>
                   <StarIcon icon={s.icon} />
                   <span className="min-w-0 flex-1 leading-tight">
-                    <span className="block truncate text-[10.5px] font-semibold uppercase tracking-[0.08em] text-slate-400">{s.name}</span>
-                    <StarName star={s.star!} sport={s.name} stat={`${num(s.star!.value)} ${statLabel(s.star!.label, s.star!.value)}`} onPlayer={onPlayer} className="text-[14px]" />
+                    <span className="block truncate text-xs font-medium text-slate-500 dark:text-slate-400">{s.name}</span>
+                    <StarName star={s.star!} sport={s.name} stat={`${num(s.star!.value)} ${statLabel(s.star!.label, s.star!.value)}`} className="text-[14px]" />
                   </span>
                   <span className="max-w-[5.5rem] shrink-0 text-right leading-none">
                     <b className="block text-xl font-bold tabular-nums text-slate-900 dark:text-white">{num(s.star!.value)}</b>
@@ -616,31 +639,35 @@ function OrgDetail({ eventId, org, stats, medals, titles, players, entrants, onB
 
       <div className="grid gap-5 lg:grid-cols-2">
         <TitleCabinet rows={titles} />
-        <AwardWinners awards={d?.awards} sports={stats.sports} onPlayer={onPlayer} />
+        <AwardWinners awards={d?.awards} sports={stats.sports} />
       </div>
 
-      <TopPlayers top={top} total={players.length} onPlayer={onPlayer} onPlayers={onPlayers} />
+      <TopPlayers top={top} total={players.length} onPlayers={onPlayers} />
     </div>
   );
 }
 
-export function OrganisationsTab({ stats, eventId, entrants, onPlayersOf, onPlayer }: {
-  stats: EventStats; eventId: string; entrants: string; onPlayersOf: (entityId: string) => void; onPlayer: (userId: string) => void;
+export function OrganisationsTab({ stats, eventId, entrants, onPlayersOf }: {
+  stats: EventStats; eventId: string; entrants: string; onPlayersOf: (entityId: string) => void;
 }) {
   const [pick, setPick] = useUrlState<string>('org', '');
   const { data } = useApi<{ standings: MedalStandingRow[] }>(`/championships/${eventId}/standings?scope=championship`);
   const medals = useMemo(() => new Map((data?.standings ?? []).map((r) => [r.entity_id, medalCounts(r.detail)])), [data]);
   const titles = useMemo(() => stats.sports.flatMap((s) => s.champions.map((c) => ({ ...c, sport: s.name, icon: s.icon }))), [stats.sports]);
   const org = stats.organisations.find((o) => o.entity_id === pick);
-  const open = (id: string) => { setPick(id); window.scrollTo({ top: 0, behavior: 'smooth' }); };
+  // One filter picks the side, as on the schedule and results pages; names in the charts are not links.
+  const sides = useMemo(() => [...stats.organisations].sort((x, y) => (x.short || x.name).localeCompare(y.short || y.name))
+    .map((o) => ({ key: o.entity_id, label: o.short || o.name, full: o.name, logo: null, ids: new Set<string>(), matches: o.played, live: 0 })), [stats.organisations]);
 
-  if (org) {
-    return (
-      <OrgDetail key={org.entity_id} eventId={eventId} org={org} stats={stats} medals={medals.get(org.entity_id) ?? NO_MEDALS} entrants={entrants}
-        titles={titles.filter((t) => t.entity_id === org.entity_id)}
-        players={stats.players.filter((p) => p.entity_id === org.entity_id)}
-        onBack={() => setPick('')} onPick={open} onPlayer={onPlayer} onPlayers={() => onPlayersOf(org.entity_id)} />
-    );
-  }
-  return <Overview stats={stats} medals={medals} titles={titles} eventId={eventId} entrants={entrants} onPick={open} />;
+  return (
+    <div className="space-y-5">
+      <TeamChips sides={sides} value={org ? org.entity_id : ''} onChange={setPick} allLabel={`All ${entrants.toLowerCase()}`} />
+      {org ? (
+        <OrgDetail key={org.entity_id} eventId={eventId} org={org} stats={stats} medals={medals.get(org.entity_id) ?? NO_MEDALS}
+          titles={titles.filter((t) => t.entity_id === org.entity_id)}
+          players={stats.players.filter((p) => p.entity_id === org.entity_id)}
+          onPlayers={() => onPlayersOf(org.entity_id)} />
+      ) : <Overview stats={stats} medals={medals} titles={titles} eventId={eventId} entrants={entrants} />}
+    </div>
+  );
 }

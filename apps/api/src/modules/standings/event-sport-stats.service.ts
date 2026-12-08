@@ -41,11 +41,11 @@ export function countable(sport: string): StatMetric[] {
   return [...ok.filter((m) => m.headline), ...ok.filter((m) => !m.headline)];
 }
 
-/** Stats that can make a one-match best: a player's own counted stat, not wins, a running max or a side's tally. */
+/** Stats that can make a one-match best: a player's own achievement, not wins, a running max, a side's result or a plain tally. */
 export function bestMetricsFor(sport: string): StatMetric[] {
   const family = statSpecFor(sport)?.family;
   if (!family || NO_MATCH_BESTS_FAMILIES.has(family)) return [];
-  return countable(sport).filter((m) => m.higherIsBetter !== false && m.key !== 'wins' && m.aggregate === 'sum' && !m.side);
+  return countable(sport).filter((m) => m.higherIsBetter !== false && m.key !== 'wins' && m.aggregate === 'sum' && !m.side && !m.tally);
 }
 
 /** One player's line in one match, as the bests card reads it. */

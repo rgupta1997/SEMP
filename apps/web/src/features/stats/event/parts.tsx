@@ -8,7 +8,11 @@ import { REC_LOST, REC_MUTED, REC_WON } from '../../../components/GroupTables';
 
 // Pieces shared by the three Stats tabs.
 
-export const CARD = 'min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] dark:border-slate-800 dark:bg-slate-900';
+// Card look shared with the event dashboard: rounded-2xl surface, a header with an icon tile and a black-weight title.
+export const CARD = 'min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900';
+export const CARD_HEAD = 'flex items-center gap-2.5 border-b border-slate-100 px-4 py-3 dark:border-slate-800';
+export const CARD_TITLE = 'text-[15px] font-black text-slate-900 sm:text-base dark:text-slate-100';
+export const ICON_TILE = 'grid h-8 w-8 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-300';
 export const MUTED = 'text-xs text-slate-500 dark:text-slate-400';
 export const LINK_CHIP = 'ml-auto inline-flex items-center gap-0.5 text-xs font-bold text-brand-700 hover:underline dark:text-brand-300';
 export const ROW_BTN = 'w-full text-left transition hover:bg-slate-50/70 dark:hover:bg-slate-800/30';
@@ -19,9 +23,9 @@ export const winPct = (r: EventStatsRecord) => (r.played ? Math.round((r.won / r
 
 export function CardHead({ icon, title, action }: { icon: React.ReactNode; title: string; action?: React.ReactNode }) {
   return (
-    <header className="flex items-center gap-2 border-b border-slate-100 px-4 py-3 dark:border-slate-800">
-      <span className="text-slate-400 dark:text-slate-500" aria-hidden>{icon}</span>
-      <h2 className="text-[13px] font-semibold text-slate-800 dark:text-slate-100">{title}</h2>
+    <header className={CARD_HEAD}>
+      <span className={ICON_TILE} aria-hidden>{icon}</span>
+      <h2 className={cn('min-w-0 flex-1', CARD_TITLE)}>{title}</h2>
       {action}
     </header>
   );
@@ -44,10 +48,9 @@ export function RecordLine({ r }: { r: EventStatsRecord }) {
 /** A figure tile on a white card. */
 export function Figure({ label, value }: { label: string; value: React.ReactNode }) {
   return (
-    <div className="relative min-w-0 overflow-hidden rounded-lg border border-slate-200 bg-white py-2 pl-3.5 pr-3 dark:border-slate-800 dark:bg-slate-900">
-      <span className="absolute inset-y-0 left-0 w-[3px] bg-brand-600 dark:bg-brand-400" aria-hidden />
-      <div className="text-[10.5px] font-semibold uppercase leading-tight tracking-[0.06em] text-slate-500 dark:text-slate-400">{label}</div>
-      <div className="mt-0.5 truncate text-xl font-bold text-slate-900 dark:text-white">{value}</div>
+    <div className="flex min-w-0 flex-col justify-center rounded-xl bg-slate-50 px-3 py-2.5 dark:bg-slate-800/40">
+      <div className="truncate text-xs font-medium text-slate-500 dark:text-slate-400">{label}</div>
+      <div className="mt-0.5 truncate text-xl font-black tabular-nums text-slate-900 dark:text-white">{value}</div>
     </div>
   );
 }
@@ -215,23 +218,21 @@ export function ValueBars({ rows, unit, fill = false }: {
 }
 
 /**
- * A star's name, linked across its whole tile (the tile must be `relative`). A shared star gets a
- * "Shared with N more" line that opens everyone level in a sheet, so phones see them too.
+ * A star's name. A shared star gets a "Shared with N more" line that opens everyone level in a sheet,
+ * so phones see them too. Names are plain text: a player's own report lives on their profile.
  */
-export function StarName({ star, sport, stat, onPlayer, className, sharedClassName, showTeam, sheetTitle, detailOf }: {
-  star: EventStatsStar; sport: string; stat: string; onPlayer: (id: string) => void; className?: string; sharedClassName?: string; showTeam?: boolean; sheetTitle?: string;
+export function StarName({ star, sport, stat, className, sharedClassName, showTeam, sheetTitle, detailOf }: {
+  star: EventStatsStar; sport: string; stat: string; className?: string; sharedClassName?: string; showTeam?: boolean; sheetTitle?: string;
   /** A second line per player in the sheet, e.g. the match they did it in. */
   detailOf?: (userId: string) => string | null;
 }) {
   const [open, setOpen] = useState(false);
   const all = [{ user_id: star.user_id, name: star.name, team: star.team }, ...star.level];
-  const pick = (id: string) => { setOpen(false); onPlayer(id); };
   return (
     <>
-      <button type="button" onClick={() => onPlayer(star.user_id)}
-        className={cn('mt-0.5 block max-w-full truncate text-left font-bold lg:whitespace-normal text-slate-900 after:absolute after:inset-0 group-hover:text-brand-700 dark:text-white dark:group-hover:text-brand-300', className)}>
+      <span className={cn('mt-0.5 block max-w-full truncate text-left font-bold lg:whitespace-normal text-slate-900 dark:text-white', className)}>
         {star.name}
-      </button>
+      </span>
       {star.level.length > 0 && (
         <button type="button" onClick={() => setOpen(true)}
           className={cn('relative z-10 mt-0.5 flex max-w-full items-center gap-1 whitespace-nowrap text-[11px] font-medium leading-4 text-brand-700 lg:hover:underline dark:text-brand-300',
@@ -246,16 +247,14 @@ export function StarName({ star, sport, stat, onPlayer, className, sharedClassNa
           <ul className="divide-y divide-slate-100 px-2 pb-3 dark:divide-slate-800">
             {all.map((p) => (
               <li key={p.user_id}>
-                <button type="button" onClick={() => pick(p.user_id)}
-                  className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                <div className="flex w-full items-center gap-3 px-3 py-2.5">
                   <Star size={14} className="shrink-0 fill-[#e0a100] text-[#e0a100]" aria-hidden />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-semibold text-slate-800 dark:text-slate-100">{p.name}</span>
                     {detailOf?.(p.user_id) && <span className="block truncate text-xs text-slate-500 dark:text-slate-400">{detailOf(p.user_id)}</span>}
                   </span>
                   {showTeam && p.team && <span className="shrink-0 text-xs text-slate-500 dark:text-slate-400">{p.team}</span>}
-                  <ChevronRight size={14} className="shrink-0 text-slate-400" aria-hidden />
-                </button>
+                </div>
               </li>
             ))}
           </ul>

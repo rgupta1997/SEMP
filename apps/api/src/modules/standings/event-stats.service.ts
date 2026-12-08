@@ -112,7 +112,7 @@ export async function readEventStats(db: Db, championshipId: string): Promise<Ev
     // Each entered team and the contingent it stands for (unit, else organisation), like standings.
     db.$queryRaw<EntryRow[]>`
       select te.team_id, te.organization_id, te.org_unit_id, t.sport_id,
-             coalesce(ou.name, o.name) as name, coalesce(ou.code, o.short_name) as short,
+             coalesce(ou.name, o.name) as name, case when ou.id is null then o.short_name else ou.code end as short,
              coalesce(t.short_name, ou.code, ou.name, o.short_name, o.name) as label
       from team_entries te
       join teams t on t.id = te.team_id

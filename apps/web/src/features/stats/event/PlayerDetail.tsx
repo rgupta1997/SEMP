@@ -265,18 +265,20 @@ function SportCard({ s }: { s: PlayerStatsSport }) {
   );
 }
 
-export function PlayerDetail({ eventId, userId, onBack }: { eventId: string; userId: string; onBack: () => void }) {
+/** One player's report for one event. Shown on the player's own profile; no back chip there. */
+export function PlayerDetail({ eventId, userId, onBack }: { eventId: string; userId: string; onBack?: () => void }) {
   const { data: p, isLoading, isError } = useApi<PlayerStats>(`/championships/${eventId}/stats/players/${userId}`);
   const [allLog, setAllLog] = useState(false);
-  if (isError) return <div className="space-y-5"><BackChip label="All players" onClick={onBack} /><EmptyState icon={<Users size={24} />} title="Player not found" description="They may not be on a squad in this event." /></div>;
-  if (isLoading || !p) return <div className="space-y-5" aria-hidden><BackChip label="All players" onClick={onBack} /><Skeleton className="h-36" rounded="rounded-2xl" /><Skeleton className="h-60" rounded="rounded-2xl" /></div>;
+  const back = onBack ? <BackChip label="All players" onClick={onBack} /> : null;
+  if (isError) return <div className="space-y-5">{back}<EmptyState icon={<Users size={24} />} title="No stats yet" description="Your stats here show once you are on a squad and have an official result." /></div>;
+  if (isLoading || !p) return <div className="space-y-5" aria-hidden>{back}<Skeleton className="h-36" rounded="rounded-2xl" /><Skeleton className="h-60" rounded="rounded-2xl" /></div>;
   const rate = pct(p.wins, p.matches);
   const log = allLog ? p.log : p.log.slice(0, STATS_RECENT_RESULTS);
   const big = p.biggest_win;
 
   return (
     <div className="space-y-5">
-      <BackChip label="All players" onClick={onBack} />
+      {back}
       <section className={cn(CARD, 'p-4')}>
         <div className="flex flex-wrap items-center gap-3">
           <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-brand-50 text-lg font-black text-brand-700 dark:bg-brand-500/15 dark:text-brand-200" aria-hidden>

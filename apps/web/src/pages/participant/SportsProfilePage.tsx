@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { SportStatsPanel } from '../../features/stats/SportStatsPanel';
+import { MyEventStats } from '../../features/stats/MyEventStats';
+import { ViewTabs } from '../../features/schedule/ScheduleParts';
+import { useUrlState } from '../../components/primitives';
 import { AtSign, Award, BarChart3, Check, ChevronDown, ChevronUp, Copy, Download, ExternalLink, Eye, Globe, History, LayoutGrid, Lock, MapPin, Medal, Pencil, Share2, ShieldCheck, Trophy, Users, X } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import {
@@ -879,6 +882,17 @@ function PageSkeleton() {
   );
 }
 
+/** Statistics: your record per sport, or per event (open one for your report there). */
+function StatisticsTab() {
+  const [view, setView] = useUrlState<'sport' | 'event'>('sview', 'sport');
+  return (
+    <div className="space-y-4">
+      <ViewTabs value={view} onChange={setView} options={[{ value: 'sport', label: 'Per sport', icon: Medal }, { value: 'event', label: 'Per event', icon: Trophy }]} />
+      {view === 'sport' ? <SportStatsPanel /> : <MyEventStats />}
+    </div>
+  );
+}
+
 export function SportsProfilePage() {
   usePageTitle('My Sports Profile');
   const [params, setParams] = useSearchParams();
@@ -921,7 +935,7 @@ export function SportsProfilePage() {
               {active.key === 'sports' && <SportsTab />}
               {active.key === 'teams' && <TeamsTab />}
               {active.key === 'certificates' && <CertificatesTab />}
-              {active.key === 'statistics' && <SportStatsPanel />}
+              {active.key === 'statistics' && <StatisticsTab />}
             </>
           )}
         </div>

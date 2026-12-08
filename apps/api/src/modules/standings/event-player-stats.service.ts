@@ -73,7 +73,8 @@ export async function readPlayerStats(db: Db, championshipId: string, userId: st
   ]);
   if (!user || !teams.length) throw new NotFoundError('Player');
   const label = new Map(labels.map((l) => [l.team_id, l.label]));
-  const sportIds = [...new Set(teams.map((t) => t.sport_id))];
+  // A squad entered in a sport with no draw in this event (none set up yet) has nothing to report.
+  const sportIds = [...new Set(teams.map((t) => t.sport_id))].filter((id) => draws.some((d) => d.sport_id === id));
   const myTeams = new Set(teams.map((t) => t.team_id));
   const teamIds = [...myTeams];
 

@@ -25,7 +25,7 @@ export async function readOrgStats(db: Db, championshipId: string, entityId: str
       where t.championship_id = ${championshipId}::uuid`,
     db.$queryRaw<EntryRow[]>`
       select te.team_id, coalesce(te.org_unit_id, te.organization_id)::text as key,
-             coalesce(ou.name, o.name) as name, coalesce(ou.code, o.short_name) as short,
+             coalesce(ou.name, o.name) as name, case when ou.id is null then o.short_name else ou.code end as short,
              coalesce(tm.short_name, ou.code, ou.name, o.short_name, o.name, tm.name) as label
       from team_entries te
       join teams tm on tm.id = te.team_id

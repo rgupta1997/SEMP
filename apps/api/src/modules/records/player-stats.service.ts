@@ -7,7 +7,7 @@ import {
   type BattingRow, type BowlingRow, type EventSpec, type EventState, type FieldingRow,
   type FormatTemplate, type MatchOutcome, type Pairing, type RallyEvent, type RallyLog, type ScoringFormat, type Side,
 } from '@semp/shared';
-import { ONE_CLASS_SPORTS, POWERLIFTING_LIFTS, disciplineResultType, isCalledDraw, matchJerseys, mixesSubEvents, relayCredits, subEventScopeOf, withExtraSubEvents, type ParticipantResult } from '@semp/shared';
+import { ONE_CLASS_SPORTS, POWERLIFTING_LIFTS, appearancesFrom, disciplineResultType, isCalledDraw, matchJerseys, mixesSubEvents, relayCredits, subEventScopeOf, withExtraSubEvents, type ParticipantResult } from '@semp/shared';
 import { Prisma } from '@prisma/client';
 import type { Db } from '../../infra/prisma.js';
 import { writeCategoryLines, type CategoryLineInput } from './category-lines.service.js';
@@ -376,6 +376,9 @@ export async function buildPlayerStatRows(
   }
 
   const outcomeFor = (side: Side) => outcomeForFixture(fx, side);
+  // Team sports: the team sheet and the log say who took the field (the same log the stats read).
+  // A side with no sheet keeps the whole squad.
+  const fielded = canonical ? null : appearancesFrom(sportName, fx.live_state, manualEventsOf(fx.live_state) ?? log);
 
   const rows: PlayerStatRow[] = [];
   for (const p of people) {
@@ -401,14 +404,9 @@ export async function buildPlayerStatRows(
       // labelling eleven players "singles" was simply false.
       position: canonical ? (mates.length > 1 ? 'doubles' : 'singles') : null,
       role: 'player',
-      // A person on the roster who took no part in a RUBBER has not played - without
-      // this every squad member would collect an appearance for a match they
-      // watched, and every per-match average would be wrong.
-      //
-      // For a team sport the team sheet IS the appearance record, because the
-      // platform has no lineup or substitution data to say otherwise. Stated rather
-      // than implied: if lineups arrive later, this is the line that narrows.
-      played: mates.includes(p.user_id),
+      // Racquet: only the named pair played. Team sports: starters, subs who came on (Sub button
+      // or credited with an action) and whoever they replaced; the rest of a sheeted squad did not.
+      played: fielded ? (!fielded.hasSheet[side] || fielded.appeared.has(p.user_id)) : mates.includes(p.user_id),
       outcome: outcomeFor(side),
       stats: statOf(p.user_id),
       occurred_on: occurred,
