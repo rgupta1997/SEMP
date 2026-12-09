@@ -1,7 +1,7 @@
 import {
   CLEAN_SHEET_NOUNS, EVENT_STATS_LEADERS, KNOCKOUT_ROUND, SPORT_MILESTONES, SPORT_POTT_ROWS, SPORT_POTT_WEIGHTS, SPORT_REMAINING_ROWS, STATS_MIRROR_KEY,
   SPORT_STATS_CLOSE_MARGIN, SPORT_STATS_SKIP_KEYS, SPORT_TOP_MATCHES, THIRD_PLACE_ROUND,
-  foldCareerStats, isKnockoutRound, isStatsMatch, knockoutRoundSize, metricsFor, scoreNounFor, statSpecFor,
+  foldCareerStats, isIndividualMetric, squadCopies, isKnockoutRound, isStatsMatch, knockoutRoundSize, metricsFor, scoreNounFor, statSpecFor,
   type EventStatsBoard, type SportStats, type SportStatsBest, type SportStatsDraw, type SportStatsMatch,
   type SportStatsMilestone, type SportStatsPott, type SportStatsRound, type SportStatsScorer, type SportStatsTotal, type SportStatsUpcoming,
   type EventStatsRecord, type StatMetric,
@@ -29,13 +29,13 @@ interface Fx {
   home_team_id: string | null; away_team_id: string | null; winner_team_id: string | null; home_score: number | null; away_score: number | null;
   pool_number: number | null; live_started_at: Date | null; venue_ground_id: string | null; home_slot_label: string | null; away_slot_label: string | null;
 }
-interface Line { fixture_id: string; team_id: string | null; user_id: string; name: string; team: string | null; outcome: string | null; stats: unknown }
+interface Line { fixture_id: string; team_id: string | null; rubber_key: string | null; user_id: string; name: string; team: string | null; outcome: string | null; stats: unknown }
 
 /** Countable stats a player can lead: event or rally counts and bests, never rates or bookkeeping. */
 export function countable(sport: string): StatMetric[] {
   const family = statSpecFor(sport)?.family ?? '';
   const ok = metricsFor(sport).filter((m) =>
-    !m.hidden && !m.percent && !m.formula && m.aggregate !== 'rate' && m.aggregate !== 'avg' && !m.key.endsWith('_per_match')
+    isIndividualMetric(sport, m) && !m.hidden && !m.percent && !m.formula && m.aggregate !== 'rate' && m.aggregate !== 'avg' && !m.key.endsWith('_per_match')
     && (!SKIP.has(m.key) || (m.key === 'wins' && WINS_BOARD_FAMILIES.has(family))));
   // Headline stats lead, in registry order; the rest follow.
   return [...ok.filter((m) => m.headline), ...ok.filter((m) => !m.headline)];
@@ -110,7 +110,7 @@ export async function readSportStats(db: Db, championshipId: string, sportId: st
       left join org_units ou on ou.id = te.org_unit_id
       where te.championship_id = ${championshipId}::uuid and te.tournament_discipline_id = any(${drawIds}::uuid[])`,
     db.$queryRaw<Line[]>`
-      select p.fixture_id, p.team_id, p.user_id, u.name, ${TEAM_LABEL} as team, p.outcome, p.stats
+      select p.fixture_id, p.team_id, p.rubber_key, p.user_id, u.name, ${TEAM_LABEL} as team, p.outcome, p.stats
       from player_match_stats p
       join fixtures f on f.id = p.fixture_id and f.locked_at is not null
       join users u on u.id = p.user_id
@@ -214,12 +214,19 @@ export async function readSportStats(db: Db, championshipId: string, sportId: st
   // ---- players: boards, single-match bests, sport totals -------------------------
   const metrics = spec ? countable(sport) : [];
   const perPlayer = new Map<string, { user_id: string; name: string; team: string | null; bags: Record<string, number>[] }>();
-  const lineBags = lines.map((l) => {
-    const bag: Record<string, number> = { ...((l.stats ?? {}) as Record<string, number>), matches: 1, wins: l.outcome === 'won' ? 1 : 0 };
+  const copies = squadCopies(sport, lines);
+  // Every line feeds the sport totals; only lines a player can call their own feed the player cards.
+  const allBags = lines.map((l) => ({ l, bag: { ...((l.stats ?? {}) as Record<string, number>), matches: 1, wins: l.outcome === 'won' ? 1 : 0 } as Record<string, number> }));
+  const lineBags = allBags.filter(({ l }) => !copies.has(l));
+  for (const { l, bag } of lineBags) {
     const e = perPlayer.get(l.user_id) ?? { user_id: l.user_id, name: l.name, team: l.team, bags: [] };
     e.bags.push(bag); perPlayer.set(l.user_id, e);
-    return { l, bag };
-  });
+  }
+  // Matches no player is credited for: squad copies, or (racquet and board) a locked result with no line marked played.
+  const credited = new Set(lineBags.map(({ l }) => l.fixture_id));
+  const unnamed = family === 'racquet' || family === 'board'
+    ? locked.filter((f) => f.status !== 'walkover' && !credited.has(f.id)).map((f) => f.id) : [];
+  const uncredited = new Set([...[...copies].map((l) => l.fixture_id), ...unnamed]).size;
   const folded = spec ? [...perPlayer.values()].map((p) => ({ p, bag: foldCareerStats(spec, p.bags) })) : [];
 
   const boards: EventStatsBoard[] = metrics.filter((m) => m.higherIsBetter !== false).map((m) => ({
@@ -308,7 +315,13 @@ export async function readSportStats(db: Db, championshipId: string, sportId: st
   for (const m of metricsFor(sport)) {
     if (m.hidden || m.percent || m.formula || m.aggregate !== 'sum' || SKIP.has(m.key) || STATS_MIRROR_KEY.test(m.key)) continue;
     const k = m.sourceKey ?? m.key;
-    const value = lineBags.reduce((n, { bag }) => n + (typeof bag[k] === 'number' ? bag[k] : 0), 0);
+    // A side's result sits on every player of that side: count it once per side per rubber (or match), not per player.
+    const seen = new Set<string>();
+    const value = allBags.reduce((n, { l, bag }) => {
+      if (typeof bag[k] !== 'number') return n;
+      if (m.side) { const unit = `${l.fixture_id}|${l.team_id ?? ''}|${l.rubber_key ?? ''}`; if (seen.has(unit)) return n; seen.add(unit); }
+      return n + bag[k];
+    }, 0);
     if (value > 0) (m.higherIsBetter === false ? faults : totals).push({ key: m.key, label: m.label, short: m.short, value });
   }
 
@@ -331,7 +344,7 @@ export async function readSportStats(db: Db, championshipId: string, sportId: st
     biggest_win: (() => { const f = top(scored.filter((x) => x.winner_team_id), margin); return f ? ref(f) : null; })(),
     highest_scoring: (() => { const f = top(scored, sum); return f ? ref(f) : null; })(),
     draws: drawRows,
-    boards, bests, bests_possible, totals, faults,
+    boards, bests, bests_possible, uncredited, totals, faults,
     headline: head ? { key: head.key, label: head.label, short: head.short } : null,
     milestone_name: milestoneKeys.length === 1 ? SPORT_MILESTONES[milestoneKeys[0]].name : milestoneKeys.length ? 'Milestones' : null,
     milestones,

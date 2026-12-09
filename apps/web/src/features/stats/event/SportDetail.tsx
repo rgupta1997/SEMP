@@ -115,7 +115,19 @@ function DrawRow({ d }: { d: SportStatsDraw }) {
  * Empty state for a player figure. Before any result is locked it fills in as results land; once results are
  * locked without counting stats (games, goals), it says only results were entered, e.g. cricket kept elsewhere.
  */
+/** Locked results with no lineup, so nobody can be credited: the page drops its player cards. */
+const noPlayerCredit = (s: SportStats) => s.uncredited > 0 && s.pott.length === 0 && s.boards.length === 0;
+const rubberUnit = (s: SportStats) => (s.family === 'board' ? 'board' : 'rubber');
+
 function playerEmpty(s: SportStats, icon: React.ReactNode, title: string, description: string) {
+  // Results exist but no lineup said who played each rubber, so they belong to the team and no player is credited.
+  if (noPlayerCredit(s)) {
+    const unit = rubberUnit(s);
+    return (
+      <EmptyState bare compact icon={icon} title="No player credited yet"
+        description={`In ${plural(s.uncredited, 'locked match', 'locked matches')}, who played each ${unit} wasn't recorded, so results can't be given to individual players. This fills in when scorers pick the players for each ${unit}.`} />
+    );
+  }
   // Results locked but no counting stats: say so, rather than "yet", which reads like waiting for matches.
   const resultsOnly = s.locked > 0 && s.scorers.length === 0 && s.totals.length === 0;
   if (!resultsOnly) return <EmptyState bare compact icon={icon} title={title} description={description} />;
@@ -256,18 +268,33 @@ function Scorers({ s }: { s: SportStats }) {
 function SportComplete({ s }: { s: SportStats }) {
   const champions = s.draws.filter((d) => d.champion);
   if (s.awaiting_lock) {
+    const official = s.locked;
     return (
-      <div className="flex items-center gap-3 px-4 py-5">
-        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full bg-[#fbb315]/15 text-[#b07c00] dark:text-[#fbb315]" aria-hidden><Hourglass size={20} /></span>
-        <div className="min-w-0">
-          <p className="text-sm font-semibold text-slate-900 dark:text-white">Every match played</p>
-          <p className={MUTED}>{plural(s.awaiting_lock, 'result')} still awaiting the lock before this sport is complete.</p>
+      <div className="flex flex-1 flex-col justify-center bg-gradient-to-br from-amber-400/[0.10] via-white to-white px-5 py-6 dark:from-amber-400/[0.10] dark:via-slate-900 dark:to-slate-900">
+        <div className="flex flex-col items-center text-center sm:flex-row sm:items-center sm:gap-5 sm:text-left">
+          <span className="grid h-16 w-16 shrink-0 place-items-center rounded-full bg-amber-400 text-white shadow-[0_0_0_4px_rgba(251,191,36,0.20),0_0_0_9px_rgba(251,191,36,0.08)]" aria-hidden>
+            <Hourglass size={26} strokeWidth={2.2} />
+          </span>
+          <div className="mt-3 min-w-0 sm:mt-0">
+            <p className="text-[10.5px] font-bold uppercase tracking-[0.14em] text-amber-700 dark:text-amber-300">Almost complete</p>
+            <p className="mt-0.5 text-lg font-bold text-slate-900 dark:text-white">Every match has been played</p>
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+              {plural(s.awaiting_lock, 'result')} still {s.awaiting_lock === 1 ? 'needs' : 'need'} to be locked before {s.name} is complete{champions.length ? ` · ${plural(champions.length, 'title')} decided` : ''}.
+            </p>
+          </div>
+        </div>
+        <div className="mt-5">
+          <Meter done={official} total={s.total} pending={s.awaiting_lock} />
+          <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1 text-xs text-slate-600 dark:text-slate-300">
+            <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-brand-600 dark:bg-brand-400" aria-hidden /><b className="tabular-nums">{official}</b> official</span>
+            <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-amber-400" aria-hidden /><b className="tabular-nums">{s.awaiting_lock}</b> awaiting the lock</span>
+          </div>
         </div>
       </div>
     );
   }
   return (
-    <div className="relative overflow-hidden bg-gradient-to-br from-[#e0a100]/[0.10] via-white to-white px-5 py-6 dark:from-[#e0a100]/[0.12] dark:via-slate-900 dark:to-slate-900">
+    <div className="relative flex flex-1 flex-col justify-center overflow-hidden bg-gradient-to-br from-[#e0a100]/[0.10] via-white to-white px-5 py-6 dark:from-[#e0a100]/[0.12] dark:via-slate-900 dark:to-slate-900">
       <div className="flex flex-col items-center text-center sm:flex-row sm:items-center sm:gap-5 sm:text-left">
         <span className="relative grid h-16 w-16 shrink-0 place-items-center rounded-full bg-[#e0a100] text-white shadow-[0_0_0_4px_rgba(224,161,0,0.18),0_0_0_9px_rgba(224,161,0,0.08)]" aria-hidden>
           <Trophy size={28} strokeWidth={2.2} />
@@ -325,7 +352,7 @@ function Champions({ s }: { s: SportStats }) {
 
 function StillToPlay({ s }: { s: SportStats }) {
   return (
-    <section className={CARD}>
+    <section className={cn(CARD, 'flex flex-col')}>
       <CardHead icon={s.remaining.length ? <CalendarClock size={16} /> : <CalendarCheck size={16} />} title={s.remaining.length ? 'Still to play' : 'Completion'} action={<span className={cn('ml-auto', MUTED)}>{s.total - s.locked - s.awaiting_lock > 0 ? plural(s.total - s.locked - s.awaiting_lock, 'match', 'matches') : ''}</span>} />
       {s.remaining.length === 0 ? <SportComplete s={s} /> : (
         <ul className="max-h-96 overflow-y-auto">
@@ -452,6 +479,12 @@ export function SportDetail({ eventId, sportId, orgs, entrants }: {
   const noun = s.score_noun;
   const h = s.headline;
   const champions = s.draws.filter((d) => d.champion);
+  const players = !noPlayerCredit(s);
+  // Some matches went unrecorded: a player card with nothing in it is dropped, not shown empty.
+  const thin = s.uncredited > 0;
+  const showPott = !!h && players && !(thin && s.pott.length === 0 && s.scorers.length === 0);
+  const showBests = players && !(thin && s.bests.length === 0 && s.milestones.length === 0) && (!!s.milestone_name || s.bests_possible);
+  const showTotals = !(thin && s.totals.length === 0 && s.faults.length === 0) && (players || s.totals.length > 0 || s.faults.length > 0);
   const boards = allBoards ? s.boards : s.boards.slice(0, SPORT_STATS_BOARDS_SHOWN);
   const figures: Array<[string, React.ReactNode]> = [
     ['Official matches', f.matches],
@@ -477,7 +510,7 @@ export function SportDetail({ eventId, sportId, orgs, entrants }: {
           {f.matches > 0 ? <><b>{num(f.scored)}</b> {noun} in <b>{f.matches}</b> official {f.matches === 1 ? 'match' : 'matches'}. </> : 'No official results yet. '}
           {s.pott[0] && <><b>{s.pott[0].name}</b> leads the Player of the Tournament race{f.still_in ? <>, and <b>{f.still_in}</b> {f.still_in === 1 ? 'team is' : 'teams are'} still in it</> : null}.</>}
         </p>
-        <div className="mt-3"><Meter done={s.locked} total={s.total} /></div>
+        <div className="mt-3"><Meter done={s.locked} total={s.total} pending={s.awaiting_lock} /></div>
         <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-6">
           {figures.map(([label, v]) => <Figure key={label} label={label} value={v} />)}
         </div>
@@ -485,7 +518,25 @@ export function SportDetail({ eventId, sportId, orgs, entrants }: {
 
       <WinsByEntrant orgs={orgs} sportId={sportId} sportName={s.name} entrants={entrants} />
 
-      {h && (
+      {s.uncredited > 0 && (
+        <p className={cn(CARD, 'flex items-start gap-3 px-4 py-3 text-sm text-slate-600 dark:text-slate-300')}>
+          <Info size={16} className="mt-0.5 shrink-0 text-slate-400" aria-hidden />
+          {!players ? (
+            <span>
+              <b className="font-semibold text-slate-800 dark:text-slate-100">Player stats are hidden for {s.name}.</b>{' '}
+              In {plural(s.uncredited, 'locked match', 'locked matches')}, who played each {rubberUnit(s)} wasn't recorded, so results belong to the teams, not to any one player.
+              They show here once scorers pick the players for each {rubberUnit(s)}.
+            </span>
+          ) : (
+            <span>
+              <b className="font-semibold text-slate-800 dark:text-slate-100">Player figures cover only part of {s.name}.</b>{' '}
+              In {s.uncredited} of {plural(s.locked, 'locked match', 'locked matches')}, who played each {rubberUnit(s)} wasn't recorded, so those results count for the teams only.
+            </span>
+          )}
+        </p>
+      )}
+
+      {h && showPott && (
         <div className="grid gap-5 lg:grid-cols-2">
           <PlayerOfTournament s={s} />
 <PerMatch s={s} stat={h.label} />
@@ -498,7 +549,7 @@ export function SportDetail({ eventId, sportId, orgs, entrants }: {
       </div>
 
       <div className="grid gap-5 lg:grid-cols-2">
-        {s.milestone_name ? (
+        {!showBests ? null : s.milestone_name ? (
           <section className={CARD}>
             <CardHead icon={<Medal size={16} />} title={s.milestone_name} action={<span className={cn('ml-auto', MUTED)}>{plural(s.milestones.length, 'time')}</span>} />
             {s.milestones.length === 0 ? playerEmpty(s, <Medal size={22} />, 'None yet', 'Shows each time a player reaches the mark in one match.') : (
@@ -524,7 +575,7 @@ export function SportDetail({ eventId, sportId, orgs, entrants }: {
           </section>
         )}
         {/* Per match rather than totals: a round's total mostly reflects how many matches it had. Fills the card's height. */}
-        <section className={cn(CARD, 'flex flex-col', !s.milestone_name && !s.bests_possible && 'lg:col-span-2')}>
+        <section className={cn(CARD, 'flex flex-col', !showBests && 'lg:col-span-2')}>
           <CardHead icon={<Layers size={16} />} title={`${cap(noun)} per match, by round`} />
           {s.by_round.length === 0 ? <EmptyState bare compact icon={<Layers size={22} />} title="Nothing yet" description="Shows once results are locked." /> : (
             <>
@@ -546,7 +597,7 @@ export function SportDetail({ eventId, sportId, orgs, entrants }: {
         </section>
       </div>
 
-      <section className={CARD}>
+      {players && <section className={CARD}>
         <CardHead icon={<BarChart3 size={16} />} title="Player leaderboards"
           action={s.boards.length > SPORT_STATS_BOARDS_SHOWN ? (
             <button type="button" onClick={() => setAllBoards((v) => !v)} className={LINK_CHIP}>{allBoards ? 'Show fewer' : `Show all ${s.boards.length}`}</button>
@@ -556,19 +607,19 @@ export function SportDetail({ eventId, sportId, orgs, entrants }: {
         ) : (
           <div className="grid gap-2.5 p-4 sm:grid-cols-2 xl:grid-cols-4">{boards.map((b) => <Board key={b.key} board={b} />)}</div>
         )}
-      </section>
+      </section>}
 
       {h && s.scorers.length > 0 && <Scorers s={s} />}
 
-      <div className="grid gap-5 lg:grid-cols-2">
-        {s.milestone_name && s.bests.length > 0 ? (
+      {showTotals && <div className="grid gap-5 lg:grid-cols-2">
+        {players && s.milestone_name && s.bests.length > 0 ? (
           // Scrolls to the totals card's height instead of stretching it; a floor keeps a few rows in view.
           <section className={cn(CARD, 'flex flex-col')}>
             <CardHead icon={<Flame size={16} />} title="Best in a single match" />
             <Bests s={s} fit fitMin="lg:min-h-32" />
           </section>
         ) : null}
-        <section className={cn(CARD, 'flex flex-col', !(s.milestone_name && s.bests.length > 0) && 'lg:col-span-2')}>
+        <section className={cn(CARD, 'flex flex-col', !(players && s.milestone_name && s.bests.length > 0) && 'lg:col-span-2')}>
           <CardHead icon={<Sigma size={16} />} title={`${s.name} in numbers`} />
           {s.totals.length === 0 && s.faults.length === 0 ? (
             playerEmpty(s, <Sigma size={22} />, 'No totals yet', 'Totals add up as scored results are locked.')
@@ -595,8 +646,7 @@ export function SportDetail({ eventId, sportId, orgs, entrants }: {
             </div>
           )}
         </section>
-      </div>
-
+      </div>}
 
       <div className="grid gap-5 lg:grid-cols-2">
         <section className={CARD}>
@@ -610,7 +660,7 @@ export function SportDetail({ eventId, sportId, orgs, entrants }: {
         <Info size={13} className="mt-0.5 shrink-0" aria-hidden />
         <span>
           How these are counted: only official (locked) results count, so a played match shows here once it is locked. Team {noun} are the official match scores; walkovers count as a result but not as {noun} scored.
-          Player figures come from each match's scoring log.{' '}{s.boards.length === 0 && f.matches > 0 ? 'No player stats were logged for these matches, so player sections are empty.' : ''}
+          Player figures come from each match's scoring log.{' '}{players && s.boards.length === 0 && f.matches > 0 ? 'No player stats were logged for these matches, so player sections are empty.' : ''}
         </span>
       </p>
     </div>

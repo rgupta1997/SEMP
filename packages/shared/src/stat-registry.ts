@@ -1,4 +1,5 @@
 import type { EventTypeSpec } from './scoring.js';
+import { isCricketSport } from './cricket-rules.js';
 import { POWERLIFTING_LIFTS, type LiftKey } from './event-scoring.js';
 import type { ScoringFormat, Side } from './scoring-rules.js';
 import {
@@ -184,21 +185,21 @@ const RACQUET_CORE: StatMetric[] = [
   rally('point_diff', 'Point difference', '+/-', { source: 'derived', formula: { op: 'diff', of: ['points_won', 'points_lost'] } }),
 
   // Yours in doubles: rallies YOU served, and rallies YOU had to return the serve in.
-  rally('service_points_played', 'Points on your serve', 'SvP', { tally: true }),
-  rally('service_points_won', 'Won on your serve', 'SvW'),
+  rally('service_points_played', 'Serve points', 'SvP', { tally: true }),
+  rally('service_points_won', 'Serve points won', 'SvW'),
   rate('service_win_pct', 'Serve win %', 'Sv%', ['service_points_won', 'service_points_played'], true),
 
-  rally('return_points_played', 'Points receiving', 'RtP', { tally: true }),
-  rally('return_points_won', 'Won receiving', 'RtW'),
+  rally('return_points_played', 'Receive points', 'RtP', { tally: true }),
+  rally('return_points_won', 'Receive points won', 'RtW'),
   rate('return_win_pct', 'Receive win %', 'Rt%', ['return_points_won', 'return_points_played']),
 
   // Doubles only: the pair's totals, beside the personal ones above.
-  rally('pair_service_points_played', 'Points your pair served', 'PSv', { side: true }),
-  rally('pair_service_points_won', 'Won when your pair served', 'PSvW', { side: true }),
-  rate('pair_service_win_pct', 'Pair serve win %', 'PSv%', ['pair_service_points_won', 'pair_service_points_played']),
-  rally('pair_return_points_played', 'Points your pair received', 'PRt', { side: true }),
-  rally('pair_return_points_won', 'Won when your pair received', 'PRtW', { side: true }),
-  rate('pair_return_win_pct', 'Pair receive win %', 'PRt%', ['pair_return_points_won', 'pair_return_points_played']),
+  rally('pair_service_points_played', 'Doubles serve points', 'PSv', { side: true }),
+  rally('pair_service_points_won', 'Doubles serve points won', 'PSvW', { side: true }),
+  rate('pair_service_win_pct', 'Doubles serve win %', 'PSv%', ['pair_service_points_won', 'pair_service_points_played']),
+  rally('pair_return_points_played', 'Doubles receive points', 'PRt', { side: true }),
+  rally('pair_return_points_won', 'Doubles receive points won', 'PRtW', { side: true }),
+  rate('pair_return_win_pct', 'Doubles receive win %', 'PRt%', ['pair_return_points_won', 'pair_return_points_played']),
 
   // Side-out scoring (traditional pickleball, English squash): only the server scores.
   rally('side_outs_won', 'Side-outs won', 'SO', { side: true }),
@@ -874,6 +875,58 @@ export function statSpecFor(sport?: string | null): SportStatSpec | undefined {
 
 export function metricsFor(sport?: string | null): StatMetric[] {
   return statSpecFor(sport)?.metrics ?? [];
+}
+
+// Team sports copy a side's result onto the whole sheet; rubber sports onto only the one or two who played it.
+const SQUAD_SIDE_FAMILIES: ReadonlySet<StatFamily> = new Set(['net', 'invasion', 'raid', 'cricket']);
+
+/** Can this stat rank players? Not a team score copied onto every player (throwball points won), which would tie the squad. */
+export function isIndividualMetric(sport: string | null | undefined, m: StatMetric): boolean {
+  const family = statSpecFor(sport)?.family;
+  return !m.side || !family || !SQUAD_SIDE_FAMILIES.has(family);
+}
+/** Team sport whose lines come from a team sheet; a side with no sheet gets the whole squad as a fallback. */
+export function isSquadSport(sport: string | null | undefined): boolean {
+  const family = statSpecFor(sport)?.family;
+  // Cricket has no stat spec (scored apart) but uses the same team sheet.
+  return (!!family && SQUAD_SIDE_FAMILIES.has(family)) || isCricketSport(sport);
+}
+/** Was the player credited with an action of their own (a goal, a raid point, a card)? Proof they took part even with no team sheet. */
+export function hasOwnAction(sport: string | null | undefined, stats: unknown): boolean {
+  const bag = (stats ?? {}) as Record<string, unknown>;
+  return metricsFor(sport).some((m) => m.source === 'event' && !m.side && Number(bag[m.sourceKey ?? m.key]) > 0);
+}
+
+// Rubber sports credit each rubber to the one or two who played it. With no lineup, the team's
+// result is copied onto the whole squad: those lines are nobody's own, so they rank no one.
+const RUBBER_FAMILIES: ReadonlySet<StatFamily> = new Set(['racquet', 'board']);
+/** Most people on one side of a rubber or racquet match (doubles). */
+export const MAX_RUBBER_SIDE = 2;
+
+/**
+ * Lines whose result is the player's own: one or two people on that side of the match (or rubber),
+ * outside team sports. A team's win shared by a whole sheet is not one player's result.
+ */
+export function ownResults<L extends { fixture_id: string; team_id: string | null; rubber_key: string | null }>(sport: string | null | undefined, lines: readonly L[]): Set<L> {
+  if (isSquadSport(sport)) return new Set();
+  const unit = (l: L) => `${l.fixture_id}|${l.team_id ?? ''}|${l.rubber_key ?? ''}`;
+  const n = new Map<string, number>();
+  for (const l of lines) n.set(unit(l), (n.get(unit(l)) ?? 0) + 1);
+  return new Set(lines.filter((l) => (n.get(unit(l)) ?? 0) <= MAX_RUBBER_SIDE));
+}
+
+/**
+ * The stat lines a tie with no lineup copied onto a squad: a match where some side has more than
+ * two lines with no rubber is a team tie, so every rubberless line in it (both sides) is a copy.
+ */
+export function squadCopies<L extends { fixture_id: string; team_id: string | null; rubber_key: string | null }>(sport: string | null | undefined, lines: readonly L[]): Set<L> {
+  const family = statSpecFor(sport)?.family;
+  if (!family || !RUBBER_FAMILIES.has(family)) return new Set();
+  const side = (l: L) => `${l.fixture_id}|${l.team_id ?? ''}`;
+  const n = new Map<string, number>();
+  for (const l of lines) if (!l.rubber_key) n.set(side(l), (n.get(side(l)) ?? 0) + 1);
+  const ties = new Set(lines.filter((l) => !l.rubber_key && (n.get(side(l)) ?? 0) > MAX_RUBBER_SIDE).map((l) => l.fixture_id));
+  return new Set(lines.filter((l) => !l.rubber_key && ties.has(l.fixture_id)));
 }
 
 export function headlineMetricsFor(sport?: string | null): StatMetric[] {

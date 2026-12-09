@@ -291,6 +291,12 @@ describe('buildPlayerStatRows · who actually played', () => {
     expect(rows.filter((r) => !r.played).map((r) => r.user_id).sort()).toEqual(['a1', 'a3', 'b1']);
   });
 
+  it('no lineup: nobody in a squad of three plays (the first two would be a guess), a side of two does', async () => {
+    const rows = await buildPlayerStatRows(fixture({ noResult: false }), 'fx1', squad);
+    expect(rows.filter((r) => r.played).map((r) => r.user_id).sort()).toEqual(['b1', 'b2']);
+    expect(rows.filter((r) => r.team_id === 'tA').every((r) => !r.played && r.partner_user_id === null)).toBe(true);
+  });
+
   const SWIM_SPEC = {
     subEvents: [
       { key: 'm25f', label: "Men's 25m Freestyle" },

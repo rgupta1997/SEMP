@@ -7,7 +7,7 @@ import {
   type BattingRow, type BowlingRow, type EventSpec, type EventState, type FieldingRow,
   type FormatTemplate, type MatchOutcome, type Pairing, type RallyEvent, type RallyLog, type ScoringFormat, type Side,
 } from '@semp/shared';
-import { ONE_CLASS_SPORTS, POWERLIFTING_LIFTS, appearancesFrom, disciplineResultType, isCalledDraw, matchJerseys, mixesSubEvents, relayCredits, subEventScopeOf, withExtraSubEvents, type ParticipantResult } from '@semp/shared';
+import { MAX_RUBBER_SIDE, ONE_CLASS_SPORTS, POWERLIFTING_LIFTS, appearancesFrom, disciplineResultType, isCalledDraw, matchJerseys, mixesSubEvents, relayCredits, subEventScopeOf, withExtraSubEvents, type ParticipantResult } from '@semp/shared';
 import { Prisma } from '@prisma/client';
 import type { Db } from '../../infra/prisma.js';
 import { writeCategoryLines, type CategoryLineInput } from './category-lines.service.js';
@@ -267,6 +267,9 @@ export async function buildPlayerStatRows(
   const pairing: Pairing = canonical
     ? { A: onSide('A').slice(0, 2), B: onSide('B').slice(0, 2) }
     : { A: onSide('A'), B: onSide('B') };
+  // With no lineup, a racquet squad of three or more gives no proof of who played: the first two
+  // in the list are a guess, so nobody is credited. A side of one or two is the players themselves.
+  const knownSide = (side: Side) => !canonical || onSide(side).length <= MAX_RUBBER_SIDE;
 
   /** Which side won, as the kernel names sides. Null for a draw or no result. */
   const winnerSide = (): Side | null => {
@@ -388,7 +391,7 @@ export async function buildPlayerStatRows(
     // for a team sport, "more than one mate" is true for every footballer - so this
     // has to be gated on the sport, or an arbitrary team-mate would be recorded as
     // somebody's doubles partner.
-    const partner = canonical && mates.length > 1
+    const partner = canonical && knownSide(side) && mates.length > 1
       ? (mates.find((m) => m !== p.user_id) ?? null)
       : null;
     rows.push({
@@ -406,7 +409,7 @@ export async function buildPlayerStatRows(
       role: 'player',
       // Racquet: only the named pair played. Team sports: starters, subs who came on (Sub button
       // or credited with an action) and whoever they replaced; the rest of a sheeted squad did not.
-      played: fielded ? (!fielded.hasSheet[side] || fielded.appeared.has(p.user_id)) : mates.includes(p.user_id),
+      played: fielded ? (!fielded.hasSheet[side] || fielded.appeared.has(p.user_id)) : knownSide(side) && mates.includes(p.user_id),
       outcome: outcomeFor(side),
       stats: statOf(p.user_id),
       occurred_on: occurred,

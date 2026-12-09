@@ -1,4 +1,4 @@
-import { foldCareerStats, scoreNounFor, statSpecFor, type OrgStats, type OrgStatsResult, type OrgStatsSport } from '@semp/shared';
+import { foldCareerStats, scoreNounFor, squadCopies, statSpecFor, type OrgStats, type OrgStatsResult, type OrgStatsSport } from '@semp/shared';
 import type { Db } from '../../infra/prisma.js';
 import { NotFoundError } from '../../shared/errors.js';
 import { pickStar } from './event-stats.service.js';
@@ -48,8 +48,8 @@ export async function readOrgStats(db: Db, championshipId: string, entityId: str
       from fixtures
       where tournament_discipline_id = any(${drawIds}::uuid[]) and locked_at is not null and status not in ('bye', 'cancelled')
         and (home_team_id = any(${teamIds}::uuid[]) or away_team_id = any(${teamIds}::uuid[]))`,
-    db.$queryRaw<Array<{ sport_id: string; user_id: string; name: string; team_id: string; stats: unknown; outcome: string | null }>>`
-      select p.sport_id, p.user_id, u.name, p.team_id, p.stats, p.outcome
+    db.$queryRaw<Array<{ fixture_id: string; rubber_key: string | null; sport_id: string; user_id: string; name: string; team_id: string; stats: unknown; outcome: string | null }>>`
+      select p.fixture_id, p.rubber_key, p.sport_id, p.user_id, u.name, p.team_id, p.stats, p.outcome
       from player_match_stats p
       join fixtures f on f.id = p.fixture_id and f.locked_at is not null
       join users u on u.id = p.user_id
@@ -117,7 +117,11 @@ export async function readOrgStats(db: Db, championshipId: string, entityId: str
     const spec = statSpecFor(s.name);
     if (!spec) continue;
     const byUser = new Map<string, { name: string; bags: Record<string, number>[] }>();
-    for (const l of lines.filter((x) => x.sport_id === s.sport_id)) {
+    const own = lines.filter((x) => x.sport_id === s.sport_id);
+    // Squad copies (no rubber lineup) are nobody's own result, so they pick no star.
+    const copies = squadCopies(s.name, own);
+    for (const l of own) {
+      if (copies.has(l)) continue;
       const e = byUser.get(l.user_id) ?? { name: l.name, bags: [] };
       e.bags.push({ ...((l.stats ?? {}) as Record<string, number>), matches: 1, wins: l.outcome === 'won' ? 1 : 0 });
       byUser.set(l.user_id, e);

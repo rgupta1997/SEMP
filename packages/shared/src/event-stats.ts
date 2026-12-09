@@ -230,6 +230,14 @@ export interface EventStatsPlayer {
   matches: number;
   /** Of those, matches their side won. */
   wins: number;
+  /** Sports with at least one match the scorecard names them in. */
+  played_sports: string[];
+  /** Results that are the player's own (singles, a pair, their rubber, an individual event), not a team's. */
+  own_matches: number;
+  own_wins: number;
+  /** The part of own_matches / own_wins that were rubbers inside a team tie. */
+  own_rubbers: number;
+  own_rubber_wins: number;
   awards: number;
 }
 
@@ -407,6 +415,8 @@ export interface SportStats {
   bests: SportStatsBest[];
   /** False when no stat of this sport can make a one-match best (ranking meets, side tallies only). */
   bests_possible: boolean;
+  /** Locked matches whose rubbers had no lineup, so their results went to the whole squad and credit nobody. */
+  uncredited: number;
   /** Everything the players did, summed: achievements, then discipline and errors. */
   totals: SportStatsTotal[];
   faults: SportStatsTotal[];

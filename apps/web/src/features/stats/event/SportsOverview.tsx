@@ -42,7 +42,7 @@ function EventProgress({ sports, onPick }: { sports: EventStatsSport[]; onPick: 
           <CheckCircle2 size={14} className="text-[#0aac23]" aria-hidden />Every sport has finished
         </p>
       ) : (
-        <ul className="mt-3 space-y-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+        <ul className="mt-3 grid gap-x-8 gap-y-2.5 border-t border-slate-100 pt-3 sm:grid-cols-2 dark:border-slate-800">
           {running.map((s) => (
             <li key={s.sport_id}>
               <button type="button" onClick={() => onPick(s.sport_id)} className="w-full text-left" title={`${s.locked} official, ${s.awaiting} awaiting lock, ${toPlay(s)} to play`}>
@@ -86,7 +86,9 @@ function CompetitiveBalance({ sports, orgs, onPick }: { sports: EventStatsSport[
     const share = total ? ((winners[0]?.won ?? 0) / total) * 100 : 0;
     // How many times its even share the best side took; compares a 3-side sport fairly with a 7-side one.
     const dominance = share / (100 / entered);
-    return { s, winners, total, top: winners[0], entered, dominance, share: Math.round(share) };
+    // Everyone level with the top side: naming just the first would crown one of a tie.
+    const tied = winners.filter((b) => b.won === winners[0]?.won);
+    return { s, winners, total, top: winners[0], tied, entered, dominance, share: Math.round(share) };
   });
   const cols = all.filter((c) => c.total >= BALANCE_MIN_DECIDED).sort((a, b) => b.dominance - a.dominance || a.s.name.localeCompare(b.s.name));
   if (!cols.length) {
@@ -108,6 +110,9 @@ function CompetitiveBalance({ sports, orgs, onPick }: { sports: EventStatsSport[
   const most = cols[0];
   const open = cols[cols.length - 1];
   // An even share in words: whole when it divides cleanly, else one decimal.
+  // "IIMK", "IIMB and IIMK each", or "4 sides each" when several share the top.
+  const lead = (c: (typeof cols)[number]) => c.tied.length === 1 ? short(c.top!.o)
+    : c.tied.length === 2 ? `${short(c.tied[0].o)} and ${short(c.tied[1].o)} each` : `${c.tied.length} sides each`;
   const evenPct = (n: number) => { const v = 100 / n; return Number.isInteger(v) ? String(v) : v.toFixed(1); };
 
   return (
@@ -116,14 +121,14 @@ function CompetitiveBalance({ sports, orgs, onPick }: { sports: EventStatsSport[
         Each column is a sport and each dot a side, raised by its share of that sport's wins. Most one-sided on the left.
         <span className="mt-1.5 block rounded-md bg-slate-50 px-2.5 py-1.5 text-slate-600 dark:bg-slate-800/60 dark:text-slate-300">
           <b className="font-semibold text-slate-800 dark:text-slate-100">Score = top side's share of wins ÷ even share</b> (100% ÷ sides entered).{' '}
-          E.g. {most.s.name}: {short(most.top!.o)} took {most.share}% of the wins between {plural(most.entered, 'side')}; an even share is {evenPct(most.entered)}%, so {most.share} ÷ {evenPct(most.entered)} = <b className="font-semibold text-slate-800 dark:text-slate-100">{most.dominance.toFixed(1)}× even</b>.
+          E.g. {most.s.name}: {lead(most)} took {most.share}% of the wins between {plural(most.entered, 'side')}; an even share is {evenPct(most.entered)}%, so {most.share} ÷ {evenPct(most.entered)} = <b className="font-semibold text-slate-800 dark:text-slate-100">{most.dominance.toFixed(1)}× even</b>.
           It scales by field size, so a small sport isn't one-sided just for being small.
         </span>
       </>}
       footer={
         <span className="text-slate-500 dark:text-slate-400">
-          <b className="font-semibold text-slate-700 dark:text-slate-200">{most.s.name}</b> was the most one-sided: {short(most.top!.o)} took {most.share}% of the wins, {most.dominance.toFixed(1)} times an even split between {plural(most.entered, 'side')}.{' '}
-          {open.s.sport_id !== most.s.sport_id && <><b className="font-semibold text-slate-700 dark:text-slate-200">{open.s.name}</b> was the most open: its best side took {open.share}%, only {open.dominance.toFixed(1)} times an even split between {plural(open.entered, 'side')}.</>}
+          <b className="font-semibold text-slate-700 dark:text-slate-200">{most.s.name}</b> was the most one-sided: {lead(most)} took {most.share}% of the wins, {most.dominance.toFixed(1)} times an even split between {plural(most.entered, 'side')}.{' '}
+          {open.s.sport_id !== most.s.sport_id && <><b className="font-semibold text-slate-700 dark:text-slate-200">{open.s.name}</b> was the most open: {open.tied.length > 1 ? lead(open) : 'its best side'} took {open.share}%, only {open.dominance.toFixed(1)} times an even split between {plural(open.entered, 'side')}.</>}
         </span>
       }>
       <ul className="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
@@ -144,7 +149,7 @@ function CompetitiveBalance({ sports, orgs, onPick }: { sports: EventStatsSport[
                 const sameShare = new Map<number, number>();
                 return (
                   <button key={c.s.sport_id} type="button" onClick={() => onPick(c.s.sport_id)}
-                    title={`${c.s.name}: ${plural(c.winners.length, 'side')} won; ${short(c.top!.o)} took ${c.share}%`}
+                    title={`${c.s.name}: ${plural(c.winners.length, 'side')} won; ${lead(c)} took ${c.share}%`}
                     className="group relative h-full min-w-0 flex-1 rounded-sm transition hover:bg-slate-50 dark:hover:bg-slate-800/40">
                     <span className="absolute inset-y-0 left-1/2 w-px bg-slate-100 dark:bg-slate-800" aria-hidden />
                     {c.winners.map((w) => {
@@ -172,7 +177,7 @@ function CompetitiveBalance({ sports, orgs, onPick }: { sports: EventStatsSport[
           <div className="mt-1.5 flex">
             {cols.map((c) => (
               <span key={c.s.sport_id} className="flex min-w-0 flex-1 flex-col items-center gap-1" title={c.s.name}>
-                <span className="text-center leading-none" title={`${short(c.top!.o)} took ${c.share}%, ${c.dominance.toFixed(1)} times an even split between ${c.entered} sides (${evenPct(c.entered)}% each)`}>
+                <span className="text-center leading-none" title={`${lead(c)} took ${c.share}%, ${c.dominance.toFixed(1)} times an even split between ${c.entered} sides (${evenPct(c.entered)}% each)`}>
                   <b className="block text-base font-bold tabular-nums text-slate-900 dark:text-white">{c.dominance.toFixed(1)}×</b>
                   <span className="mt-1 block text-xs font-medium text-slate-500 dark:text-slate-400">even</span>
                 </span>
@@ -217,7 +222,7 @@ function UnbeatenCard({ orgs, onOrg }: { orgs: EventStats['organisations']; onOr
                     {r.map((sp) => (
                       <span key={sp.sport_id} className="whitespace-nowrap" title={`${sp.name}: won ${sp.won}, drew ${sp.drawn}, lost 0`}>
                         <span aria-hidden>{sp.icon || '🏅'}</span> {sp.name}{' '}
-                        <b className="font-semibold tabular-nums text-slate-800 dark:text-slate-100">{sp.won} won</b>{sp.drawn ? <>, <b className="font-semibold tabular-nums text-slate-800 dark:text-slate-100">{sp.drawn} drawn</b></> : null}
+                        <b className="font-semibold tabular-nums text-slate-800 dark:text-slate-100">W{sp.won} D{sp.drawn} L0</b>
                       </span>
                     ))}
                   </span>
@@ -431,6 +436,8 @@ export function SportsOverview({ stats, entrants, onPick, onOrg }: {
   const toppedRows: LeaderRow[] = [...topped].sort(([, a], [, b]) => b.sports.length - a.sports.length || a.name.localeCompare(b.name))
     .slice(0, STANDOUT_ROWS).map(([id, t]) => ({ id, name: t.name, sub: t.sports.join(', '), value: plural(t.sports.length, 'sport') }));
 
+  // The leader's official wins across every sport, not only the ones it tops.
+  const topWon = stats.organisations.find((o) => o.entity_id === toppedRows[0]?.id)?.won ?? 0;
   const finished = sports.filter((s) => s.status === 'final').length;
   const busiest = stats.timeline.map((d, i) => ({ ...d, i })).sort((a, b) => b.matches - a.matches || a.i - b.i)[0];
   const live = sports.filter((s) => s.status === 'live').length;
@@ -451,7 +458,7 @@ export function SportsOverview({ stats, entrants, onPick, onOrg }: {
           <Kpi label="Titles decided" value={`${titles}/${draws}`} sub={draws - titles ? `${draws - titles} still open` : 'All decided'} />
           <Kpi label="Official matches" value={`${locked}/${total}`} sub={total ? `${Math.round((locked / total) * 100)}% complete` : undefined} />
           <Kpi label="Awaiting lock" value={awaiting} sub="played, not yet official" />
-          <Kpi label="Top on wins, most sports" value={toppedRows[0]?.name ?? '-'} sub={toppedRows[0] ? `most match wins in ${toppedRows[0].value}` : 'No wins yet'} />
+          <Kpi label="Top on wins, most sports" value={toppedRows[0]?.name ?? '-'} sub={toppedRows[0] ? `Tops ${toppedRows[0].value} · ${plural(topWon, 'win')}` : 'No wins yet'} />
         </KpiRow>
         <EventProgress sports={sports} onPick={onPick} />
       </ReportSection>

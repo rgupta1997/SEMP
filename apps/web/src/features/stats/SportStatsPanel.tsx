@@ -371,7 +371,7 @@ function SportCard({ s, userId }: { s: SportRecord; userId?: string }) {
           <Metrics metrics={shown.overall.metrics} />
           {/* Doubles has both: pair tiles for the side, the rest personal. */}
           {view !== 'singles' && positions.some((p) => p.position === 'doubles') && shown.overall.metrics.some((m) => m.key === 'service_points_played') && (
-            <p className="mt-2 text-[11.5px] text-slate-500 dark:text-slate-400">Doubles: "Points your pair served / received" count the whole pair. The other serve and receive tiles count only your own serves and returns.</p>
+            <p className="mt-2 text-[11.5px] text-slate-500 dark:text-slate-400">Doubles: the "Doubles serve" and "Doubles receive" tiles count the whole pair. The other serve and receive tiles count only your own serves and returns.</p>
           )}
         </div>
 

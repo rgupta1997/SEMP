@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { ArrowDown, ArrowUp, Award, CalendarDays, Percent, Shuffle, Sparkles, Star, Trophy, Users } from 'lucide-react';
+import { ArrowDown, ArrowUp, Award, CalendarDays, Percent, Shuffle, Sparkles, TrendingUp, Trophy, Users } from 'lucide-react';
 import {
   EVENT_STATS_MIN_COHORT, STATS_LEADER_CARD_ROWS, rateQualifier,
   type EventStats, type EventStatsPlayer,
@@ -23,6 +23,17 @@ const SORTS: Record<SortKey, (a: EventStatsPlayer, b: EventStatsPlayer) => numbe
   awards: (a, b) => a.awards - b.awards || a.wins - b.wins || b.name.localeCompare(a.name),
 };
 const COLS = 'grid-cols-[minmax(0,1fr)_minmax(0,1fr)_4.5rem_4rem_4.5rem]';
+
+// Team-sport wins belong to the whole sheet, so the win cards count only results that are one player's own.
+const OWN_RESULTS_NOTE = 'Rubbers and individual matches won. Team-sport wins left out';
+/** "6 rubbers + 1 match": says whether a count is rubbers, matches or both. */
+const rubbersAndMatches = (rubbers: number, total: number) =>
+  [rubbers && plural(rubbers, 'rubber'), total - rubbers && plural(total - rubbers, 'match', 'matches')].filter(Boolean).join(', ');
+/** "4 of 4 matches", "7 of 7 rubbers", or "7 of 7 rubbers & matches" when mixed. */
+const wonOf = (won: number, total: number, rubbers: number) =>
+  `${won} of ${total} ${rubbers === total ? 'rubbers' : rubbers === 0 ? (total === 1 ? 'match' : 'matches') : 'rubbers & matches'}`;
+/** The card's note, then the tie line: one short footer. */
+const note = (...parts: (string | null)[]) => parts.filter(Boolean).join(' · ');
 
 function AwardsCard({ stats }: { stats: EventStats }) {
   const a = stats.awards;
@@ -74,10 +85,12 @@ function Workload({ stats }: { stats: EventStats }) {
   const peak = bins.filter((b) => b.label !== 'None').sort((a, b) => b.value - a.value)[0];
   const none = counts[0].value;
   const med = median(players.filter((p) => p.matches > 0).map((p) => p.matches));
-  const one = players.filter((p) => p.sports.length <= 1).length;
-  const two = players.filter((p) => p.sports.length === 2).length;
-  const more = players.filter((p) => p.sports.length > 2).length;
-  const multiPct = players.length ? Math.round(((two + more) / players.length) * 100) : 0;
+  // Sports a player is named in, not squads entered: being on a list is not playing.
+  const playedAny = players.filter((p) => p.played_sports.length > 0);
+  const one = playedAny.filter((p) => p.played_sports.length === 1).length;
+  const two = playedAny.filter((p) => p.played_sports.length === 2).length;
+  const more = playedAny.filter((p) => p.played_sports.length > 2).length;
+  const multiPct = playedAny.length ? Math.round(((two + more) / playedAny.length) * 100) : 0;
   const parts = [
     { key: 'seq1' as const, label: 'Played 1 sport only', value: one },
     { key: 'seq2' as const, label: 'Played 2 sports', value: two },
@@ -96,10 +109,10 @@ function Workload({ stats }: { stats: EventStats }) {
         ) : undefined}>
         <Columns touching fill unit="athletes" height={170} bins={bins} yTitle="number of athletes" xTitle="official matches played" empty="Shows once squads are entered." />
       </Visual>
-      <Visual icon={<Shuffle size={16} />} title="How many athletes played more than one sport?" subtitle="Every athlete at the event, grouped by how many different sports they entered"
-        footer={players.length ? (
+      <Visual icon={<Shuffle size={16} />} title="How many athletes played more than one sport?" subtitle="Athletes who played, grouped by how many different sports they played"
+        footer={playedAny.length ? (
           <span className="text-slate-500 dark:text-slate-400">
-            <b className="font-semibold text-slate-700 dark:text-slate-200">{two + more} of {players.length} athletes ({multiPct}%)</b> played more than one sport{more ? `, and ${more} of them played three or more` : ''}.
+            <b className="font-semibold text-slate-700 dark:text-slate-200">{two + more} of {playedAny.length} athletes ({multiPct}%)</b> played more than one sport{more ? `, and ${more} of them played three or more` : ''}.
           </span>
         ) : undefined}>
         <div className="flex flex-wrap items-center justify-center gap-6 py-2">
@@ -213,7 +226,7 @@ function AthletesCard({ stats }: { stats: EventStats }) {
 function SportStars({ stats }: { stats: EventStats }) {
   const stars = stats.sports.flatMap((s) => (s.star ? [{ s, l: s.star }] : []));
   return (
-    <Visual icon={<Star size={16} />} title="Top performer in each sport"
+    <Visual icon={<TrendingUp size={16} />} title="Top performer in each sport"
       subtitle="The player with the best figure on each sport's main stat, such as most goals in football or most points in basketball. These are individual leaders, not the title winners.">
       {stars.length === 0 ? (
         <EmptyState bare compact icon={<Sparkles size={22} />} title="No top performers yet" description="Each sport's leader shows once its scored results are locked." />
@@ -224,12 +237,13 @@ function SportStars({ stats }: { stats: EventStats }) {
               <div className="relative flex w-full flex-col rounded-lg bg-slate-50 px-4 py-3 text-left dark:bg-slate-800/40">
                 <span className="flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400">
                   <span className="text-sm normal-case" aria-hidden>{s.icon || '🏅'}</span>{s.name}
+                  <span className="ml-auto inline-flex items-center gap-1 text-[11px] font-semibold text-brand-700 dark:text-brand-300"><TrendingUp size={12} aria-hidden />Top performer</span>
                 </span>
                 {/* Name and figure share a line, side and stat the next, so both columns read across. */}
                 <span className="mt-1.5 grid flex-1 grid-cols-[minmax(0,1fr)_auto] content-start items-baseline gap-x-3">
                   <StarName star={l} sport={s.name} stat={`${num(l.value)} ${l.label.toLowerCase()}`} showTeam
                     className="col-start-1 row-start-1 !mt-0 text-[15px]" sharedClassName="col-span-2 row-start-3 !mt-2 w-fit" />
-                  <span className="col-start-2 row-start-1 text-right text-xl font-bold leading-tight tabular-nums text-slate-900 dark:text-white">{num(l.value)}</span>
+                  <span className="col-start-2 row-start-1 text-right text-xl font-bold leading-tight tabular-nums text-brand-700 dark:text-brand-300">{num(l.value)}</span>
                   <span className="col-start-1 row-start-2 truncate text-xs text-slate-500 dark:text-slate-400">{l.team ?? 'No side'}</span>
                   <span className="col-start-2 row-start-2 whitespace-nowrap text-right text-[11px] text-slate-500 dark:text-slate-400">{l.label.toLowerCase()} · {plural(l.matches, 'match', 'matches')}</span>
                 </span>
@@ -317,15 +331,29 @@ function PlayerList({ stats, entrants }: { stats: EventStats; entrants: string }
 function Overview({ stats, entrants }: { stats: EventStats; entrants: string }) {
   const players = stats.players;
   const active = players.filter((p) => p.matches > 0);
-  const bars = (score: (p: EventStatsPlayer) => number | null, fmt: (v: number) => string, sub: (p: EventStatsPlayer) => string | null): BarRow[] =>
-    players.map((p) => ({ p, v: score(p) })).filter((x): x is { p: EventStatsPlayer; v: number } => x.v != null && x.v > 0)
-      .sort((a, b) => b.v - a.v || a.p.name.localeCompare(b.p.name)).slice(0, STATS_LEADER_CARD_ROWS)
-      .map(({ p, v }) => ({ id: p.user_id, label: p.name, sub: sub(p), value: v, display: fmt(v) }));
+  // Top rows, plus how many more players are level with the last one shown, so a tie is never settled by name.
+  const leaders = (score: (p: EventStatsPlayer) => number | null, fmt: (v: number) => string, sub: (p: EventStatsPlayer) => string | null,
+    then: (p: EventStatsPlayer) => number = () => 0): { rows: BarRow[]; level: string | null } => {
+    const all = players.map((p) => ({ p, v: score(p) })).filter((x): x is { p: EventStatsPlayer; v: number } => x.v != null && x.v > 0)
+      .sort((a, b) => b.v - a.v || then(b.p) - then(a.p) || a.p.name.localeCompare(b.p.name));
+    const shown = all.slice(0, STATS_LEADER_CARD_ROWS);
+    const last = shown[shown.length - 1];
+    const more = last ? all.slice(STATS_LEADER_CARD_ROWS).filter((x) => x.v === last.v && then(x.p) === then(last.p)).length : 0;
+    return {
+      rows: shown.map(({ p, v }) => ({ id: p.user_id, label: p.name, sub: sub(p), value: v, display: fmt(v) })),
+      level: more ? `${plural(more, 'more player')} level with ${last.p.name.split(' ')[0]}` : null,
+    };
+  };
   const teamOf = (p: EventStatsPlayer) => p.team ?? null;
-  const minRate = rateQualifier(players.map((p) => p.matches));
-  const multi = players.filter((p) => p.sports.length > 1).length;
+  const minRate = rateQualifier(players.map((p) => p.own_matches));
+  const multi = players.filter((p) => p.played_sports.length > 1).length;
   const winners = players.filter((p) => p.awards > 0).length;
   const topAward = stats.awards.leaders[0];
+  const matchLead = leaders((p) => p.matches, String, teamOf);
+  const winLead = leaders((p) => p.own_wins, String, (p) => [p.team, rubbersAndMatches(p.own_rubber_wins, p.own_wins)].filter(Boolean).join(' · '));
+  const rateLead = leaders((p) => (p.own_matches >= minRate ? Math.round((p.own_wins / p.own_matches) * 100) : null), (v) => `${v}%`,
+    (p) => [p.team, wonOf(p.own_wins, p.own_matches, p.own_rubbers)].filter(Boolean).join(' · '), (p) => p.own_matches);
+  const sportLead = leaders((p) => (p.played_sports.length > 1 ? p.played_sports.length : null), String, (p) => p.played_sports.join(', '));
   const pct = (n: number) => (players.length ? `${Math.round((n / players.length) * 100)}% of athletes` : undefined);
 
   return (
@@ -339,7 +367,7 @@ function Overview({ stats, entrants }: { stats: EventStats; entrants: string }) 
           <Kpi label="Matches per player" value={active.length ? num(Math.round((active.reduce((n, p) => n + p.matches, 0) / active.length) * 10) / 10) : '-'} sub="among those who played" />
           <Kpi label="Multi-sport athletes" value={multi} sub={pct(multi)} />
           <Kpi label="Award winners" value={winners} sub={pct(winners)} />
-          <Kpi label="Most awarded" value={topAward?.name ?? '-'} sub={topAward ? plural(topAward.count, 'match award') : 'No awards yet'} />
+          <Kpi label="Most awarded" value={topAward?.name ?? '-'} sub={topAward ? [topAward.team, plural(topAward.count, 'match award')].filter(Boolean).join(' · ') : 'No awards yet'} />
         </KpiRow>
       </ReportSection>
 
@@ -348,14 +376,19 @@ function Overview({ stats, entrants }: { stats: EventStats; entrants: string }) 
       </ReportSection>
 
       <ReportSection title="Leaderboards" desc="Top players on official results, across every sport">
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <Visual icon={<CalendarDays size={16} />} title="Most matches"><HBars labelWidth="6.5rem" unit="matches" rows={bars((p) => p.matches, String, teamOf)} /></Visual>
-          <Visual icon={<Trophy size={16} />} title="Most wins"><HBars labelWidth="6.5rem" unit="wins" rows={bars((p) => p.wins, String, teamOf)} /></Visual>
-          <Visual icon={<Percent size={16} />} title="Best win rate" footer={`Players with ${minRate}+ matches (half the most played)`}>
-            <HBars labelWidth="6.5rem" rows={bars((p) => (p.matches >= minRate ? Math.round((p.wins / p.matches) * 100) : null), (v) => `${v}%`, (p) => `${p.wins} of ${p.matches}`)} />
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Visual icon={<CalendarDays size={16} />} title="Most matches" footer={note('Official matches the scorecard names them in', matchLead.level)}>
+            <HBars labelWidth="11rem" labelAlign="left" unit="matches" rows={matchLead.rows} />
           </Visual>
-          <Visual icon={<Shuffle size={16} />} title="Most sports"><HBars labelWidth="6.5rem" unit="sports" empty="No multi-sport athletes yet"
-            rows={bars((p) => (p.sports.length > 1 ? p.sports.length : null), String, (p) => p.sports.join(', '))} /></Visual>
+          <Visual icon={<Trophy size={16} />} title="Most wins" footer={note(OWN_RESULTS_NOTE, winLead.level)}>
+            <HBars labelWidth="11rem" labelAlign="left" unit="wins" empty="No individual results yet" rows={winLead.rows} />
+          </Visual>
+          <Visual icon={<Percent size={16} />} title="Best win rate" footer={note(`Same results as Most wins, ${minRate}+ played`, rateLead.level)}>
+            <HBars labelWidth="11rem" labelAlign="left" empty="No individual results yet" rows={rateLead.rows} />
+          </Visual>
+          <Visual icon={<Shuffle size={16} />} title="Most sports" footer={note('Sports they played at least one match in', sportLead.level)}>
+            <HBars labelWidth="11rem" labelAlign="left" unit="sports" empty="No multi-sport athletes yet" rows={sportLead.rows} />
+          </Visual>
         </div>
       </ReportSection>
 

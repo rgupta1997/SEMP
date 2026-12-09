@@ -56,11 +56,15 @@ export function Figure({ label, value }: { label: string; value: React.ReactNode
 }
 
 /** Thin progress bar: official results out of all matches. */
-export function Meter({ done, total, title }: { done: number; total: number; title?: string }) {
+/** Progress bar: official results in blue, played-but-awaiting-the-lock (`pending`) in amber after them. */
+export function Meter({ done, total, pending = 0, title }: { done: number; total: number; pending?: number; title?: string }) {
   const pct = total ? Math.round((done / total) * 100) : 0;
+  const pendingPct = total ? Math.min(100 - pct, Math.round((pending / total) * 100)) : 0;
   return (
-    <span className="block h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} title={title ?? `${done} of ${total} official`}>
-      <span className="block h-full rounded-full bg-brand-600 dark:bg-brand-400" style={{ width: `${pct}%` }} />
+    <span className="flex h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}
+      title={title ?? `${done} of ${total} official${pending ? `, ${pending} awaiting the lock` : ''}`}>
+      <span className="block h-full bg-brand-600 dark:bg-brand-400" style={{ width: `${pct}%` }} />
+      {pendingPct > 0 && <span className="block h-full bg-amber-400 dark:bg-amber-400/80" style={{ width: `${pendingPct}%` }} />}
     </span>
   );
 }
@@ -238,7 +242,7 @@ export function StarName({ star, sport, stat, className, sharedClassName, showTe
           className={cn('relative z-10 mt-0.5 flex max-w-full items-center gap-1 whitespace-nowrap text-[11px] font-medium leading-4 text-brand-700 lg:hover:underline dark:text-brand-300',
             // Phones have no hover, so it reads as a button there: a filled pill with a chevron.
             'max-lg:mt-1.5 max-lg:w-fit max-lg:rounded-full max-lg:bg-brand-50 max-lg:py-1 max-lg:pl-2 max-lg:pr-1.5 max-lg:ring-1 max-lg:ring-inset max-lg:ring-brand-200 active:bg-brand-100 dark:max-lg:bg-brand-500/15 dark:max-lg:ring-brand-500/30', sharedClassName)}>
-          <Users size={12} className="shrink-0" aria-hidden /><span className="truncate lg:overflow-visible">Shared with {star.level.length} more</span>
+          <Users size={12} className="shrink-0" aria-hidden /><span className="truncate lg:overflow-visible">Tied with {star.level.length} {star.level.length === 1 ? 'other player' : 'other players'}</span>
           <ChevronRight size={12} className="shrink-0 lg:hidden" aria-hidden />
         </button>
       )}

@@ -1,6 +1,6 @@
 import {
   STATS_STAR_METRIC, type EventStatsStar, type EventStatsTopPlayers, EVENT_STATS_AGE_BANDS, EVENT_STATS_BOARDS_PER_SPORT, EVENT_STATS_LEADERS, EVENT_STATS_MIN_COHORT, EVENT_STATS_TOP_STATES, STATS_LEADER_CARD_ROWS,
-  GENDERS, GENDER_LABEL, KNOCKOUT_ROUND, ageFrom, metricsFor, eventLocalDay, isStatsMatch, contingentKey, foldCareerStats, headlineMetricsFor, scoreNounFor, statSpecFor,
+  GENDERS, GENDER_LABEL, KNOCKOUT_ROUND, ageFrom, metricsFor, eventLocalDay, isStatsMatch, contingentKey, foldCareerStats, headlineMetricsFor, hasOwnAction, isIndividualMetric, isSquadSport, ownResults, squadCopies, scoreNounFor, statSpecFor,
   type EventStats, type EventStatsBoard, type EventStatsChampion, type EventStatsCount, type EventStatsDay, type EventStatsH2H, type EventStatsOrg, type EventStatsOrgSport,
   type EventStatsPlayer, type EventStatsRecord, type EventStatsSport, type Gender, type StatMetric,
 } from '@semp/shared';
@@ -21,7 +21,7 @@ interface FixtureRow {
   locked_at: Date | null; scheduled_at: Date | null; venue_ground_id: string | null; home_team_id: string | null; away_team_id: string | null; winner_team_id: string | null;
   home_score: number | null; away_score: number | null; home_slot_label: string | null; away_slot_label: string | null;
 }
-interface LineRow { fixture_id: string; team_id: string | null; sport_id: string; user_id: string; name: string; team: string | null; outcome: string | null; stats: unknown }
+interface LineRow { fixture_id: string; team_id: string | null; rubber_key: string | null; sheeted: boolean; sport_id: string; user_id: string; name: string; team: string | null; outcome: string | null; stats: unknown }
 interface EntryRow { team_id: string; organization_id: string; org_unit_id: string | null; sport_id: string; name: string; short: string | null; label: string }
 interface MemberRow { team_id: string; user_id: string; name: string }
 
@@ -39,7 +39,7 @@ export const TEAM_LABEL = Prisma.raw('coalesce(ou.code, ou.name, o.short_name, o
 export function boardMetrics(sport: string, limit: number = EVENT_STATS_BOARDS_PER_SPORT): StatMetric[] {
   const spec = statSpecFor(sport);
   const picked = headlineMetricsFor(sport).filter((m) =>
-    m.higherIsBetter !== false && m.aggregate !== 'rate' && !m.percent && !m.hidden && m.key !== 'matches' && !m.key.endsWith('_per_match') && !m.formula
+    isIndividualMetric(sport, m) && m.higherIsBetter !== false && m.aggregate !== 'rate' && !m.percent && !m.hidden && m.key !== 'matches' && !m.key.endsWith('_per_match') && !m.formula
     && (m.key !== 'wins' || WINS_BOARD_FAMILIES.has(spec?.family ?? '')));
   return picked.slice(0, limit);
 }
@@ -133,7 +133,9 @@ export async function readEventStats(db: Db, championshipId: string): Promise<Ev
       join users u on u.id = tm.user_id
       where te.championship_id = ${championshipId}::uuid`,
     drawIds.length ? db.$queryRaw<LineRow[]>`
-      select p.fixture_id, p.team_id, p.sport_id, p.user_id, u.name, ${TEAM_LABEL} as team, p.outcome, p.stats
+      select p.fixture_id, p.team_id, p.rubber_key, p.sport_id, p.user_id, u.name, ${TEAM_LABEL} as team, p.outcome, p.stats,
+             (case when jsonb_typeof(f.live_state->'teamSheet'->(case when p.team_id = f.home_team_id then 'A' else 'B' end)->'playing') = 'array'
+               then jsonb_array_length(f.live_state->'teamSheet'->(case when p.team_id = f.home_team_id then 'A' else 'B' end)->'playing') > 0 else false end) as sheeted
       from player_match_stats p
       join fixtures f on f.id = p.fixture_id and f.locked_at is not null
       join users u on u.id = p.user_id
@@ -197,7 +199,12 @@ export async function readEventStats(db: Db, championshipId: string): Promise<Ev
 
   // ---- leaderboards: per sport, fold each player's locked lines ---------------
   const byPlayer = new Map<string, { sport_id: string; user_id: string; name: string; team: string | null; bags: Record<string, number>[] }>();
+  // Lines copied onto a whole squad (rubbers with no lineup) rank no one.
+  const sportNameOf = new Map(draws.map((d) => [d.sport_id, d.sport]));
+  const copies = new Set<LineRow>();
+  for (const [sportId, name] of sportNameOf) for (const l of squadCopies(name, lines.filter((x) => x.sport_id === sportId))) copies.add(l);
   for (const l of lines) {
+    if (copies.has(l)) continue;
     const k = `${l.sport_id}|${l.user_id}`;
     const e = byPlayer.get(k) ?? { sport_id: l.sport_id, user_id: l.user_id, name: l.name, team: l.team, bags: [] };
     // matches / wins come from the line itself, not the event bag.
@@ -325,20 +332,31 @@ export async function readEventStats(db: Db, championshipId: string): Promise<Ev
 
   // ---- players: every athlete, with official matches, wins and awards ---------
   const lockedById = new Map(locked.map((f) => [f.id, f]));
-  const players = new Map<string, EventStatsPlayer & { fixtures: Set<string>; won: Set<string>; sportSet: Set<string> }>();
+  const players = new Map<string, EventStatsPlayer & { fixtures: Set<string>; won: Set<string>; sportSet: Set<string>; playedSet: Set<string>; own: Set<string>; ownWon: Set<string> }>();
   for (const m of members) {
     const e = entryOf.get(m.team_id);
     let pl = players.get(m.user_id);
-    if (!pl) { pl = { user_id: m.user_id, name: m.name, entity_id: e?.key ?? null, team: e?.short ?? e?.name ?? null, sports: [], matches: 0, wins: 0, awards: 0, fixtures: new Set(), won: new Set(), sportSet: new Set() }; players.set(m.user_id, pl); }
+    if (!pl) { pl = { user_id: m.user_id, name: m.name, entity_id: e?.key ?? null, team: e?.short ?? e?.name ?? null, sports: [], matches: 0, wins: 0, played_sports: [], own_matches: 0, own_wins: 0, own_rubbers: 0, own_rubber_wins: 0, awards: 0, fixtures: new Set(), won: new Set(), sportSet: new Set(), playedSet: new Set(), own: new Set(), ownWon: new Set() }; players.set(m.user_id, pl); }
     const sport = e ? sportMeta.get(e.sport_id)?.name : null;
     if (sport) pl.sportSet.add(sport);
   }
+  const own = new Set<LineRow>();
+  for (const [sportId, name] of sportNameOf) for (const l of ownResults(name, lines.filter((x) => x.sport_id === sportId))) own.add(l);
   for (const l of lines) {
     const pl = players.get(l.user_id);
     const f = lockedById.get(l.fixture_id);
-    if (!pl || !f) continue;
+    if (!pl || !f || copies.has(l)) continue;
+    // No team sheet: the whole squad got a line, so only a player with an action of their own is known to have played.
+    const sport = sportNameOf.get(l.sport_id);
+    if (!l.sheeted && isSquadSport(sport) && !hasOwnAction(sport, l.stats)) continue;
     pl.fixtures.add(f.id);
     if (f.winner_team_id && f.winner_team_id === l.team_id) pl.won.add(f.id);
+    if (sport) pl.playedSet.add(sport);
+    if (own.has(l)) {
+      const unit = `${f.id}|${l.rubber_key ?? ''}`;
+      pl.own.add(unit);
+      if (l.outcome === 'won') pl.ownWon.add(unit);
+    }
   }
   for (const a of awardRows) { const pl = players.get(a.user_id); if (pl) pl.awards = a.n; }
   for (const pl of players.values()) {
@@ -385,6 +403,11 @@ export async function readEventStats(db: Db, championshipId: string): Promise<Ev
       ...o, teams: teams.size, athletes: squad.size,
       sports: [...sports.values()].map(({ teamSet, ...sp }) => ({ ...sp, teams: teamSet.size })).sort((a, b) => a.name.localeCompare(b.name)),
     })).sort((a, b) => b.won - a.won || a.lost - b.lost || a.name.localeCompare(b.name)),
-    players: [...players.values()].map(({ fixtures: fx, won, sportSet, ...pl }) => ({ ...pl, sports: [...sportSet].sort(), matches: fx.size, wins: won.size })),
+    players: [...players.values()].map(({ fixtures: fx, won, sportSet, playedSet, own: mine, ownWon, ...pl }) => ({
+      ...pl, sports: [...sportSet].sort(), matches: fx.size, wins: won.size,
+      played_sports: [...playedSet].sort(), own_matches: mine.size, own_wins: ownWon.size,
+      // Units are `fixture|rubber`; a non-empty rubber part is a rubber.
+      own_rubbers: [...mine].filter((u) => !u.endsWith('|')).length, own_rubber_wins: [...ownWon].filter((u) => !u.endsWith('|')).length,
+    })),
   };
 }

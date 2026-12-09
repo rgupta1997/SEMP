@@ -212,8 +212,10 @@ export function useRowScroll(maxRows: number | undefined, count: number, grow = 
   return wrap;
 }
 
-export function HBars({ rows, onPick, unit = '', labelWidth = '8.5rem', empty = 'Nothing to show yet', maxRows, spread = false }: {
+export function HBars({ rows, onPick, unit = '', labelWidth = '8.5rem', labelAlign = 'right', empty = 'Nothing to show yet', maxRows, spread = false }: {
   rows: BarRow[]; onPick?: (id: string) => void; unit?: string; labelWidth?: string; empty?: string;
+  /** Names sit against the bar by default; 'left' lines them up in a column instead. */
+  labelAlign?: 'left' | 'right';
   /** Spread the rows over the height left in a stretched card (needs a `fill` Visual). */
   spread?: boolean;
   /** Rows in view; the rest scroll inside a box that height. */
@@ -228,7 +230,7 @@ export function HBars({ rows, onPick, unit = '', labelWidth = '8.5rem', empty = 
       {rows.map((r, i) => {
         const inner = (
           <>
-            <span className="min-w-0 pr-2 text-right">
+            <span className={cn('min-w-0 pr-2', labelAlign === 'left' ? 'text-left' : 'text-right')}>
               <span className="block truncate text-xs font-semibold text-slate-700 dark:text-slate-200">{r.label}</span>
               {r.sub && <span className="block truncate text-[10.5px] text-slate-400">{r.sub}</span>}
             </span>
