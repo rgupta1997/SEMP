@@ -1,3 +1,4 @@
+import { poolWinnerLabel } from '@semp/shared';
 import type { Db } from '../../infra/prisma.js';
 
 // Single-elimination bracket advancement - the one home for this arithmetic.
@@ -59,8 +60,18 @@ export async function advanceInBracket(
 ): Promise<void> {
   const sibs = await prisma.fixtures.findMany({
     where: { tournament_discipline_id: drawId, bracket_position: { not: null }, stage_sequence: stageSequence },
-    select: { id: true, bracket_position: true, status: true },
+    select: { id: true, bracket_position: true, status: true, pool_number: true, home_slot_label: true, away_slot_label: true },
   });
+  // Knockout pools (pool_number set) name the target by label: entry rounds break the arithmetic.
+  if (sibs.some((s) => s.pool_number != null)) {
+    const label = poolWinnerLabel(position);
+    for (const s of sibs) {
+      if (s.status === 'completed' || s.status === 'walkover') continue; // don't overwrite a played match
+      const data = { ...(s.home_slot_label === label ? { home_team_id: teamId } : {}), ...(s.away_slot_label === label ? { away_team_id: teamId } : {}) };
+      if (Object.keys(data).length) await prisma.fixtures.update({ where: { id: s.id }, data });
+    }
+    return;
+  }
   const result = computeParentPosition(sibs.length, position);
   if (!result) return;
   const parent = sibs.find((s) => s.bracket_position === result.parentPos);

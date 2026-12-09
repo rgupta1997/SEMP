@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, CalendarRange, ClipboardList, ClipboardPen, Eye, Flag, Scale, Users, Grid3x3, Layers, LayoutList, Network, Pencil, Plus, RefreshCw, SlidersHorizontal, Sparkles, Trash2, Trophy, UserPlus } from 'lucide-react';
-import { DEFAULT_MATCH_LABEL, FIXTURE_STATUS, inheritedOverrides, isGroupBye, isKnockoutRound, isReservedRoundLabel, KNOCKOUT_ROUND, knockoutRoundLabel, knockoutRoundSize, resolveFormat, TBD_LABEL } from '@semp/shared';
+import { DEFAULT_MATCH_LABEL, FIXTURE_STATUS, inheritedOverrides, isGroupBye, isKnockoutRound, isReservedRoundLabel, isTableFixture, KNOCKOUT_ROUND, knockoutRoundLabel, knockoutRoundSize, resolveFormat, TBD_LABEL } from '@semp/shared';
 import { useEvent } from './EventLayout';
 import { api } from '../../lib/api';
 import { ARCHIVED_READ_ONLY_MESSAGE, isChessSport, isRankingSport, isScoredSport, type ScoringMode } from '@semp/shared';
@@ -780,7 +780,7 @@ function DrawCard({ td, fixtures: drawFixtures, fixturesLoading, teamsLoading, f
   // A bracket / grid needs the whole draw, so a team filter shows the list instead.
   const showVisual = !isRanking && fixtures.length > 0 && view === 'visual' && !teamPick && !phaseFilter;
   // League / group tables, with ties the tie-breakers left for a hand-picked order.
-  const hasTables = !isRanking && fixtures.some((f) => !isKnockoutRound(f.round));
+  const hasTables = !isRanking && fixtures.some((f) => isTableFixture(f));
   const { data: drawTables } = useApi<DrawTables>(hasTables ? tablesPath(td.id) : null, true, { refetchInterval: TABLES_REFRESH_MS });
   const openTies = openTieCount(drawTables);
 

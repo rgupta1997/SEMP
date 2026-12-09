@@ -9,7 +9,7 @@ const SIGN_IN_PERKS = [
   { icon: ListOrdered, title: 'Event standings', sub: 'Full order for ranking events' },
   { icon: Medal, title: 'Title tallies', sub: 'Who is leading each sport overall' },
 ];
-import { EARLY_END_LABEL, earlyEndOf, formatPoints, isGroupBye, isKnockoutRound, KHO_END_LABEL, KHO_END_SHORT, khoSettlementOf, shootoutLabel, shootoutOf, shootoutTerms, TBD_LABEL } from '@semp/shared';
+import { EARLY_END_LABEL, earlyEndOf, formatPoints, isGroupBye, isTableFixture, KHO_END_LABEL, KHO_END_SHORT, khoSettlementOf, shootoutLabel, shootoutOf, shootoutTerms, TBD_LABEL } from '@semp/shared';
 import { useApi } from '../../lib/hooks';
 import { Button, EmptyState, Modal, cn } from '../../components/ui';
 import { GroupTables } from '../GroupTables';
@@ -267,7 +267,7 @@ export function ChampionshipFixtures({ championshipId, mode, apiBase, tally }: {
         const drawId = g.rows[0]?.tournament_discipline_id ?? null;
         const sportId = g.rows[0]?.sport_id ?? null;
         const isEvent = g.rows.every((f) => f.round === 'Event');
-        const hasPools = !!drawId && all.some((f) => f.tournament_discipline_id === drawId && f.round !== 'Event' && !isKnockoutRound(f.round));
+        const hasPools = !!drawId && all.some((f) => f.tournament_discipline_id === drawId && f.round !== 'Event' && isTableFixture(f));
         const showTallyTab = !!tally && !!drawId && (isEvent || hasPools);
         const tallyShown = showTallyTab && !!tally?.signedIn && !!drawId && !!tallyOpen[drawId];
         const eventTally = titleTally?.events.find((e) => e.draw_id === drawId);
@@ -277,12 +277,12 @@ export function ChampionshipFixtures({ championshipId, mode, apiBase, tally }: {
         // A bracket is drawn from the WHOLE knockout draw, whatever the status tab
         // says - a filtered tree would have holes. Pool matches are not part of it.
         const knockout = mode === 'schedule'
-          ? all.filter((f) => f.sport === g.sport && f.discipline === g.discipline && f.pool_number == null)
+          ? all.filter((f) => f.sport === g.sport && f.discipline === g.discipline && (f.pool_number == null || f.bracket_position != null))
           : [];
         const hasBracket = knockout.some((f) => f.bracket_position != null);
         // Pool matches as the workspace's head-to-head grid, from the whole draw like the bracket.
         const poolFixtures = mode === 'schedule'
-          ? all.filter((f) => f.sport === g.sport && f.discipline === g.discipline && f.pool_number != null)
+          ? all.filter((f) => f.sport === g.sport && f.discipline === g.discipline && f.pool_number != null && f.bracket_position == null)
           : [];
         const view = viewOf[g.key] ?? 'list';
         const showBracket = hasBracket && view === 'bracket';

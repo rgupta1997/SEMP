@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fromStageNode, pinsFromAllocation } from './StageConfigWizard';
+import { fillPools, fromStageNode, pinsFromAllocation } from './StageConfigWizard';
 
 // What generate-all saved on the draw (format_config.root): pools feeding a cup and a plate.
 const SAVED = {
@@ -29,5 +29,33 @@ describe('reconfiguring a staged draw starts from its saved setup', () => {
     // Snake seeding over 2 pools: slots 1,4 -> pool A; 2,3 -> pool B.
     expect(pinsFromAllocation([{ slotIndex: 1, teamId: 't1' }, { slotIndex: 2, teamId: 't2' }, { bad: true }], 2)).toEqual({ t1: 1, t2: 2 });
     expect(pinsFromAllocation(null, 2)).toEqual({});
+  });
+});
+
+describe('knockout pools in the wizard', () => {
+  const SAVED_POOLS = {
+    type: 'knockout', eliminationType: 'single', seeding: 'auto',
+    pools: [{ label: 'A', entrants: [{ token: 't1', entryRound: 1 }, { token: 't2', entryRound: 1 }, { token: 't3', entryRound: 2 }] }],
+    roundNames: ['1st Rd', 'P.F'],
+    branches: [{ id: 'l', label: 'League', rankFrom: 1, rankTo: 1, childStage: { type: 'group', numGroups: 1, tiebreakers: ['points'], branches: [] } }],
+  };
+
+  it('reads a saved pools setup back, next stage included', () => {
+    const draft = fromStageNode(SAVED_POOLS, 'Football') as any;
+    // t3 joins in the pool's last round, so it reads back as "Joins the last match".
+    expect(draft.pools).toEqual([{ entrants: [{ token: 't1', entryRound: 1 }, { token: 't2', entryRound: 1 }, { token: 't3', entryRound: 'last' }] }]);
+    expect(draft.roundNames).toEqual(['1st Rd', 'P.F']);
+    expect(draft.branches.map((b: any) => [b.label, b.childStage.type, b.childStage.branches.length])).toEqual([['League', 'group', 0]]);
+  });
+
+  it('a plain saved knockout stays one bracket', () => {
+    expect((fromStageNode({ type: 'knockout', seeding: 'auto' }) as any).pools).toBeNull();
+  });
+
+  it('fills pools in list order, bigger pools first, keeping teams already placed', () => {
+    const teams = Array.from({ length: 7 }, (_, i) => ({ token: `t${i + 1}`, label: `T${i + 1}` }));
+    const filled = fillPools([{ entrants: [{ token: 't7', entryRound: 3 }] }, { entrants: [] }], teams);
+    expect(filled.map((p) => p.entrants.map((e) => e.token))).toEqual([['t7', 't1', 't2', 't3'], ['t4', 't5', 't6']]);
+    expect(filled[0].entrants[0].entryRound).toBe(3);
   });
 });

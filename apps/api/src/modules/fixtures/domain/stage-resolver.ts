@@ -1,10 +1,10 @@
-import { KNOCKOUT_ROUND, THIRD_PLACE_ROUND, contingentKey, groupRankingFor, isChessSport, isNoPointsDraw, isNoResult, readTieResolutions, walkoverCountsOf, stageConfigSchema } from '@semp/shared';
+import { KNOCKOUT_ROUND, THIRD_PLACE_ROUND, contingentKey, parsePoolWinnerLabel, groupRankingFor, isChessSport, isNoPointsDraw, isNoResult, readTieResolutions, walkoverCountsOf, stageConfigSchema } from '@semp/shared';
 import type { Prisma } from '../../../infra/prisma.js';
 import { khoAdtFields, poolTieFields, resolveRuleForDraw } from '../../standings/standings.service.js';
 import { advanceInBracket } from '../bracket.js';
 import { matchAudience, notifyMatch } from '../match-audience.js';
 import { resolverFor } from '../../standings/domain/schemes.js';
-import { computePoolStandings, isPoolComplete, type PoolFixture, type PoolStanding } from './generators/pool-standings.js';
+import { computePoolStandings, isPoolComplete, type PoolFixture } from './generators/pool-standings.js';
 import { assignStageSequence, type AssignedStageTree } from './stage-tree.js';
 
 async function notifyTeamQualifies(prisma: Prisma, teamId: string): Promise<void> {
@@ -57,7 +57,7 @@ function toSchemeFixture(f: FixtureRow): PoolFixture {
     no_result: isNoResult(f.live_state),
     draw_no_points: isNoPointsDraw(f.live_state),
     walkover_counts: walkoverCountsOf(f.live_state),
-    pool_number: f.pool_number, stage_sequence: f.stage_sequence,
+    pool_number: f.pool_number, stage_sequence: f.stage_sequence, bracket_position: f.bracket_position,
     ...poolTieFields(f.live_state),
     ...khoAdtFields(f.live_state),
   };
@@ -89,6 +89,10 @@ export async function resolveStageAdvancement(prisma: Prisma, tournamentDiscipli
     const rule = await resolveRuleForDraw(prisma, championshipId, td.discipline_id ?? null, formatId, chess);
 
     const tree = assignStageSequence(parsed.data.root);
+    // Knockout pools: catch up any winner a result path did not push on (idempotent).
+    if (tree.stages.some((s) => s.node.type === 'knockout' && s.node.pools?.length)) {
+      await fillPoolWinnerLabels(prisma, tournamentDisciplineId, await loadFixtures(prisma, tournamentDisciplineId));
+    }
     // Single-stage draw (no branches beyond the root) - nothing to resolve, even
     // though the config technically parsed. Cheap early exit.
     if (tree.stages.length <= 1) return;
@@ -98,6 +102,10 @@ export async function resolveStageAdvancement(prisma: Prisma, tournamentDiscipli
     const sport = td.tournament_sports?.sports?.name;
 
     for (const stage of tree.stages) {
+      if (stage.node.type === 'knockout' && stage.node.pools?.length) {
+        await resolveKnockoutPoolQualifiers(prisma, tournamentDisciplineId, stage.sequence, all, tree);
+        continue;
+      }
       if (stage.node.type !== 'group') continue;
       const ranking = groupRankingFor(rule, sport, stage.node);
       const stageFixtures = all.filter((f) => (f.stage_sequence ?? 1) === stage.sequence);
@@ -125,7 +133,7 @@ async function resolveGroupQualifierLabels(
   drawId: string,
   producingSequence: number,
   poolNumber: number,
-  standings: PoolStanding[],
+  standings: ReadonlyArray<{ rank: number; teamId: string }>,
   ambiguous: Set<number>,
   tree: AssignedStageTree,
 ): Promise<void> {
@@ -186,6 +194,37 @@ async function resolveGroupQualifierLabels(
         }
       }
     }
+  }
+}
+
+const DECIDED = new Set(['completed', 'walkover']);
+const loserOf = (f: FixtureRow) => (f.winner_team_id === f.home_team_id ? f.away_team_id : f.home_team_id);
+
+// A pool's last match is the one no "W:<position>" label points at. Once decided,
+// its winner is rank 1 and its loser rank 2 for the stages the pools feed.
+async function resolveKnockoutPoolQualifiers(prisma: Prisma, drawId: string, sequence: number, all: FixtureRow[], tree: AssignedStageTree): Promise<void> {
+  const stageFx = all.filter((f) => (f.stage_sequence ?? 1) === sequence && f.bracket_position != null && f.pool_number != null);
+  const fed = new Set(stageFx.flatMap((f) => [parsePoolWinnerLabel(f.home_slot_label), parsePoolWinnerLabel(f.away_slot_label)]));
+  for (const last of stageFx.filter((f) => !fed.has(f.bracket_position))) {
+    if (!DECIDED.has(last.status) || !last.winner_team_id) continue;
+    const loser = loserOf(last);
+    const standings = [{ rank: 1, teamId: last.winner_team_id }, ...(loser ? [{ rank: 2, teamId: loser }] : [])];
+    await resolveGroupQualifierLabels(prisma, drawId, sequence, last.pool_number!, standings, new Set(), tree);
+  }
+}
+
+// Fills "W:<position>" sides from decided matches. Only empty sides, so a hand edit stays.
+async function fillPoolWinnerLabels(prisma: Prisma, drawId: string, all: FixtureRow[]): Promise<void> {
+  for (const f of all) {
+    if (DECIDED.has(f.status)) continue;
+    const data: Record<string, string> = {};
+    for (const side of ['home', 'away'] as const) {
+      const pos = parsePoolWinnerLabel(side === 'home' ? f.home_slot_label : f.away_slot_label);
+      if (pos == null || (side === 'home' ? f.home_team_id : f.away_team_id) != null) continue;
+      const src = all.find((x) => (x.stage_sequence ?? 1) === (f.stage_sequence ?? 1) && x.bracket_position === pos);
+      if (src && DECIDED.has(src.status) && src.winner_team_id) data[`${side}_team_id`] = src.winner_team_id;
+    }
+    if (Object.keys(data).length) await prisma.fixtures.update({ where: { id: f.id }, data });
   }
 }
 

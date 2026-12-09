@@ -86,8 +86,9 @@ export async function nextMatchNos(
 const PLAY_ORDER = [
   { scheduled_at: { sort: 'asc', nulls: 'last' } },
   { stage_sequence: 'asc' },
-  { pool_number: { sort: 'asc', nulls: 'first' } },
+  // Position before pool: knockout pools number round by round across pools; group and league rows have no position.
   { bracket_position: { sort: 'asc', nulls: 'first' } },
+  { pool_number: { sort: 'asc', nulls: 'first' } },
   { created_at: 'asc' },
   { id: 'asc' },
 ] as const;

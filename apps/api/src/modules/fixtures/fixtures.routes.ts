@@ -295,13 +295,16 @@ export function makeFixturesRouter(prisma: Prisma): Router {
       }
 
       const generated = generateFixtures(formatName, teams, params);
+      const createdBase = Date.now();
 
       // Replace any existing fixtures for this draw atomically - a failed insert
       // must not leave the draw wiped, and concurrent regenerations can't interleave.
       await prisma.$transaction([
         prisma.fixtures.deleteMany({ where: { tournament_discipline_id: td.id } }),
         prisma.fixtures.createMany({
-          data: generated.map((f) => ({
+          // Stamped in generator order, as in generate-all: match numbers break ties on created_at.
+          data: generated.map((f, i) => ({
+            created_at: new Date(createdBase + i),
             tournament_discipline_id: td.id,
             home_team_id: f.homeTeamId,
             away_team_id: f.awayTeamId,
@@ -381,10 +384,12 @@ export function makeFixturesRouter(prisma: Prisma): Router {
       }
 
       const { inserts } = generateAllStages(req.body.config.root, teams, req.body.config.manualAllocation ?? []);
+      const createdBase = Date.now();
 
       await prisma.$transaction([
         prisma.fixtures.deleteMany({ where: { tournament_discipline_id: td.id } }),
-        prisma.fixtures.createMany({ data: inserts.map((f) => ({ tournament_discipline_id: td.id, ...f })) }),
+        // One stamp per row in generator order: match numbers break ties on created_at, and a shared stamp scrambled them.
+        prisma.fixtures.createMany({ data: inserts.map((f, i) => ({ tournament_discipline_id: td.id, ...f, created_at: new Date(createdBase + i) })) }),
         // Persisted so stage-resolver.ts can re-derive the tree later (format_config
         // already exists as a free-form jsonb column on this row).
         //

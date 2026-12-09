@@ -105,9 +105,16 @@ export function isReservedRoundLabel(label?: string | null): boolean {
 /** What a league or pool match is called when its label is left blank. */
 export const DEFAULT_MATCH_LABEL = 'Match';
 
+/** A later pool stage's name when its branch has none ("League - Match 1"). */
+export const DEFAULT_LEAGUE_LABEL = 'League';
+
 /** A bracket match (final and 3rd place included): someone must win, so a level result needs a tie-break. */
 export const isKnockoutFixture = (f: { bracket_position?: number | null; round?: string | null }): boolean =>
   f.bracket_position != null || f.round === THIRD_PLACE_ROUND;
+
+/** A league or group match. A bracket position marks a knockout even when the round has a custom name. */
+export const isTableFixture = (f: { bracket_position?: number | null; round?: string | null }): boolean =>
+  !isKnockoutRound(f.round) && !isKnockoutFixture(f);
 
 export const GROUND_TYPE = ['court', 'field', 'pool', 'track', 'ring', 'table'] as const;
 export type GroundType = (typeof GROUND_TYPE)[number];

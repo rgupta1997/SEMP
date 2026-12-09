@@ -1,3 +1,5 @@
+import { parsePoolWinnerLabel } from '@semp/shared';
+
 // Lightweight, duck-typed mirror of apps/api's stage-tree.ts assignStageSequence
 // (BFS) - just enough to recover each branch's display label ("Cup"/"Plate") for
 // the schedule view, without importing server domain code into the web bundle (not
@@ -15,7 +17,8 @@ export function resolveBranchLabels(formatConfig: unknown): Map<number, string> 
     const { node, branch } = queue.shift()!;
     sequence += 1;
     if (branch) labels.set(sequence, branch.label || branch.id || `Stage ${sequence}`);
-    if (node?.type === 'group' && Array.isArray(node.branches)) {
+    // Group stages and knockout pools both branch.
+    if (Array.isArray(node?.branches)) {
       for (const b of node.branches) queue.push({ node: b?.childStage, branch: b });
     }
   }
@@ -33,6 +36,8 @@ export function describeSlot(label: string | null | undefined): string | null {
   // is: the loser of a specific semifinal.
   const loser = label.match(/^L(\d+)$/);
   if (loser) return `Loser of match ${Number(loser[1]) + 1}`;
+  const winner = parsePoolWinnerLabel(label);
+  if (winner != null) return `Winner of match ${winner + 1}`;
   const pool = label.match(/^([A-Z])(\d+)$/);
   if (pool) {
     const rank = Number(pool[2]);

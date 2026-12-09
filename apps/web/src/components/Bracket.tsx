@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { Trophy } from 'lucide-react';
-import { knockoutRoundSize, KNOCKOUT_ROUND, EARLY_END_LABEL, earlyEndOf, formatPoints, KHO_END_SHORT, khoSettlementOf, shootoutOf, TBD_LABEL } from '@semp/shared';
+import { knockoutRoundSize, KNOCKOUT_ROUND, parsePoolWinnerLabel, EARLY_END_LABEL, earlyEndOf, formatPoints, KHO_END_SHORT, khoSettlementOf, shootoutOf, TBD_LABEL } from '@semp/shared';
 import { cn } from './ui';
 import { describeSlot, describeTieBlocked, isTieBlockedFor } from '../lib/stageTree';
 import { doneLabel, matchPhase, TeamAvatar } from '../features/schedule/ScheduleParts';
@@ -26,6 +26,8 @@ export interface BracketFixture {
   status?: string | null;
   scheduled_at?: string | null;
   match_no?: number | null;
+  /** Set on knockout-pool matches: which pool's bracket this belongs to. */
+  pool_number?: number | null;
 }
 
 // ---- layout constants (px) ----
@@ -104,8 +106,8 @@ function TeamRow({ name, short, org, score, isWinner, decided, warning, placehol
   );
 }
 
-function MatchCard({ fixture, x, top, teamName, teamShort, teamOrg, onSelect, onScore, isFinal = false, sportName }:
-  { fixture: BracketFixture; x: number; top: number; teamName: (id: string | null) => string; teamShort?: (id: string | null) => string | null; teamOrg?: (id: string | null) => string; onSelect?: (f: BracketFixture) => void; onScore?: (f: BracketFixture) => void; isFinal?: boolean; sportName?: string | null }) {
+function MatchCard({ fixture, x, top, teamName, teamShort, teamOrg, onSelect, onScore, isFinal = false, sportName, slotText = describeSlot }:
+  { fixture: BracketFixture; x: number; top: number; teamName: (id: string | null) => string; teamShort?: (id: string | null) => string | null; teamOrg?: (id: string | null) => string; onSelect?: (f: BracketFixture) => void; onScore?: (f: BracketFixture) => void; isFinal?: boolean; sportName?: string | null; slotText?: (label: string | null | undefined) => string | null }) {
   const isBye = fixture.status === 'bye';
   const decided = fixture.winner_team_id != null;
   const phase = matchPhase(fixture);
@@ -114,8 +116,8 @@ function MatchCard({ fixture, x, top, teamName, teamShort, teamOrg, onSelect, on
   const awayTieMsg = !fixture.away_team_id && isTieBlockedFor(fixture.away_slot_label, tieBlocked) ? describeTieBlocked(tieBlocked) : null;
   // On a stage-config draw a null team means "not resolved yet": show what it waits on
   // ("1st in Pool A"), or a warning if the feeding pool is stuck tied and needs the organiser.
-  const home = fixture.home_team_id ? teamName(fixture.home_team_id) : (homeTieMsg ?? describeSlot(fixture.home_slot_label) ?? TBD_LABEL);
-  const away = isBye ? 'Bye' : fixture.away_team_id ? teamName(fixture.away_team_id) : (awayTieMsg ?? describeSlot(fixture.away_slot_label) ?? TBD_LABEL);
+  const home = fixture.home_team_id ? teamName(fixture.home_team_id) : (homeTieMsg ?? slotText(fixture.home_slot_label) ?? TBD_LABEL);
+  const away = isBye ? 'Bye' : fixture.away_team_id ? teamName(fixture.away_team_id) : (awayTieMsg ?? slotText(fixture.away_slot_label) ?? TBD_LABEL);
   const homeOrg = teamOrg?.(fixture.home_team_id) ?? '';
   const awayOrg = isBye ? '' : teamOrg?.(fixture.away_team_id) ?? '';
   // Any match can be opened to edit - a real match to schedule it (even a later-round
@@ -216,8 +218,15 @@ function elbow(x1: number, y: number, midX: number, yp: number): string {
 
 // Expects the generator's perfect-binary-tree layout keyed by bracket_position;
 // matches without one (e.g. a 3rd-place playoff) render below the tree.
-export function Bracket({ fixtures, sportName, teamName, teamShort, teamOrg, onSelect, onScore }:
-  { fixtures: BracketFixture[]; sportName?: string | null; teamName: (id: string | null) => string; teamShort?: (id: string | null) => string | null; teamOrg?: (id: string | null) => string; onSelect?: (f: BracketFixture) => void; onScore?: (f: BracketFixture) => void }) {
+type BracketProps = { fixtures: BracketFixture[]; sportName?: string | null; teamName: (id: string | null) => string; teamShort?: (id: string | null) => string | null; teamOrg?: (id: string | null) => string; onSelect?: (f: BracketFixture) => void; onScore?: (f: BracketFixture) => void };
+
+export function Bracket(props: BracketProps) {
+  // Knockout pools: one bracket per pool, laid out from its "winner of" links.
+  if (props.fixtures.some((f) => f.bracket_position != null && f.pool_number != null)) return <PoolBrackets {...props} />;
+  return <SingleBracket {...props} />;
+}
+
+function SingleBracket({ fixtures, sportName, teamName, teamShort, teamOrg, onSelect, onScore }: BracketProps) {
   const { rounds, extras, centers, treeW, height } = useMemo(() => {
     const bracketed = fixtures.filter((f) => f.bracket_position != null);
     const extras = fixtures.filter((f) => f.bracket_position == null);
@@ -345,6 +354,101 @@ export function Bracket({ fixtures, sportName, teamName, teamShort, teamOrg, onS
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+const poolName = (n: number) => `Pool ${String.fromCharCode(64 + n)}`;
+
+function PoolBrackets(props: BracketProps) {
+  const { fixtures } = props;
+  const pools = [...new Set(fixtures.filter((f) => f.pool_number != null).map((f) => f.pool_number!))].sort((a, b) => a - b);
+  // "Winner of #46": the feeding match's own number, as printed on the schedule.
+  const byPosition = new Map(fixtures.filter((f) => f.bracket_position != null).map((f) => [f.bracket_position!, f]));
+  const slotText = (label: string | null | undefined) => {
+    const pos = parsePoolWinnerLabel(label);
+    if (pos == null) return describeSlot(label);
+    const src = byPosition.get(pos);
+    return `Winner of #${src?.match_no ?? pos + 1}`;
+  };
+  const rest = fixtures.filter((f) => f.pool_number == null);
+  return (
+    <div className="space-y-5">
+      {pools.map((pool) => (
+        <section key={pool} data-qa={`pool-bracket-${pool}`}>
+          <h4 className="mb-2 text-sm font-black text-slate-800 dark:text-slate-100">{poolName(pool)}</h4>
+          <PoolTree {...props} fixtures={fixtures.filter((f) => f.pool_number === pool)} slotText={slotText} />
+        </section>
+      ))}
+      {rest.length > 0 && <SingleBracket {...props} fixtures={rest} />}
+    </div>
+  );
+}
+
+// One pool's bracket. Columns are the pool's rounds; a match sits level with the
+// matches feeding it, so a bye or a late seed simply has one feeder instead of two.
+function PoolTree({ fixtures, sportName, teamName, teamShort, teamOrg, onSelect, onScore, slotText }:
+  BracketProps & { slotText: (label: string | null | undefined) => string | null }) {
+  const layout = useMemo(() => {
+    const byPos = new Map(fixtures.map((f) => [f.bracket_position!, f]));
+    const feeders = (f: BracketFixture) => [f.home_slot_label, f.away_slot_label]
+      .map((l) => parsePoolWinnerLabel(l))
+      .flatMap((pos) => (pos != null && byPos.has(pos) ? [byPos.get(pos)!] : []));
+    // Rounds in play order: positions run round by round, so the lowest position leads.
+    const roundNames = [...new Set(fixtures.slice().sort((a, b) => a.bracket_position! - b.bracket_position!).map((f) => f.round ?? 'Match'))];
+    const col = (f: BracketFixture) => roundNames.indexOf(f.round ?? 'Match');
+    const fed = new Set(fixtures.flatMap((f) => feeders(f).map((x) => x.id)));
+    const roots = fixtures.filter((f) => !fed.has(f.id));
+    const center = new Map<string, number>();
+    let slot = 0;
+    const place = (f: BracketFixture): number => {
+      const kids = feeders(f);
+      const y = kids.length === 0 ? slot++ * (MATCH_H + ROW_GAP) + MATCH_H / 2 : kids.map(place).reduce((a, b) => a + b, 0) / kids.length;
+      center.set(f.id, y);
+      return y;
+    };
+    roots.sort((a, b) => a.bracket_position! - b.bracket_position!).forEach(place);
+    const height = Math.max(MATCH_H, slot * MATCH_H + Math.max(0, slot - 1) * ROW_GAP);
+    const width = roundNames.length * (MATCH_W + COL_GAP) - COL_GAP;
+    const counts = roundNames.map((r) => fixtures.filter((f) => (f.round ?? 'Match') === r).length);
+    return { roundNames, counts, col, center, feeders, height, width };
+  }, [fixtures]);
+
+  const colX = (c: number) => c * (MATCH_W + COL_GAP);
+  const { roundNames, counts, col, center, feeders, height, width } = layout;
+  return (
+    <div className="overflow-x-auto rounded-xl bg-gradient-to-b from-slate-50 to-white p-3 pb-4 dark:from-slate-800/40 dark:to-transparent">
+      <div className="relative" style={{ width, height: HEADER_H }}>
+        {roundNames.map((name, c) => (
+          <div key={name} className="absolute flex justify-center" style={{ left: colX(c), width: MATCH_W }}>
+            <span className="rounded-full bg-white px-3 py-1 text-[11px] font-black uppercase tracking-wider text-slate-600 shadow-sm ring-1 ring-slate-200 dark:bg-slate-900 dark:text-slate-300 dark:ring-slate-700">
+              {roundTitle(name, counts[c] * 2)}
+              {counts[c] > 1 && <span className="ml-1 font-semibold opacity-60">· {counts[c]}</span>}
+            </span>
+          </div>
+        ))}
+      </div>
+      <div className="relative" style={{ width, height }}>
+        <svg className="pointer-events-none absolute inset-0" width={width} height={height} aria-hidden fill="none" strokeLinecap="round">
+          {fixtures.flatMap((f) => feeders(f).map((k) => {
+            const childRight = colX(col(k)) + MATCH_W;
+            const midX = childRight + COL_GAP / 2;
+            const yp = center.get(f.id)!;
+            const on = !!k.winner_team_id;
+            return (
+              <g key={`${k.id}-${f.id}`}>
+                <path d={elbow(childRight, center.get(k.id)!, midX, yp)} className={on ? 'stroke-brand-500' : 'stroke-slate-300 dark:stroke-slate-600'} strokeWidth={on ? 2.5 : 1.5} />
+                <path d={`M ${midX} ${yp} H ${colX(col(f))}`} className={on ? 'stroke-brand-500' : 'stroke-slate-300 dark:stroke-slate-600'} strokeWidth={on ? 2.5 : 1.5} />
+              </g>
+            );
+          }))}
+        </svg>
+        {fixtures.map((f) => (
+          <MatchCard key={f.id} fixture={f} x={colX(col(f))} top={center.get(f.id)! - MATCH_H / 2}
+            teamName={teamName} teamShort={teamShort} teamOrg={teamOrg} onSelect={onSelect} onScore={onScore}
+            isFinal={f.round === KNOCKOUT_ROUND.final} sportName={sportName} slotText={slotText} />
+        ))}
+      </div>
     </div>
   );
 }
