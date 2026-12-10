@@ -1,4 +1,5 @@
 import type { Prisma } from '../../infra/prisma.js';
+import { poolNamesOf } from '../fixtures/domain/stage-tree.js';
 
 // All fixtures across a championship, flattened with team / org / ground / sport
 // names. Shared by the authed Schedule view and the public share page (no contact
@@ -46,6 +47,14 @@ export async function listChampionshipFixtures(prisma: Prisma, championshipId: s
     // Unnumbered fixtures fall back to the old ordering, at the end.
     orderBy: [{ match_no: { sort: 'asc', nulls: 'last' } }, { scheduled_at: 'asc' }, { created_at: 'asc' }],
   });
+  // One namer per draw: "Pool A" in a first stage, "League" / "Super league A" in a later one.
+  const drawIds = [...new Set(fixtures.filter((f) => f.pool_number != null).map((f) => f.tournament_discipline_id).filter((id): id is string => !!id))];
+  const configs = drawIds.length
+    ? await prisma.tournament_disciplines.findMany({ where: { id: { in: drawIds } }, select: { id: true, format_config: true } })
+    : [];
+  const namers = new Map(configs.map((d) => [d.id, poolNamesOf(d.format_config)]));
+  const poolNameOf = (f: (typeof fixtures)[number]) =>
+    (f.pool_number == null ? null : (namers.get(f.tournament_discipline_id ?? '') ?? poolNamesOf(null))(f.stage_sequence ?? 1, f.pool_number));
   return fixtures.map((f) => ({
     id: f.id,
     /** Sequential within the championship. How a person refers to this match. */
@@ -71,6 +80,7 @@ export async function listChampionshipFixtures(prisma: Prisma, championshipId: s
     venue_ground_id: f.venue_ground_id,
     official_id: f.official_id,
     pool_number: f.pool_number,
+    pool_name: poolNameOf(f),
     bracket_position: f.bracket_position,
     // Which stage of a group+knockout draw this row belongs to, and its
     // not-yet-resolved placeholder (e.g. "A1", "1st in Pool A") if the real team

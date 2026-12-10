@@ -9,6 +9,7 @@ import { createNotifications } from '../notifications/audience.js';
 import { notify } from '@semp/notifications/server/notify.js';
 import { Rules } from '@semp/notifications/core/rules.js';
 import { advanceWinnerStrict } from './bracket.js';
+import { loserPlaysOn } from './domain/stage-resolver.js';
 import { deriveAchievements, queueCertificates, writeLifetimeEntries, writeStatLines } from './downstream.js';
 import { resolveFixtureParticipants, type FixtureParticipants } from './participants.js';
 
@@ -438,7 +439,9 @@ export async function lockScorecard(prisma: Prisma, req: Request | null, fixture
   // eliminated - re-announcing that on a placement match would be confusing).
   if (fx.bracket_position != null && fx.winner_team_id) {
     const losingTeamId = fx.winner_team_id === fx.home_team_id ? fx.away_team_id : fx.home_team_id;
-    if (losingTeamId) {
+    // Not out if they still play (3rd place, or a pool runner-up going on). A failed lookup sends as before.
+    const playsOn = losingTeamId ? await loserPlaysOn(prisma, fx).catch(() => false) : false;
+    if (losingTeamId && !playsOn) {
       try {
         await notify(prisma, { type: 'team_eliminated', audience: Rules.teamMembers(losingTeamId), senderId: actorUserId, data: { label } });
       } catch (err) {

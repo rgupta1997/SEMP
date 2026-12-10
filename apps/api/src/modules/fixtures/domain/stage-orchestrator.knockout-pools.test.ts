@@ -166,6 +166,16 @@ describe('advanceInBracket with knockout pools', () => {
     expect(update).not.toHaveBeenCalled();
   });
 
+  it('only fills an empty side of an unstarted match; swaps are left to the stage resolver', async () => {
+    const { db, update } = fakeDb([
+      { id: 'm0', bracket_position: 0, status: 'completed', pool_number: 1, home_slot_label: null, away_slot_label: null },
+      { id: 'filled', bracket_position: 1, status: 'scheduled', pool_number: 1, home_slot_label: 'W:0', away_slot_label: null, home_team_id: 'old' },
+      { id: 'live', bracket_position: 2, status: 'live', pool_number: 1, home_slot_label: null, away_slot_label: 'W:0' },
+    ]);
+    await advanceInBracket(db, 'draw', 0, 'team-x', 1);
+    expect(update).not.toHaveBeenCalled();
+  });
+
   it('a plain bracket still uses the arithmetic', async () => {
     const { db, update } = fakeDb([
       { id: 'sf1', bracket_position: 0, status: 'completed', pool_number: null, home_slot_label: null, away_slot_label: null },

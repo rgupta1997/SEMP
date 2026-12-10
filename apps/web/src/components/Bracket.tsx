@@ -1,8 +1,8 @@
 import { useMemo } from 'react';
 import { Trophy } from 'lucide-react';
-import { knockoutRoundSize, KNOCKOUT_ROUND, parsePoolWinnerLabel, EARLY_END_LABEL, earlyEndOf, formatPoints, KHO_END_SHORT, khoSettlementOf, shootoutOf, TBD_LABEL } from '@semp/shared';
+import { knockoutRoundSize, KNOCKOUT_ROUND, parsePoolWinnerLabel, EARLY_END_LABEL, earlyEndOf, formatPoints, KHO_END_SHORT, khoSettlementOf, shootoutOf, slotChangedFor, TBD_LABEL } from '@semp/shared';
 import { cn } from './ui';
-import { describeSlot, describeTieBlocked, isTieBlockedFor } from '../lib/stageTree';
+import { describeSlot, describeTieBlocked, isTieBlockedFor, slotTextFor, SLOT_CHANGED_NOTE } from '../lib/stageTree';
 import { doneLabel, matchPhase, TeamAvatar } from '../features/schedule/ScheduleParts';
 
 // A fixture as returned by GET /tournament-disciplines/:id/fixtures. Only the
@@ -28,6 +28,9 @@ export interface BracketFixture {
   match_no?: number | null;
   /** Set on knockout-pool matches: which pool's bracket this belongs to. */
   pool_number?: number | null;
+  /** The pool's display name from the API ("Pool A", "League"). */
+  pool_name?: string | null;
+  stage_sequence?: number | null;
 }
 
 // ---- layout constants (px) ----
@@ -107,17 +110,19 @@ function TeamRow({ name, short, org, score, isWinner, decided, warning, placehol
 }
 
 function MatchCard({ fixture, x, top, teamName, teamShort, teamOrg, onSelect, onScore, isFinal = false, sportName, slotText = describeSlot }:
-  { fixture: BracketFixture; x: number; top: number; teamName: (id: string | null) => string; teamShort?: (id: string | null) => string | null; teamOrg?: (id: string | null) => string; onSelect?: (f: BracketFixture) => void; onScore?: (f: BracketFixture) => void; isFinal?: boolean; sportName?: string | null; slotText?: (label: string | null | undefined) => string | null }) {
+  { fixture: BracketFixture; x: number; top: number; teamName: (id: string | null) => string; teamShort?: (id: string | null) => string | null; teamOrg?: (id: string | null) => string; onSelect?: (f: BracketFixture) => void; onScore?: (f: BracketFixture) => void; isFinal?: boolean; sportName?: string | null; slotText?: (label: string | null | undefined, stage?: number | null) => string | null }) {
   const isBye = fixture.status === 'bye';
   const decided = fixture.winner_team_id != null;
   const phase = matchPhase(fixture);
   const tieBlocked = fixture.live_state?.tie_blocked ?? null;
   const homeTieMsg = !fixture.home_team_id && isTieBlockedFor(fixture.home_slot_label, tieBlocked) ? describeTieBlocked(tieBlocked) : null;
+  const homeChanged = !!fixture.home_team_id && slotChangedFor(fixture.live_state, 'home');
+  const awayChanged = !!fixture.away_team_id && slotChangedFor(fixture.live_state, 'away');
   const awayTieMsg = !fixture.away_team_id && isTieBlockedFor(fixture.away_slot_label, tieBlocked) ? describeTieBlocked(tieBlocked) : null;
   // On a stage-config draw a null team means "not resolved yet": show what it waits on
   // ("1st in Pool A"), or a warning if the feeding pool is stuck tied and needs the organiser.
-  const home = fixture.home_team_id ? teamName(fixture.home_team_id) : (homeTieMsg ?? slotText(fixture.home_slot_label) ?? TBD_LABEL);
-  const away = isBye ? 'Bye' : fixture.away_team_id ? teamName(fixture.away_team_id) : (awayTieMsg ?? slotText(fixture.away_slot_label) ?? TBD_LABEL);
+  const home = fixture.home_team_id ? teamName(fixture.home_team_id) : (homeTieMsg ?? slotText(fixture.home_slot_label, fixture.stage_sequence) ?? TBD_LABEL);
+  const away = isBye ? 'Bye' : fixture.away_team_id ? teamName(fixture.away_team_id) : (awayTieMsg ?? slotText(fixture.away_slot_label, fixture.stage_sequence) ?? TBD_LABEL);
   const homeOrg = teamOrg?.(fixture.home_team_id) ?? '';
   const awayOrg = isBye ? '' : teamOrg?.(fixture.away_team_id) ?? '';
   // Any match can be opened to edit - a real match to schedule it (even a later-round
@@ -138,12 +143,12 @@ function MatchCard({ fixture, x, top, teamName, teamShort, teamOrg, onSelect, on
   const teamRows = (
     <div className="divide-y divide-slate-100 border-t border-slate-100 dark:divide-slate-800 dark:border-slate-800">
       <TeamRow name={home} short={teamShort?.(fixture.home_team_id)} org={homeOrg} score={fixture.home_score}
-        isWinner={decided && fixture.winner_team_id === fixture.home_team_id} decided={decided} warning={!!homeTieMsg}
-        placeholder={!fixture.home_team_id} note={noteFor(fixture.home_team_id)} pens={pens?.home} settled={settledFor('A')}
+        isWinner={decided && fixture.winner_team_id === fixture.home_team_id} decided={decided} warning={!!homeTieMsg || homeChanged}
+        placeholder={!fixture.home_team_id} note={homeChanged ? SLOT_CHANGED_NOTE : noteFor(fixture.home_team_id)} pens={pens?.home} settled={settledFor('A')}
         champion={isFinal && decided && fixture.winner_team_id === fixture.home_team_id} />
       <TeamRow name={away} short={teamShort?.(fixture.away_team_id)} org={awayOrg} score={isBye ? null : fixture.away_score}
-        isWinner={decided && fixture.winner_team_id === fixture.away_team_id} decided={decided} warning={!!awayTieMsg}
-        placeholder={!fixture.away_team_id} note={noteFor(fixture.away_team_id)} pens={pens?.away} settled={settledFor('B')}
+        isWinner={decided && fixture.winner_team_id === fixture.away_team_id} decided={decided} warning={!!awayTieMsg || awayChanged}
+        placeholder={!fixture.away_team_id} note={awayChanged ? SLOT_CHANGED_NOTE : noteFor(fixture.away_team_id)} pens={pens?.away} settled={settledFor('B')}
         champion={isFinal && decided && fixture.winner_team_id === fixture.away_team_id} />
     </div>
   );
@@ -363,20 +368,13 @@ const poolName = (n: number) => `Pool ${String.fromCharCode(64 + n)}`;
 function PoolBrackets(props: BracketProps) {
   const { fixtures } = props;
   const pools = [...new Set(fixtures.filter((f) => f.pool_number != null).map((f) => f.pool_number!))].sort((a, b) => a - b);
-  // "Winner of #46": the feeding match's own number, as printed on the schedule.
-  const byPosition = new Map(fixtures.filter((f) => f.bracket_position != null).map((f) => [f.bracket_position!, f]));
-  const slotText = (label: string | null | undefined) => {
-    const pos = parsePoolWinnerLabel(label);
-    if (pos == null) return describeSlot(label);
-    const src = byPosition.get(pos);
-    return `Winner of #${src?.match_no ?? pos + 1}`;
-  };
+  const slotText = slotTextFor(fixtures);
   const rest = fixtures.filter((f) => f.pool_number == null);
   return (
     <div className="space-y-5">
       {pools.map((pool) => (
         <section key={pool} data-qa={`pool-bracket-${pool}`}>
-          <h4 className="mb-2 text-sm font-black text-slate-800 dark:text-slate-100">{poolName(pool)}</h4>
+          <h4 className="mb-2 text-sm font-black text-slate-800 dark:text-slate-100">{fixtures.find((f) => f.pool_number === pool)?.pool_name ?? poolName(pool)}</h4>
           <PoolTree {...props} fixtures={fixtures.filter((f) => f.pool_number === pool)} slotText={slotText} />
         </section>
       ))}
@@ -388,7 +386,7 @@ function PoolBrackets(props: BracketProps) {
 // One pool's bracket. Columns are the pool's rounds; a match sits level with the
 // matches feeding it, so a bye or a late seed simply has one feeder instead of two.
 function PoolTree({ fixtures, sportName, teamName, teamShort, teamOrg, onSelect, onScore, slotText }:
-  BracketProps & { slotText: (label: string | null | undefined) => string | null }) {
+  BracketProps & { slotText: (label: string | null | undefined, stage?: number | null) => string | null }) {
   const layout = useMemo(() => {
     const byPos = new Map(fixtures.map((f) => [f.bracket_position!, f]));
     const feeders = (f: BracketFixture) => [f.home_slot_label, f.away_slot_label]

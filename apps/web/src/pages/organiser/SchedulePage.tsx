@@ -2,7 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { ArrowRight, CalendarRange, ClipboardList, ClipboardPen, Eye, Flag, Scale, Users, Grid3x3, Layers, LayoutList, Network, Pencil, Plus, RefreshCw, SlidersHorizontal, Sparkles, Trash2, Trophy, UserPlus } from 'lucide-react';
-import { DEFAULT_MATCH_LABEL, FIXTURE_STATUS, inheritedOverrides, isGroupBye, isKnockoutRound, isReservedRoundLabel, isTableFixture, KNOCKOUT_ROUND, knockoutRoundLabel, knockoutRoundSize, resolveFormat, TBD_LABEL } from '@semp/shared';
+import { DEFAULT_MATCH_LABEL, FIXTURE_STATUS, inheritedOverrides, isGroupBye, isKnockoutRound, isReservedRoundLabel, isTableFixture, KNOCKOUT_ROUND, knockoutRoundLabel, knockoutRoundSize, resolveFormat, slotChangedFor, TBD_LABEL } from '@semp/shared';
 import { useEvent } from './EventLayout';
 import { api } from '../../lib/api';
 import { ARCHIVED_READ_ONLY_MESSAGE, isChessSport, isRankingSport, isScoredSport, type ScoringMode } from '@semp/shared';
@@ -17,7 +17,7 @@ import { useUrlState } from '../../components/primitives';
 import { RoundRobinGrid } from '../../components/RoundRobinGrid';
 import { ScheduleTimeline } from '../../components/ScheduleTimeline';
 import { StageConfigWizard } from '../../components/StageConfigWizard';
-import { describeSlot, describeTieBlocked, isTieBlockedFor, resolveBranchLabels } from '../../lib/stageTree';
+import { describeTieBlocked, isTieBlockedFor, resolveBranchLabels, slotTextFor, SLOT_CHANGED_NOTE } from '../../lib/stageTree';
 import { isPoolShapedFormat, titleCase } from '../../lib/format';
 import { LockMark, useEventPlan } from '../../lib/eventPlan';
 import { AllPlayedPill, BannerSkeleton, MatchCardSkeleton, PageSkeleton, SportSectionSkeleton, countPhases, DrawSteps, EventPulse, MatchCard, matchPhase, PillButton, ProgressRing, realMatch, SportChips, sortByCategory, TeamChips, ViewTabs, type CardSide, type PhaseFilter, type TeamSide } from '../../features/schedule/ScheduleParts';
@@ -706,6 +706,8 @@ function DrawCard({ td, fixtures: drawFixtures, fixturesLoading, teamsLoading, f
     const tb = b.scheduled_at ? new Date(b.scheduled_at).getTime() : Infinity;
     return ta - tb || (a.pool_number ?? 0) - (b.pool_number ?? 0) || (a.bracket_position ?? 0) - (b.bracket_position ?? 0);
   }).filter((f) => !isGroupBye(f) && involves(f, teamPick) && (!phaseFilter || matchPhase(f) === phaseFilter));
+  // Empty slots by match number, from the whole draw (a filter must not lose the feeding match).
+  const slotText = useMemo(() => slotTextFor(drawFixtures), [drawFixtures]);
   // Matches actually played: a group's rest slots are not one.
   const matchCount = fixtures.filter((f) => !isGroupBye(f)).length;
   const phases = countPhases(fixtures);
@@ -1001,11 +1003,12 @@ function DrawCard({ td, fixtures: drawFixtures, fixturesLoading, teamsLoading, f
                 return {
                   full: teamId ? teamName(teamId) : null,
                   short: teamId ? teamShort?.(teamId) : null,
-                  slotLabel: blocked ? `⚠ ${why ?? ''}` : (describeSlot(slot) ?? TBD_LABEL),
+                  slotLabel: blocked ? `⚠ ${why ?? ''}` : (slotText(slot, f.stage_sequence) ?? TBD_LABEL),
                   org: teamOrg(teamId),
                   blocked,
                   title: why,
                   id: teamId,
+                  warning: teamId && slotChangedFor(f.live_state, s) ? SLOT_CHANGED_NOTE : null,
                 };
               };
               return (

@@ -25,7 +25,7 @@ import { Rules } from '@semp/notifications/core/rules.js';
 import { matchAudience, notifyMatch } from './match-audience.js';
 import { newlyAwarded, notifyNewAwards, notifyOfficialAssignment, type AwardInput } from './fixtures.notifications.js';
 import { advanceWinner, propagateByes } from './bracket.js';
-import { AWARD_LEVEL, ROLE_CODES, roleWhereByCode, formatIdsForDraw, type AwardLevel } from '@semp/shared';
+import { AWARD_LEVEL, MANUAL_SLOTS_KEY, ROLE_CODES, roleWhereByCode, formatIdsForDraw, type AwardLevel } from '@semp/shared';
 import {
   disciplineResultType, eventTemplateFor, isWholeSportName, offeredToGender, subEventScopeOf,
   type DisciplineGender, type ExtraSubEvent, type FormatTemplate,
@@ -37,6 +37,7 @@ import {
 import { assignMatchNos, championshipOfDiscipline } from './match-no.js';
 import { assertScoreShape } from './score-shape.js';
 import { liveWriteAffectsStandings, type FixtureStandingsView } from './standings-trigger.js';
+import { DECIDED_STATUSES, resultWinner, UNFINISHED_STATUSES } from './result-winner.js';
 // A match can only be recorded once its championship is under way. Resolves the
 // owning championship from the fixture's draw and blocks scoring while it's still
 // in draft or registration - nothing should be played before the event starts.
@@ -473,7 +474,9 @@ export function makeFixturesRouter(prisma: Prisma): Router {
     const data: Record<string, unknown> = {};
     if ('home_score' in b) data.home_score = b.home_score ?? null;
     if ('away_score' in b) data.away_score = b.away_score ?? null;
-    if ('winner_team_id' in b) data.winner_team_id = b.winner_team_id ?? null;
+    // A match still in play has no winner yet (a result form's "keep live" may send one).
+    if (b.status && UNFINISHED_STATUSES.has(b.status)) data.winner_team_id = null;
+    else if ('winner_team_id' in b) data.winner_team_id = b.winner_team_id ?? null;
     if ('notes' in b) data.notes = b.notes ?? null;
     if (b.status) {
       data.status = b.status;
@@ -579,6 +582,11 @@ export function makeFixturesRouter(prisma: Prisma): Router {
     // custom-points → remind organiser.
     if (b.status === 'completed' || b.status === 'walkover') {
       await advanceWinner(prisma, req.params.id);
+      const fx = await prisma.fixtures.findUnique({ where: { id: req.params.id }, select: { tournament_discipline_id: true } });
+      if (fx) await resolveStageAdvancement(prisma, fx.tournament_discipline_id);
+    }
+    // Reopening a decided result: its winner is undecided again, so slots it fed go back to TBD.
+    else if (b.status && prior && DECIDED_STATUSES.has(prior.status)) {
       const fx = await prisma.fixtures.findUnique({ where: { id: req.params.id }, select: { tournament_discipline_id: true } });
       if (fx) await resolveStageAdvancement(prisma, fx.tournament_discipline_id);
     }
@@ -814,12 +822,11 @@ export function makeFixturesRouter(prisma: Prisma): Router {
     const away = req.body.away_score ?? null;
 
     const draw = req.body.draw === true;
-    let winner = draw ? null : req.body.winner_team_id ?? null;
-    if (!draw && winner === null && home !== null && away !== null) {
-      if (home > away) winner = fixture.home_team_id;
-      else if (away > home) winner = fixture.away_team_id;
-      else winner = null; // draw
-    }
+    const decided = !UNFINISHED_STATUSES.has(resultStatus);
+    const winner = resultWinner({
+      status: resultStatus, home, away, draw, picked: req.body.winner_team_id ?? null,
+      homeTeamId: fixture.home_team_id, awayTeamId: fixture.away_team_id,
+    });
     if (winner != null && winner !== fixture.home_team_id && winner !== fixture.away_team_id) {
       throw new BusinessRuleError('Winner must be one of the two teams in this match');
     }
@@ -829,7 +836,8 @@ export function makeFixturesRouter(prisma: Prisma): Router {
     const nextLive: Record<string, unknown> = { ...((fixture.live_state as object | null) ?? {}) };
     let liveTouched = false;
     // A draw at unequal (or no) scores is a called-off match: flag it so the points are shared.
-    if (draw || winner != null) {
+    // Only a decided match settles how it ended; a live save leaves that alone.
+    if (decided && (draw || winner != null)) {
       nextLive.noResult = draw && (home == null || away == null || home !== away);
       liveTouched = true;
     }
@@ -889,6 +897,9 @@ export function makeFixturesRouter(prisma: Prisma): Router {
       } catch (err) {
         console.error(`[fixtures] result_submitted notification failed for fixture ${req.params.id}:`, err);
       }
+    }
+    else if (DECIDED_STATUSES.has(fixture.status)) {
+      await resolveStageAdvancement(prisma, updated.tournament_discipline_id); // reopened: re-check slots it fed
     }
     if ((req.body.status ?? 'completed') === 'cancelled' && fixture.status !== 'cancelled') {
       const audience = await matchAudience(prisma, fixture.home_team_id, fixture.away_team_id, [fixture.official_id]);
@@ -1147,10 +1158,27 @@ export function makeFixturesRouter(prisma: Prisma): Router {
       await prisma.fixtures.update({ where: { id }, data: { completed_at: done ? new Date() : null } });
     }
     await refreshStandings(prisma, id);
-    if ((after.status === 'completed' || after.status === 'walkover') && after.winner_team_id) {
-      await advanceWinner(prisma, id);
-      await resolveStageAdvancement(prisma, after.tournament_discipline_id);
+    if ((after.status === 'completed' || after.status === 'walkover') && after.winner_team_id) await advanceWinner(prisma, id);
+    // Also on a reopen or a changed winner: slots this result fed are re-checked.
+    await resolveStageAdvancement(prisma, after.tournament_discipline_id);
+  };
+
+  // A team picked by hand for a slot is the organiser's call: mark the side so the stage
+  // resolver never swaps it. Emptying the side hands it back to the resolver.
+  const markManualSlots = async (id: string, before: any, after: any) => {
+    if (!before) return;
+    const live = (after.live_state && typeof after.live_state === 'object' ? after.live_state : {}) as Record<string, any>;
+    const manual = { ...(live[MANUAL_SLOTS_KEY] ?? {}) };
+    let changed = false;
+    for (const side of ['home', 'away'] as const) {
+      if (before[`${side}_team_id`] === after[`${side}_team_id`] || !after[`${side}_slot_label`]) continue;
+      if (after[`${side}_team_id`]) manual[side] = true; else delete manual[side];
+      changed = true;
     }
+    if (!changed) return;
+    await prisma.$executeRaw`
+      update fixtures set live_state = jsonb_set(coalesce(live_state, '{}'::jsonb), ${`{${MANUAL_SLOTS_KEY}}`}::text[], ${JSON.stringify(manual)}::jsonb, true)
+      where id = ${id}::uuid`;
   };
 
   // Manual edits through the generic editor (schedule/venue/opponent/cancel) - the
@@ -1198,6 +1226,7 @@ export function makeFixturesRouter(prisma: Prisma): Router {
     writeGuards: [crudGuard, notLocked, scoreShape, walkoverWinner],
     afterUpdate: async (id, before, after) => {
       await notifyFixtureFieldChanges(id, before, after);
+      await markManualSlots(id, before, after);
       await applyEditorResult(id, before, after);
     },
     // Clearing the per-match rules means SQL NULL, and Prisma will not take a plain

@@ -60,14 +60,16 @@ export async function advanceInBracket(
 ): Promise<void> {
   const sibs = await prisma.fixtures.findMany({
     where: { tournament_discipline_id: drawId, bracket_position: { not: null }, stage_sequence: stageSequence },
-    select: { id: true, bracket_position: true, status: true, pool_number: true, home_slot_label: true, away_slot_label: true },
+    select: { id: true, bracket_position: true, status: true, pool_number: true, home_slot_label: true, away_slot_label: true, home_team_id: true, away_team_id: true },
   });
   // Knockout pools (pool_number set) name the target by label: entry rounds break the arithmetic.
   if (sibs.some((s) => s.pool_number != null)) {
     const label = poolWinnerLabel(position);
+    // Only fills an empty side of an unstarted match; swaps after a correction, hand-set
+    // sides and played matches are the stage resolver's job (reconcileSlot), run right after.
     for (const s of sibs) {
-      if (s.status === 'completed' || s.status === 'walkover') continue; // don't overwrite a played match
-      const data = { ...(s.home_slot_label === label ? { home_team_id: teamId } : {}), ...(s.away_slot_label === label ? { away_team_id: teamId } : {}) };
+      if (!['scheduled', 'postponed', 'bye'].includes(s.status)) continue;
+      const data = { ...(s.home_slot_label === label && !s.home_team_id ? { home_team_id: teamId } : {}), ...(s.away_slot_label === label && !s.away_team_id ? { away_team_id: teamId } : {}) };
       if (Object.keys(data).length) await prisma.fixtures.update({ where: { id: s.id }, data });
     }
     return;

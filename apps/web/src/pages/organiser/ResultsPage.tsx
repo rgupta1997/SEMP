@@ -4,7 +4,7 @@ import {
 } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { EARLY_END_LABEL, earlyEndNoteOf, earlyEndOf, isRankingSport, isTableFixture, KHO_END_LABEL, khoSettlementOf, resultSummary, shootoutLabel, shootoutOf, TBD_LABEL } from '@semp/shared';
+import { EARLY_END_LABEL, earlyEndNoteOf, earlyEndOf, isRankingSport, isTableFixture, KHO_END_LABEL, khoSettlementOf, resultSummary, shootoutLabel, shootoutOf, slotChangedFor, TBD_LABEL } from '@semp/shared';
 import { useEvent } from './EventLayout';
 import { AwardsBoard, MatchAwardsLine, type AwardsBoardData, type BoardMatchAward } from '../../features/awards/AwardsBoard';
 import { useAuth } from '../../lib/auth';
@@ -18,6 +18,7 @@ import { EventTallyTable, TitleTallyCard, hasTally as sportHasTally, titleTallyP
 import { useUrlState, usePreserveScroll } from '../../components/primitives';
 import { BackToTop } from '../../components/BackToTop';
 import { BannerSkeleton, LiveStrip, MatchCard, SportSectionSkeleton, ProgressRing, sortByCategory, ViewTabs, PulseBanner, SportChips, TeamChips, type CardSide, type PulseTile, type TeamSide } from '../../features/schedule/ScheduleParts';
+import { SLOT_CHANGED_NOTE } from '../../lib/stageTree';
 
 // A flattened fixture row from GET /championships/:id/fixtures.
 interface ResultRow {
@@ -619,8 +620,8 @@ export function ResultsPage() {
   const sportOrder = [...new Set(groups.map((x) => x.sportId))];
 
   // A squad as the shared match card shows it.
-  const cardSide = (s: Side | null): CardSide => (s
-    ? { id: s.id, full: teamLabel(s) || teamShort(s), short: teamCode(s), org: '', slotLabel: TBD_LABEL }
+  const cardSide = (s: Side | null, warn = false): CardSide => (s
+    ? { id: s.id, full: teamLabel(s) || teamShort(s), short: teamCode(s), org: '', slotLabel: TBD_LABEL, warning: warn ? SLOT_CHANGED_NOTE : null }
     : { id: null, full: null, short: null, org: '', slotLabel: TBD_LABEL });
 
   return (
@@ -850,8 +851,8 @@ export function ResultsPage() {
                             <MatchCard
                               key={f.id}
                               f={f}
-                              home={rankingEvent ? undefined : cardSide(f.home)}
-                              away={rankingEvent ? undefined : cardSide(f.away)}
+                              home={rankingEvent ? undefined : cardSide(f.home, slotChangedFor(f.live_state, 'home'))}
+                              away={rankingEvent ? undefined : cardSide(f.away, slotChangedFor(f.live_state, 'away'))}
                               eventTitle={rankingEvent ? (f.discipline ?? f.sport ?? 'Event') : undefined}
                               sportName={f.sport ?? undefined}
                               ground={venueLabel(f.ground) || null}

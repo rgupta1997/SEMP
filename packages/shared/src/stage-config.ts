@@ -55,6 +55,14 @@ export interface KnockoutPool {
 /** Ranks a knockout pool can send on: its winner and the loser of its last match. */
 export const KNOCKOUT_POOL_MAX_RANK = 2;
 
+/** live_state key: slot sides an organiser set by hand ({ home?: true }); never auto-swapped. */
+export const MANUAL_SLOTS_KEY = 'manual_slots';
+/** live_state key: a qualifier changed after the match started ({ home?: expected team id }). */
+export const SLOT_CHANGED_KEY = 'slot_changed';
+/** Whether a side's qualifier changed after the match started (see SLOT_CHANGED_KEY). */
+export const slotChangedFor = (live: unknown, side: 'home' | 'away'): boolean =>
+  !!(live && typeof live === 'object' && (live as Record<string, any>)[SLOT_CHANGED_KEY]?.[side]);
+
 /**
  * A pool's display name. The first stage keeps "Pool A"; a later stage takes its branch's
  * name so it never reads as the first stage's pool: "League" alone, "Super league A" when split.
