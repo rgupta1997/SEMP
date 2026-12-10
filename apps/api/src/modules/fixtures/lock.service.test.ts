@@ -50,6 +50,8 @@ vi.mock('./participants.js', () => ({ resolveFixtureParticipants: (...a: any[]) 
 // Participants are told in one batch (createNotifications), so `notify` receives the
 // prisma client and the array of rows - one per participant.
 vi.mock('../notifications/audience.js', () => ({ createNotifications: (...a: any[]) => notify(...a as []) }));
+const playsOn = vi.fn(async (..._args: any[]) => false);
+vi.mock('./domain/stage-resolver.js', () => ({ loserPlaysOn: (...a: any[]) => playsOn(...a) }));
 vi.mock('@semp/notifications/server/notify.js', () => ({ notify: (...a: any[]) => notifyV2(...a as []) }));
 
 const {
@@ -136,6 +138,8 @@ beforeEach(() => {
   // deriveAchievements returns who newly earned one (empty here, not undefined) -
   // a different contract from the other void downstream seams above.
   achievements.mockResolvedValue([] as never);
+  playsOn.mockReset();
+  playsOn.mockResolvedValue(false);
   resolveParticipants.mockReset();
   resolveParticipants.mockResolvedValue({ resolved: [{ user_id: 'u1', team_id: 'tA', name: 'A Player' }], unmatched: [] } as never);
 });
@@ -543,6 +547,20 @@ describe('lockScorecard · team_eliminated', () => {
     const prisma = fakePrisma({ bracket_position: null, winner_team_id: 'tA' });
     await lockScorecard(prisma, REQ, 'fx1');
     expect(callOfType('team_eliminated')).toBeUndefined();
+  });
+
+  it('does not fire when the loser still has a match (3rd place, pool runner-up)', async () => {
+    playsOn.mockResolvedValue(true);
+    const prisma = fakePrisma({ bracket_position: 1, winner_team_id: 'tA', home_team_id: 'tA', away_team_id: 'tB' });
+    await lockScorecard(prisma, REQ, 'fx1');
+    expect(callOfType('team_eliminated')).toBeUndefined();
+  });
+
+  it('still fires if the next-match lookup fails', async () => {
+    playsOn.mockRejectedValue(new Error('db down'));
+    const prisma = fakePrisma({ bracket_position: 1, winner_team_id: 'tA', home_team_id: 'tA', away_team_id: 'tB' });
+    await lockScorecard(prisma, REQ, 'fx1');
+    expect(callOfType('team_eliminated')?.audience).toEqual(Rules.teamMembers('tB'));
   });
 
   it('does not fire with no winner_team_id, even in a bracket', async () => {

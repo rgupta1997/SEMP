@@ -521,6 +521,8 @@ export function TeamAvatar({ name, short, size = 'md' }: { name?: string | null;
 
 export interface CardSide {
   full: string | null; short?: string | null; slotLabel: string; org: string; blocked?: boolean; title?: string; id?: string | null;
+  /** Shown under the team in amber, e.g. its qualifier changed after the match started. */
+  warning?: string | null;
 }
 
 /**
@@ -570,7 +572,11 @@ export function MatchCard({ f, home, away, ground, official, canManage, actions,
             <span className={cn('block truncate text-sm', won ? 'font-bold text-slate-900 dark:text-white' : 'font-medium text-slate-700 dark:text-slate-200')} title={s.full}>
               {s.full}{showOrg && <span className="ml-1.5 text-[11px] font-normal text-slate-400">{s.org}</span>}
             </span>
-          ) : (
+          ) : null}
+          {s.full && s.warning ? (
+            <span className="block truncate text-[11px] text-amber-600 dark:text-amber-400" title={s.warning} data-qa="slot-changed">⚠ {s.warning}</span>
+          ) : null}
+          {s.full ? null : (
             <span className={cn('block truncate pr-1 text-sm italic', s.blocked ? 'text-amber-600 dark:text-amber-400' : 'text-slate-400 dark:text-slate-500')} title={s.title}>{s.slotLabel}</span>
           )}
         </div>

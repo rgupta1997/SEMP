@@ -1,3 +1,5 @@
+import { parsePoolWinnerLabel } from '@semp/shared';
+
 // Lightweight, duck-typed mirror of apps/api's stage-tree.ts assignStageSequence
 // (BFS) - just enough to recover each branch's display label ("Cup"/"Plate") for
 // the schedule view, without importing server domain code into the web bundle (not
@@ -15,7 +17,8 @@ export function resolveBranchLabels(formatConfig: unknown): Map<number, string> 
     const { node, branch } = queue.shift()!;
     sequence += 1;
     if (branch) labels.set(sequence, branch.label || branch.id || `Stage ${sequence}`);
-    if (node?.type === 'group' && Array.isArray(node.branches)) {
+    // Group stages and knockout pools both branch.
+    if (Array.isArray(node?.branches)) {
       for (const b of node.branches) queue.push({ node: b?.childStage, branch: b });
     }
   }
@@ -33,6 +36,8 @@ export function describeSlot(label: string | null | undefined): string | null {
   // is: the loser of a specific semifinal.
   const loser = label.match(/^L(\d+)$/);
   if (loser) return `Loser of match ${Number(loser[1]) + 1}`;
+  const winner = parsePoolWinnerLabel(label);
+  if (winner != null) return `Winner of match ${winner + 1}`;
   const pool = label.match(/^([A-Z])(\d+)$/);
   if (pool) {
     const rank = Number(pool[2]);
@@ -42,10 +47,28 @@ export function describeSlot(label: string | null | undefined): string | null {
   return null;
 }
 
+type SlotSource = { bracket_position?: number | null; match_no?: number | null; stage_sequence?: number | null };
+
+/**
+ * describeSlot, but a knockout pool's "W:<pos>" reads "Winner of #46": the feeding match's own
+ * number, as printed on the schedule. Positions repeat across stages, so pass the slot's stage.
+ */
+export function slotTextFor(fixtures: ReadonlyArray<SlotSource>): (label: string | null | undefined, stage?: number | null) => string | null {
+  return (label, stage) => {
+    const pos = parsePoolWinnerLabel(label);
+    if (pos == null) return describeSlot(label);
+    const src = fixtures.find((f) => f.bracket_position === pos && (stage == null || (f.stage_sequence ?? 1) === stage));
+    return src?.match_no != null ? `Winner of #${src.match_no}` : describeSlot(label);
+  };
+}
+
 // A fixture's live_state.tie_blocked (set by stage-resolver.ts when a pool finishes
 // but two-plus teams are fully tied on every configured tiebreaker) in plain
 // language, so the organiser sees WHY a slot is stuck instead of just a bare
 // placeholder that never fills in.
+/** Under a team whose qualifier changed after this match started (stage resolver's slot_changed). */
+export const SLOT_CHANGED_NOTE = 'Qualifier changed after this match started: check the teams';
+
 export function describeTieBlocked(tieBlocked: { pool: number; rank: number } | null | undefined): string | null {
   if (!tieBlocked) return null;
   const letter = String.fromCharCode(64 + tieBlocked.pool);

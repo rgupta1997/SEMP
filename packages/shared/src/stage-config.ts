@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { STAGE_DEFAULT_TIEBREAKERS, STANDINGS_TIEBREAKER, type StandingsTiebreaker } from './enums.js';
+import { DEFAULT_LEAGUE_LABEL, STAGE_DEFAULT_TIEBREAKERS, STANDINGS_TIEBREAKER, isReservedRoundLabel, type StandingsTiebreaker } from './enums.js';
+import { planKnockoutPool, type PoolEntrant } from './knockout-pools.js';
 
 // A tournament discipline's draw as an ordered, possibly-branching tree of stages.
 // Stage 1 (the tree root) always has real entrants; every stage beyond that is
@@ -35,6 +36,42 @@ export interface KnockoutStage {
   // (not here, since the expected count depends on this stage's position in the tree).
   manualPairs?: ManualPair[];
   thirdPlaceMatch?: boolean;
+  /**
+   * Knockout pools: one bracket per pool, each an ordered entrant list with entry
+   * rounds (see knockout-pools.ts). When set, `seeding` and `manualPairs` are unused.
+   */
+  pools?: KnockoutPool[];
+  /** Names for rounds 1, 2, ... ("1st Rd", "P.F"). Unset ones get a default. */
+  roundNames?: string[];
+  /** What each pool sends on: rank 1 = pool winner, rank 2 = loser of the pool's last match. Pools only. */
+  branches?: Branch[];
+}
+
+export interface KnockoutPool {
+  label?: string;
+  entrants: PoolEntrant[];
+}
+
+/** Ranks a knockout pool can send on: its winner and the loser of its last match. */
+export const KNOCKOUT_POOL_MAX_RANK = 2;
+
+/** live_state key: slot sides an organiser set by hand ({ home?: true }); never auto-swapped. */
+export const MANUAL_SLOTS_KEY = 'manual_slots';
+/** live_state key: a qualifier changed after the match started ({ home?: expected team id }). */
+export const SLOT_CHANGED_KEY = 'slot_changed';
+/** Whether a side's qualifier changed after the match started (see SLOT_CHANGED_KEY). */
+export const slotChangedFor = (live: unknown, side: 'home' | 'away'): boolean =>
+  !!(live && typeof live === 'object' && (live as Record<string, any>)[SLOT_CHANGED_KEY]?.[side]);
+
+/**
+ * A pool's display name. The first stage keeps "Pool A"; a later stage takes its branch's
+ * name so it never reads as the first stage's pool: "League" alone, "Super league A" when split.
+ */
+export function stagePoolName(pool: number, later?: { name?: string | null; numGroups: number }): string {
+  const letter = String.fromCharCode(64 + pool);
+  if (!later) return `Pool ${letter}`;
+  const name = later.name?.trim() || DEFAULT_LEAGUE_LABEL;
+  return later.numGroups === 1 ? name : `${name} ${letter}`;
 }
 
 export interface Branch {
@@ -55,20 +92,27 @@ export interface GroupStage {
   tiebreakers: StandingsTiebreaker[];
   /** Match points for this stage's tables. Unset = the discipline's ranking or the sport default. */
   points?: { win: number; draw: number; loss: number };
-  branches: Branch[]; // >= 1
+  branches: Branch[]; // empty when this stage ends the draw (a final league)
 }
 
 export type StageNode = GroupStage | KnockoutStage;
 
-const knockoutStageSchema = z.object({
+const poolEntrantSchema = z.object({ token: z.string().min(1), entryRound: z.number().int().min(1) });
+const knockoutPoolSchema = z.object({ label: z.string().optional(), entrants: z.array(poolEntrantSchema).min(2) });
+
+// Lazy for the same reason as the group schema below: a knockout pool stage can branch.
+const knockoutStageSchema: z.ZodType<KnockoutStage, z.ZodTypeDef, unknown> = z.lazy(() => z.object({
   type: z.literal('knockout'),
   eliminationType: z.enum(ELIMINATION_TYPE).default('single'),
   seeding: z.enum(SEEDING_MODE).default('auto'),
   manualPairs: z.array(manualPairSchema).optional(),
   thirdPlaceMatch: z.boolean().optional(),
-}).refine((k) => k.seeding !== 'manual' || !!(k.manualPairs && k.manualPairs.length > 0), {
+  pools: z.array(knockoutPoolSchema).min(1).optional(),
+  roundNames: z.array(z.string()).optional(),
+  branches: z.array(branchSchema).optional(),
+}).refine((k) => !!k.pools || k.seeding !== 'manual' || !!(k.manualPairs && k.manualPairs.length > 0), {
   message: 'manualPairs is required when seeding is manual',
-});
+}));
 
 // Recursive schemas (StageNode <-> Branch <-> GroupStage) need z.lazy - the arrow
 // functions aren't evaluated until parse() runs, by which point every const below
@@ -97,7 +141,7 @@ export const groupStageSchema: z.ZodType<GroupStage, z.ZodTypeDef, unknown> = z.
   doubleRound: z.boolean().optional(),
   tiebreakers: z.array(z.enum(STANDINGS_TIEBREAKER)).min(1).default(STAGE_DEFAULT_TIEBREAKERS),
   points: z.object({ win: z.number().min(0).max(100), draw: z.number().min(0).max(100), loss: z.number().min(0).max(100) }).optional(),
-  branches: z.array(branchSchema).min(1),
+  branches: z.array(branchSchema),
 }));
 
 export const manualAllocationEntrySchema = z.object({
@@ -111,9 +155,28 @@ export type ManualAllocationEntry = z.infer<typeof manualAllocationEntrySchema>;
 // context). Returns every violation found rather than stopping at the first, so the
 // wizard can surface them all at once.
 function collectStageTreeIssues(node: StageNode, path: (string | number)[]): Array<{ path: (string | number)[]; message: string }> {
-  if (node.type !== 'group') return [];
   const issues: Array<{ path: (string | number)[]; message: string }> = [];
-  node.branches.forEach((branch, i) => {
+  if (node.type === 'knockout') {
+    if (!node.pools) {
+      if (node.branches?.length) issues.push({ path: [...path, 'branches'], message: 'Only a knockout with pools can send teams to a next stage' });
+      return issues;
+    }
+    if (node.thirdPlaceMatch) issues.push({ path: [...path, 'thirdPlaceMatch'], message: 'Knockout pools have no 3rd-place match' });
+    node.pools.forEach((pool, i) => {
+      for (const message of planKnockoutPool(pool.entrants).issues) issues.push({ path: [...path, 'pools', i], message: `Pool ${pool.label || i + 1}: ${message}` });
+    });
+    // A pool's last match must not be read as the event's Final when the pools feed on or stand side by side.
+    if (node.pools.length > 1 || node.branches?.length) {
+      (node.roundNames ?? []).forEach((name, i) => {
+        if (isReservedRoundLabel(name)) issues.push({ path: [...path, 'roundNames', i], message: `"${name}" is kept for the event's own knockout; name this round differently` });
+      });
+    }
+    (node.branches ?? []).forEach((branch, i) => {
+      if (branch.rankTo > KNOCKOUT_POOL_MAX_RANK) issues.push({ path: [...path, 'branches', i, 'rankTo'], message: 'A knockout pool can only send on its winner (1) and runner-up (2)' });
+    });
+  }
+  const branches = node.branches ?? [];
+  branches.forEach((branch, i) => {
     if (branch.rankTo < branch.rankFrom) {
       issues.push({ path: [...path, 'branches', i, 'rankTo'], message: 'rankTo must be >= rankFrom' });
     }
@@ -123,10 +186,10 @@ function collectStageTreeIssues(node: StageNode, path: (string | number)[]): Arr
   // branches both resolving e.g. "1st in Pool A" would both receive that same real
   // team once the pool finishes (stage-resolver.ts matches purely by label string,
   // with no awareness of which branch "should" own a given rank).
-  for (let i = 0; i < node.branches.length; i++) {
-    for (let j = i + 1; j < node.branches.length; j++) {
-      const a = node.branches[i];
-      const b = node.branches[j];
+  for (let i = 0; i < branches.length; i++) {
+    for (let j = i + 1; j < branches.length; j++) {
+      const a = branches[i];
+      const b = branches[j];
       if (a.rankFrom <= b.rankTo && b.rankFrom <= a.rankTo) {
         issues.push({
           path: [...path, 'branches', j, 'rankFrom'],

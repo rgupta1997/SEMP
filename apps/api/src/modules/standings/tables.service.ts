@@ -1,10 +1,11 @@
 import {
-  addAdt, adtOf, contingentKey, emptyAdt, findTieResolution, formatPoints, isKhoKhoFormat, isKnockoutRound, isPoolSport, quotient, khoMatchAdt, parseStoredFormat,
+  addAdt, adtOf, contingentKey, emptyAdt, findTieResolution, formatPoints, isKhoKhoFormat, isPoolSport, isTableFixture, quotient, khoMatchAdt, parseStoredFormat,
   readRallyLog, readTieResolutions, tiebreakerLabel, type AdtTally,
   type GroupRanking, type StandingsScheme, type TieResolution,
 } from '@semp/shared';
 import type { Db } from '../../infra/prisma.js';
 import { NotFoundError } from '../../shared/errors.js';
+import { poolNamesOf } from '../fixtures/domain/stage-tree.js';
 import { rankGroup, resolverFor, tableAnalysis, type SchemeFixture } from './domain/schemes.js';
 import { DRAW_FIXTURE_FIELDS, loadRuleIndex, ruleFromIndex, schemeInput, toSchemeFixture } from './standings.service.js';
 
@@ -60,7 +61,6 @@ export interface CrossGroupView {
   decided_by: Array<string | null>;
 }
 
-const poolLabel = (pool: number | null) => (pool == null ? 'Table' : `Pool ${String.fromCharCode(64 + pool)}`);
 
 export async function readDrawTables(prisma: Db, drawId: string): Promise<DrawTables> {
   const side = {
@@ -97,8 +97,9 @@ export async function readDrawTables(prisma: Db, drawId: string): Promise<DrawTa
   const all = td.fixtures.map((f) => toSchemeFixture(f, keyOf(f.teams_fixtures_home_team_idToteams), keyOf(f.teams_fixtures_away_team_idToteams)));
   const { fixtures, ctx } = schemeInput(td.format_config, sport, rule, all);
   const resolutions = readTieResolutions(td.format_config);
+  const poolLabel = poolNamesOf(td.format_config);
 
-  const tableAll = all.filter((f) => !isKnockoutRound(f.round));
+  const tableAll = all.filter(isTableFixture);
   // A pool tie matters only when a later slot is stuck on it (flagged by the stage resolver),
   // the placings read pool positions, or there is no knockout to settle the order.
   const blocked = td.fixtures
@@ -149,7 +150,7 @@ export async function readDrawTables(prisma: Db, drawId: string): Promise<DrawTa
     const pools = poolKeys.filter((p) => !hasPools || p != null).sort((a, b) => (a ?? 0) - (b ?? 0)).map((pool): PoolTable => {
       const poolAll = stageAll.filter((f) => (f.pool_number ?? null) === pool);
       const complete = poolAll.length > 0 && poolAll.every((f) => SETTLED.has(f.status));
-      const g = rankGroup(fixtures.filter((f) => !isKnockoutRound(f.round) && (f.stage_sequence ?? 1) === stage && (f.pool_number ?? null) === pool), ranking, resolverFor(resolutions, 'pool', stage, pool));
+      const g = rankGroup(fixtures.filter((f) => isTableFixture(f) && (f.stage_sequence ?? 1) === stage && (f.pool_number ?? null) === pool), ranking, resolverFor(resolutions, 'pool', stage, pool));
       const adt = kho ? adtFor(poolAll) : null;
       const rows: TableRow[] = g.rows.map((r) => ({
         entity_id: r.entity_id, name: names[r.entity_id]?.name ?? 'Unknown', short_name: names[r.entity_id]?.short ?? null, rank: r.rank!,
@@ -169,7 +170,7 @@ export async function readDrawTables(prisma: Db, drawId: string): Promise<DrawTa
       }
       const ties = complete ? g.ties : [];
       // Only for a finished pool, and only where points were level: otherwise the table speaks for itself.
-      const poolFx = fixtures.filter((f) => !isKnockoutRound(f.round) && (f.stage_sequence ?? 1) === stage && (f.pool_number ?? null) === pool);
+      const poolFx = fixtures.filter((f) => isTableFixture(f) && (f.stage_sequence ?? 1) === stage && (f.pool_number ?? null) === pool);
       const short = (id: string) => names[id]?.short ?? names[id]?.name ?? 'Unknown';
       // "IIMC 1.000 v IIMU 0.600": the two numbers that put one team above the other.
       const quotientDetail = (by: 'set_quotient' | 'point_quotient', a: { entity_id: string; gf: number; ga: number; rally_for?: number; rally_against?: number }, b: typeof a) => {
@@ -182,7 +183,7 @@ export async function readDrawTables(prisma: Db, drawId: string): Promise<DrawTa
         return [{ above: a.entity_id, below: b.entity_id, by: tiebreakerLabel(by, sport, entryType), detail: by === 'head_to_head' ? directResult(poolFx, a.entity_id, b.entity_id, short)
           : by === 'set_quotient' || by === 'point_quotient' ? quotientDetail(by, a, b) : null }];
       });
-      return { pool, label: poolLabel(pool), complete, rows, ties, open_ties: ties.filter((t) => tieMatters(pool, t, rows)), separations };
+      return { pool, label: poolLabel(stage, pool), complete, rows, ties, open_ties: ties.filter((t) => tieMatters(pool, t, rows)), separations };
     });
     return { stage, ranking: { ...ranking, labels: ranking.tiebreakers.map((t) => tiebreakerLabel(t, sport, entryType)) }, pools };
   });
@@ -204,7 +205,7 @@ export async function readDrawTables(prisma: Db, drawId: string): Promise<DrawTa
         const r = analysis!.records.get(id);
         return {
           entity_id: id, name: names[id]?.name ?? 'Unknown', short_name: names[id]?.short ?? null,
-          pool: poolLabel(analysis!.poolOf.get(id) ?? null), place: c.places[i],
+          pool: poolLabel(c.stage, analysis!.poolOf.get(id) ?? null), place: c.places[i],
           played: r?.played ?? 0, won: r?.won ?? 0, drawn: r?.drawn ?? 0, lost: r?.lost ?? 0,
           points: r?.points ?? 0, score_for: r?.gf ?? 0, score_against: r?.ga ?? 0, ...frameCols(r),
         };

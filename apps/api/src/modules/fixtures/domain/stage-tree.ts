@@ -1,4 +1,4 @@
-import { stageConfigSchema, type Branch, type StageNode } from '@semp/shared';
+import { stageConfigSchema, stagePoolName, type Branch, type StageNode } from '@semp/shared';
 
 // A StageNode with its assigned position in the tree. sequence 1 is always the tree
 // root (real entrants); every other sequence is a placeholder stage fed by a branch
@@ -36,8 +36,9 @@ export function assignStageSequence(root: StageNode): AssignedStageTree {
     const { node, parentSequence, producingBranch, branchPath } = queue.shift()!;
     const sequence = next++;
     stages.push({ sequence, node, parentSequence, producingBranch, branchPath });
-    if (node.type === 'group') {
-      for (const branch of node.branches) {
+    // Group stages and knockout pools branch; a plain knockout ends its line.
+    {
+      for (const branch of node.branches ?? []) {
         queue.push({ node: branch.childStage, parentSequence: sequence, producingBranch: branch, branchPath: [...branchPath, branch.id] });
       }
     }
@@ -55,9 +56,14 @@ export function assignStageSequence(root: StageNode): AssignedStageTree {
 export function placingStageSequences(tree: AssignedStageTree | null): Set<number> | null {
   if (!tree) return null;
   const out = new Set<number>();
+  const cupLine = new Set<number>();
   for (const stage of tree.stages) {
-    const parentCounts = stage.parentSequence == null || out.has(stage.parentSequence);
-    if (parentCounts && (stage.producingBranch == null || stage.producingBranch.rankFrom === 1)) out.add(stage.sequence);
+    const parentOnLine = stage.parentSequence == null || cupLine.has(stage.parentSequence);
+    if (!parentOnLine || (stage.producingBranch != null && stage.producingBranch.rankFrom !== 1)) continue;
+    cupLine.add(stage.sequence);
+    // Knockout pools that feed a later stage only qualify teams: their last match is no final.
+    const feedsOn = stage.node.type === 'knockout' && !!stage.node.branches?.length;
+    if (!feedsOn) out.add(stage.sequence);
   }
   return out;
 }
@@ -66,6 +72,18 @@ export function placingStageSequences(tree: AssignedStageTree | null): Set<numbe
 export function placingStagesOf(formatConfig: unknown): Set<number> | null {
   const parsed = stageConfigSchema.safeParse(formatConfig);
   return parsed.success ? placingStageSequences(assignStageSequence(parsed.data.root)) : null;
+}
+
+/** Table names by (stage, pool) from a stored format_config, as the match names have them. */
+export function poolNamesOf(formatConfig: unknown): (stage: number, pool: number | null) => string {
+  const parsed = stageConfigSchema.safeParse(formatConfig);
+  const tree = parsed.success ? assignStageSequence(parsed.data.root) : null;
+  return (stage, pool) => {
+    if (pool == null) return 'Table';
+    const node = tree?.bySequence.get(stage);
+    if (!node || node.parentSequence == null || node.node.type !== 'group') return stagePoolName(pool);
+    return stagePoolName(pool, { name: node.producingBranch?.label, numGroups: node.node.numGroups });
+  };
 }
 
 /** Whether a fixture's stage decides placings (always, for a draw with no stage tree). */

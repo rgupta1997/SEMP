@@ -949,6 +949,8 @@ export function SortDirButton({ dir, onToggle }: { dir: 'asc' | 'desc'; onToggle
 /** Rounded field in the chips' style; PickList triggers take the same look via PILL_PICK. */
 export const PILL_FIELD = 'h-9 rounded-full border border-slate-200 bg-white text-sm font-medium text-slate-800 shadow-sm placeholder:font-normal placeholder:text-slate-400 transition hover:border-brand-300 focus:outline-none focus:border-brand-500 focus:ring-[3px] focus:ring-brand-500/20 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-500 dark:hover:border-brand-500/50';
 export const PILL_PICK = '!h-9 !rounded-full dark:!bg-slate-900';
+/** Puts an <Input> in the same pill shape as PILL_FIELD. */
+export const PILL_INPUT = '!h-9 !rounded-full !px-4';
 
 export function SearchInput({
   value, onChange, placeholder = 'Search…', className = '', autoFocus, pill,

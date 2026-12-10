@@ -442,3 +442,13 @@ describe('volleyball quotients', () => {
     expect(byId(rankGroup([wo], { ...vb, tiebreakers: ['points'] }).rows).A.rally_missing ?? 0).toBe(0);
   });
 });
+
+describe('knockout pool matches with their own round names', () => {
+  it('are not table matches: an unplayed pool round does not hold the league open', async () => {
+    const { drawContext } = await import('./schemes.js');
+    const leagueDone = { ...fx('A', 'B', 2, 0, 'Round 1 - Match 1'), stage_sequence: 2 };
+    const poolKo = { ...fx('C', 'D', 0, 0, '1st Rd'), status: 'scheduled', winner_team_id: null, bracket_position: 0, pool_number: 1, stage_sequence: 1 };
+    const ctx = drawContext([leagueDone, poolKo], () => ({ win: 2, draw: 1, loss: 0, tiebreakers: ['points'] }) as never, []);
+    expect(ctx.tablesComplete).toBe(true);
+  });
+});

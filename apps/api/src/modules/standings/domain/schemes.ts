@@ -1,6 +1,6 @@
 import { addAdt, adtOf, emptyAdt, quotient, type AdtTally,
   knockoutRoundSize, KNOCKOUT_ROUND, FINALIST_DETAIL_KEY, THIRD_PLACE_ROUND, findTieResolution,
-  groupRankingFor, isKnockoutRound, type GroupRanking, type StandingsRule, type StandingsPlacement,
+  groupRankingFor, isKnockoutRound, isTableFixture, type GroupRanking, type StandingsRule, type StandingsPlacement,
   type StandingsTiebreaker, type TieResolution,
 } from '@semp/shared';
 
@@ -46,6 +46,8 @@ export interface SchemeFixture {
   /** Stage metadata: which pool and which stage of a multi-stage draw. */
   pool_number?: number | null;
   stage_sequence?: number | null;
+  /** Set on bracket matches, whatever their round is called. */
+  bracket_position?: number | null;
   /** Pool team ties: frames won and balls won by (the loser's balls left), summed over rubbers. */
   home_frames?: number;
   away_frames?: number;
@@ -381,7 +383,7 @@ const rankingOf = (rule: StandingsRule, ctx: SchemeContext, stage: number): Grou
 // the best group runners-up are 3rd and 4th; with no knockout the table is the result.
 export function tablePlacings(fixtures: SchemeFixture[], rule: Extract<StandingsRule, { scheme: 'placement' }>, ctx: SchemeContext): TableResult {
   const out: TableResult = { placings: new Map(), pending: [], records: new Map(), poolOf: new Map(), comparisons: [], stage: 1 };
-  const tableFx = fixtures.filter((f) => !isKnockoutRound(f.round) && f.status !== 'bye');
+  const tableFx = fixtures.filter((f) => isTableFixture(f) && f.status !== 'bye');
   if (tableFx.length === 0 || !ctx.tablesComplete) return out;
   const stage = Math.max(...tableFx.map((f) => f.stage_sequence ?? 1));
   out.stage = stage;
@@ -556,7 +558,7 @@ function placementScheme(fixtures: SchemeFixture[], rule: Extract<StandingsRule,
 
   // "Both": league / group matches also earn their W/D/L points.
   if (rule.include_match_points) {
-    const tableFx = fixtures.filter((f) => !isKnockoutRound(f.round));
+    const tableFx = fixtures.filter(isTableFixture);
     for (const stage of new Set(tableFx.map((f) => f.stage_sequence ?? 1))) {
       const r = rankingOf(rule, ctx, stage);
       for (const t of leagueTally(tableFx.filter((f) => (f.stage_sequence ?? 1) === stage), r.win, r.draw, r.loss).values()) {
@@ -752,6 +754,6 @@ export function drawContext(
       teams: new Set(ko.flatMap((f) => [f.home_team_id, f.away_team_id]).filter((t): t is string => !!t)),
       hasThirdPlace: all.some((f) => f.round === THIRD_PLACE_ROUND),
     },
-    tablesComplete: all.filter((f) => !isKnockoutRound(f.round)).every((f) => SETTLED.has(f.status)),
+    tablesComplete: all.filter(isTableFixture).every((f) => SETTLED.has(f.status)),
   };
 }

@@ -5,7 +5,7 @@ import { api } from '../lib/api';
 import { useApi } from '../lib/hooks';
 import { useOrgUnits, type UnitNode } from '../lib/units';
 import { downloadCsvTemplate } from '../lib/import';
-import { Badge, Button, Modal, Input, PILL_PICK, SearchInput, Spinner, cn, toast } from './ui';
+import { Badge, Button, Modal, Input, PILL_INPUT, PILL_PICK, SearchInput, Spinner, cn, toast } from './ui';
 import { PickList } from './PickList';
 
 // Adding people to the roll from the screen they are missing from (J1-E5-S3).
@@ -134,7 +134,7 @@ function groupByPhone(users: FoundUser[]): PhoneGroup[] {
   return [...byKey.values()];
 }
 
-const FIELD = '!h-9 !rounded-full !px-4';
+const FIELD = PILL_INPUT;
 const REMOVE_BTN = 'grid h-8 w-8 shrink-0 place-items-center rounded-full text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-500/15';
 const initialsOf = (n: string) => n.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?';
 

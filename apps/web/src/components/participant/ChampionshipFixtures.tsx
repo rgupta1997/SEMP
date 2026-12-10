@@ -9,12 +9,13 @@ const SIGN_IN_PERKS = [
   { icon: ListOrdered, title: 'Event standings', sub: 'Full order for ranking events' },
   { icon: Medal, title: 'Title tallies', sub: 'Who is leading each sport overall' },
 ];
-import { EARLY_END_LABEL, earlyEndOf, formatPoints, isGroupBye, isKnockoutRound, KHO_END_LABEL, KHO_END_SHORT, khoSettlementOf, shootoutLabel, shootoutOf, shootoutTerms, TBD_LABEL } from '@semp/shared';
+import { EARLY_END_LABEL, earlyEndOf, formatPoints, isGroupBye, isTableFixture, KHO_END_LABEL, KHO_END_SHORT, khoSettlementOf, shootoutLabel, shootoutOf, shootoutTerms, TBD_LABEL } from '@semp/shared';
 import { useApi } from '../../lib/hooks';
 import { Button, EmptyState, Modal, cn } from '../../components/ui';
 import { GroupTables } from '../GroupTables';
 import { EventTallyTable, TitleTallyCard, hasTally as sportHasTally, titleTallyPath, type TitleTallyResponse } from '../TitleTally';
 import { returnAfterLogin } from '../../lib/browserStorage';
+import { slotTextFor } from '../../lib/stageTree';
 import { FitName } from '../FitName';
 import { Bracket } from '../Bracket';
 import { BrandMark } from '../BrandMark';
@@ -49,6 +50,9 @@ interface FixtureRow {
   away_team_id: string | null;
   bracket_position: number | null;
   pool_number?: number | null;
+  pool_name?: string | null;
+  stage_sequence?: number | null;
+  match_no?: number | null;
   home_slot_label?: string | null;
   away_slot_label?: string | null;
 }
@@ -98,7 +102,11 @@ const clock = (iso: string) => {
 };
 
 // One side: crest, then the name (full when it fits, the short code on a phone) and its organisation.
-function TeamName({ team, align, won }: { team: TeamRef | null; align: 'left' | 'right'; won: boolean }) {
+// `slot`: what fills an empty side ("1st in Pool A"), shown in place of TBD.
+function TeamName({ team, align, won, slot }: { team: TeamRef | null; align: 'left' | 'right'; won: boolean; slot?: string | null }) {
+  if (!team && slot) {
+    return <div className={cn('min-w-0 truncate px-1 text-xs italic text-slate-400 dark:text-slate-500', align === 'right' ? 'text-right' : 'text-left')} title={slot}>{slot}</div>;
+  }
   return (
     <div className={cn('flex min-w-0 items-center gap-2', align === 'right' && 'flex-row-reverse')}>
       <span className="max-sm:hidden"><TeamAvatar name={teamLabel(team)} short={shortOf(team)} size="sm" /></span>
@@ -160,6 +168,7 @@ export function ChampionshipFixtures({ championshipId, mode, apiBase, tally }: {
   const bracketTeamOrg = (id: string | null) => (id ? orgLabel(teamsById.get(id) ?? null) : '');
   // The badge text: the squad's code, else its institute's, as on Schedule.
   const bracketTeamShort = (id: string | null) => shortOf(id ? teamsById.get(id) ?? null : null);
+  const slotText = useMemo(() => slotTextFor(all), [all]);
 
   // Schedule shows every fixture (the championship calendar); Results only those that have concluded.
   const inMode = useMemo(
@@ -267,7 +276,7 @@ export function ChampionshipFixtures({ championshipId, mode, apiBase, tally }: {
         const drawId = g.rows[0]?.tournament_discipline_id ?? null;
         const sportId = g.rows[0]?.sport_id ?? null;
         const isEvent = g.rows.every((f) => f.round === 'Event');
-        const hasPools = !!drawId && all.some((f) => f.tournament_discipline_id === drawId && f.round !== 'Event' && !isKnockoutRound(f.round));
+        const hasPools = !!drawId && all.some((f) => f.tournament_discipline_id === drawId && f.round !== 'Event' && isTableFixture(f));
         const showTallyTab = !!tally && !!drawId && (isEvent || hasPools);
         const tallyShown = showTallyTab && !!tally?.signedIn && !!drawId && !!tallyOpen[drawId];
         const eventTally = titleTally?.events.find((e) => e.draw_id === drawId);
@@ -277,12 +286,12 @@ export function ChampionshipFixtures({ championshipId, mode, apiBase, tally }: {
         // A bracket is drawn from the WHOLE knockout draw, whatever the status tab
         // says - a filtered tree would have holes. Pool matches are not part of it.
         const knockout = mode === 'schedule'
-          ? all.filter((f) => f.sport === g.sport && f.discipline === g.discipline && f.pool_number == null)
+          ? all.filter((f) => f.sport === g.sport && f.discipline === g.discipline && (f.pool_number == null || f.bracket_position != null))
           : [];
         const hasBracket = knockout.some((f) => f.bracket_position != null);
         // Pool matches as the workspace's head-to-head grid, from the whole draw like the bracket.
         const poolFixtures = mode === 'schedule'
-          ? all.filter((f) => f.sport === g.sport && f.discipline === g.discipline && f.pool_number != null)
+          ? all.filter((f) => f.sport === g.sport && f.discipline === g.discipline && f.pool_number != null && f.bracket_position == null)
           : [];
         const view = viewOf[g.key] ?? 'list';
         const showBracket = hasBracket && view === 'bracket';
@@ -360,7 +369,7 @@ export function ChampionshipFixtures({ championshipId, mode, apiBase, tally }: {
                       </div>
                     ) : (
                       <>
-                        <TeamName team={f.home} align="right" won={homeWon} />
+                        <TeamName team={f.home} align="right" won={homeWon} slot={slotText(f.home_slot_label, f.stage_sequence)} />
                         <span className="flex min-w-[4ch] flex-col items-center text-center">
                           {scored
                             ? <span className={cn('rounded-lg px-2 py-0.5 text-base font-black tabular-nums', live ? 'bg-rose-50 text-rose-600 dark:bg-rose-500/15 dark:text-rose-300' : 'bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-slate-100')}>
@@ -380,7 +389,7 @@ export function ChampionshipFixtures({ championshipId, mode, apiBase, tally }: {
                             </span>
                           )}
                         </span>
-                        <TeamName team={f.away} align="left" won={awayWon} />
+                        <TeamName team={f.away} align="left" won={awayWon} slot={slotText(f.away_slot_label, f.stage_sequence)} />
                       </>
                     )}
                   </div>

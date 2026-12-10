@@ -1,5 +1,5 @@
 import { BusinessRuleError } from '../../../shared/errors.js';
-import { KNOCKOUT_ROUND, THIRD_PLACE_ROUND, type Branch, type StageNode } from '@semp/shared';
+import { KNOCKOUT_ROUND, stagePoolName, THIRD_PLACE_ROUND, numberPoolMatches, planKnockoutPool, poolRoundNames, poolWinnerLabel, type Branch, type KnockoutStage, type PoolSlot, type StageNode } from '@semp/shared';
 import type { GeneratedFixture, TeamRef } from './generators/types.js';
 import { generateGroups } from './generators/groups.js';
 import { generateKnockout } from './generators/knockout.js';
@@ -40,7 +40,7 @@ export function generateAllStages(
 ): { inserts: StagedFixtureInsert[]; tree: AssignedStageTree } {
   assertNoDoubleElimination(root);
   const tree = assignStageSequence(root);
-  validateStageTree(tree, entrants.length);
+  validateStageTree(tree, entrants);
   const orderedEntrants = applyManualAllocation(entrants, manualAllocation);
 
   const inserts: StagedFixtureInsert[] = [];
@@ -58,9 +58,18 @@ function assertNoDoubleElimination(node: StageNode): void {
     if (node.eliminationType === 'double') {
       throw new BusinessRuleError('Double elimination is not supported yet - choose single elimination.');
     }
-    return;
   }
-  for (const branch of node.branches) assertNoDoubleElimination(branch.childStage);
+  for (const branch of node.branches ?? []) assertNoDoubleElimination(branch.childStage);
+}
+
+type PooledKnockout = KnockoutStage & { pools: NonNullable<KnockoutStage['pools']> };
+const isPooledKnockout = (node: StageNode): node is PooledKnockout => node.type === 'knockout' && !!node.pools?.length;
+
+// How many pools a branching stage has: group pools or knockout pools.
+function poolCountOf(node: StageNode | undefined): number {
+  if (node?.type === 'group') return node.numGroups;
+  if (node && isPooledKnockout(node)) return node.pools.length;
+  throw new BusinessRuleError('Invalid stage tree: only a group stage or knockout pools can branch');
 }
 
 // The number of entrants a stage should expect, derived from its position in the
@@ -68,17 +77,35 @@ function assertNoDoubleElimination(node: StageNode): void {
 // clear error instead of a generator throwing deep inside a branch.
 function expectedEntrantCount(stage: AssignedStage, tree: AssignedStageTree, rootEntrantCount: number): number {
   if (stage.sequence === 1) return rootEntrantCount;
-  const parent = tree.bySequence.get(stage.parentSequence!);
-  if (!parent || parent.node.type !== 'group') throw new BusinessRuleError('Invalid stage tree: only a group stage can branch');
   const branch = stage.producingBranch!;
   const qualifiersPerPool = branch.rankTo - branch.rankFrom + 1;
-  return qualifiersPerPool * parent.node.numGroups;
+  return qualifiersPerPool * poolCountOf(tree.bySequence.get(stage.parentSequence!)?.node);
 }
 
-function validateStageTree(tree: AssignedStageTree, rootEntrantCount: number): void {
+// The labels a later stage's entrants carry ("A1", "B1"), from its parent's pools.
+function stageEntrantTokens(stage: AssignedStage, tree: AssignedStageTree, entrants: TeamRef[]): string[] {
+  if (stage.sequence === 1) return entrants.map((e) => e.teamId);
+  return qualifierLabels(stage.producingBranch!, poolCountOf(tree.bySequence.get(stage.parentSequence!)?.node)).map((e) => e.teamId);
+}
+
+function validateStageTree(tree: AssignedStageTree, entrants: TeamRef[]): void {
   for (const stage of tree.stages) {
-    const n = expectedEntrantCount(stage, tree, rootEntrantCount);
-    if (stage.node.type === 'group') {
+    const n = expectedEntrantCount(stage, tree, entrants.length);
+    if (isPooledKnockout(stage.node)) {
+      // Every entrant in exactly one pool, and nobody else.
+      const expected = new Set(stageEntrantTokens(stage, tree, entrants));
+      const listed = stage.node.pools.flatMap((p) => p.entrants.map((e) => e.token));
+      const missing = [...expected].filter((t) => !listed.includes(t)).length;
+      const unknown = listed.filter((t) => !expected.has(t)).length;
+      const twice = listed.length - new Set(listed).size;
+      if (missing || unknown || twice) {
+        throw new BusinessRuleError(`Stage ${stage.sequence}: the pools must list each of the ${n} entrants once (${missing} missing, ${unknown} not entered, ${twice} listed twice)`);
+      }
+      stage.node.pools.forEach((pool, i) => {
+        const issue = planKnockoutPool(pool.entrants).issues[0];
+        if (issue) throw new BusinessRuleError(`Stage ${stage.sequence}, pool ${pool.label || poolLetter(i + 1)}: ${issue}`);
+      });
+    } else if (stage.node.type === 'group') {
       if (n < stage.node.numGroups * 2) {
         throw new BusinessRuleError(`Stage ${stage.sequence}: needs at least 2 entrants per pool (${n} entrants, ${stage.node.numGroups} pools)`);
       }
@@ -200,17 +227,49 @@ function toInsert(f: AnnotatedFixture, sequence: number): StagedFixtureInsert {
   };
 }
 
+// Knockout pools: one bracket per pool from its ordered entrants and entry rounds.
+// Positions run round by round across pools (as printed fixtures number them); a later side holds "W:<position>".
+function generatePoolStage(node: PooledKnockout, sequence: number): StagedFixtureInsert[] {
+  const feedsOn = node.pools.length > 1 || !!node.branches?.length;
+  const plans = node.pools.map((pool) => planKnockoutPool(pool.entrants));
+  const positions = numberPoolMatches(plans);
+  const out: StagedFixtureInsert[] = [];
+  plans.forEach((plan, poolIndex) => {
+    const names = poolRoundNames(plan.rounds.length, plan.rounds.map((m) => m.length), { feedsOn, custom: node.roundNames });
+    const side = (slot: PoolSlot) => {
+      if ('winnerOf' in slot) return { team: null, label: poolWinnerLabel(positions[poolIndex][slot.winnerOf.round][slot.winnerOf.match]) };
+      return sequence === 1 ? { team: slot.entrant, label: null } : { team: null, label: slot.entrant };
+    };
+    plan.rounds.forEach((matches, r) => matches.forEach((m, i) => {
+      const home = side(m.home);
+      const away = side(m.away);
+      out.push({
+        stage_sequence: sequence, home_team_id: home.team, away_team_id: away.team,
+        home_slot_label: home.label, away_slot_label: away.label, winner_team_id: null,
+        round: names[r], pool_number: poolIndex + 1, bracket_position: positions[poolIndex][r][i], status: 'scheduled',
+      });
+    }));
+  });
+  return out;
+}
+
 function generateStageOne(stage: AssignedStage, entrants: TeamRef[]): StagedFixtureInsert[] {
+  if (isPooledKnockout(stage.node)) return generatePoolStage(stage.node, 1);
   const raw = generateRawFixturesForNode(stage.node, entrants);
   wireThirdPlaceIfPresent(raw);
   return raw.map((f) => toInsert(f, 1));
 }
 
 function generatePlaceholderStage(stage: AssignedStage, tree: AssignedStageTree): StagedFixtureInsert[] {
-  const parent = tree.bySequence.get(stage.parentSequence!);
-  if (!parent || parent.node.type !== 'group') throw new BusinessRuleError('Invalid stage tree: only a group stage can branch');
-  const labelEntrants = qualifierLabels(stage.producingBranch!, parent.node.numGroups);
+  if (isPooledKnockout(stage.node)) return generatePoolStage(stage.node, stage.sequence);
+  const labelEntrants = qualifierLabels(stage.producingBranch!, poolCountOf(tree.bySequence.get(stage.parentSequence!)?.node));
   const raw = generateRawFixturesForNode(stage.node, labelEntrants);
   wireThirdPlaceIfPresent(raw);
+  // A later stage's pools carry its branch name: "Pool A" would read as the earlier stage's Pool A.
+  // One pool is just the name ("League"); several are "Super league A", "Super league B".
+  if (stage.node.type === 'group') {
+    const later = { name: stage.producingBranch?.label, numGroups: stage.node.numGroups };
+    for (const f of raw) f.round = f.round.replace(/^Pool ([A-Z])(?= )/, (_, letter: string) => stagePoolName(letter.charCodeAt(0) - 64, later));
+  }
   return raw.map((f) => toInsert(f, stage.sequence));
 }

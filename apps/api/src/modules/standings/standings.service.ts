@@ -124,12 +124,12 @@ export async function resolveSchemeForDraw(
 
 /** Fixture columns every scheme read needs (all statuses: the context reads the unplayed ones). */
 export const DRAW_FIXTURE_FIELDS = {
-  status: true, round: true, pool_number: true, stage_sequence: true,
+  status: true, round: true, pool_number: true, stage_sequence: true, bracket_position: true,
   home_team_id: true, away_team_id: true, home_score: true, away_score: true, winner_team_id: true, live_state: true,
 } as const;
 
 interface DrawFixtureRow {
-  status: string; round: string | null; pool_number: number | null; stage_sequence: number | null;
+  status: string; round: string | null; pool_number: number | null; stage_sequence: number | null; bracket_position: number | null;
   home_team_id: string | null; away_team_id: string | null; home_score: number | null; away_score: number | null;
   winner_team_id: string | null; live_state: unknown;
 }
@@ -147,7 +147,7 @@ export function toSchemeFixture(f: DrawFixtureRow, homeKey: string | null, awayK
     no_result: isNoResult(f.live_state),
     draw_no_points: isNoPointsDraw(f.live_state),
     walkover_counts: walkoverCountsOf(f.live_state),
-    pool_number: f.pool_number, stage_sequence: f.stage_sequence,
+    pool_number: f.pool_number, stage_sequence: f.stage_sequence, bracket_position: f.bracket_position,
     ...poolTieFields(f.live_state),
     ...khoAdtFields(f.live_state),
     ...rallyFields(f.live_state),

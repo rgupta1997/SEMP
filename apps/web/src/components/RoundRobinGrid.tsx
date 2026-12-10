@@ -230,17 +230,19 @@ function Crosstable({ fixtures, teamName, teamOrg, teamShort, onSelect, caption 
 // group draws render one table per pool, side by side where there is room.
 export function RoundRobinGrid({ fixtures, teamName, teamOrg, teamShort, onSelect }:
   { fixtures: BracketFixture[]; teamName: (id: string | null) => string; teamOrg?: (id: string | null) => string; teamShort?: (id: string | null) => string | null; onSelect?: (f: BracketFixture) => void }) {
+  // Keyed by stage too: a later stage's pool 1 ("League") is not the first stage's Pool A.
   const pools = useMemo(() => {
-    const byPool = new Map<number | null, BracketFixture[]>();
+    const byPool = new Map<string, { pool: number | null; stage: number; fx: BracketFixture[] }>();
     for (const f of fixtures) {
-      const key = (f as any).pool_number ?? null;
-      const bucket = byPool.get(key) ?? byPool.set(key, []).get(key)!;
-      bucket.push(f);
+      const pool = f.pool_number ?? null; const stage = f.stage_sequence ?? 1;
+      const key = `${stage}:${pool ?? ''}`;
+      const bucket = byPool.get(key) ?? byPool.set(key, { pool, stage, fx: [] }).get(key)!;
+      bucket.fx.push(f);
     }
-    return [...byPool.entries()].sort((a, b) => (a[0] ?? 0) - (b[0] ?? 0));
+    return [...byPool.values()].sort((a, b) => a.stage - b.stage || (a.pool ?? 0) - (b.pool ?? 0));
   }, [fixtures]);
 
-  const multiPool = pools.length > 1 || (pools.length === 1 && pools[0][0] != null);
+  const multiPool = pools.length > 1 || (pools.length === 1 && pools[0].pool != null);
   const chip = (letter: string, cls: string, label: string) => (
     <span className="inline-flex items-center gap-1"><span className={cn('grid h-4 w-4 place-items-center rounded text-[9px] font-black', cls)}>{letter}</span>{label}</span>
   );
@@ -255,15 +257,15 @@ export function RoundRobinGrid({ fixtures, teamName, teamOrg, teamShort, onSelec
         <span>· W/O = walkover</span>
       </div>
       <div className={cn('grid gap-4', multiPool && pools.length > 1 && 'xl:grid-cols-2')}>
-        {pools.map(([pool, fx]) => (
+        {pools.map(({ pool, stage, fx }) => (
           <Crosstable
-            key={pool ?? 'league'}
+            key={`${stage}:${pool ?? 'league'}`}
             fixtures={fx}
             teamName={teamName}
             teamOrg={teamOrg}
             teamShort={teamShort}
             onSelect={onSelect}
-            caption={multiPool ? `Pool ${pool != null ? String.fromCharCode(64 + pool) : '-'}` : undefined}
+            caption={multiPool ? (fx[0]?.pool_name ?? `Pool ${pool != null ? String.fromCharCode(64 + pool) : '-'}`) : undefined}
           />
         ))}
       </div>
