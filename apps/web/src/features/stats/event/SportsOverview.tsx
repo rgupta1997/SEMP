@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { Activity, Building2, CalendarDays, CheckCircle2, ChevronRight, Flame, Medal, Scale, ShieldCheck, Sparkles, Trophy, Users } from 'lucide-react';
 import { STATS_LEADER_CARD_ROWS, STATS_MIN_MATCHES_FOR_RATE, STATS_SWEEP_NOUNS, type EventStats, type EventStatsSport } from '@semp/shared';
 import { EmptyState, cn } from '../../../components/ui';
@@ -6,7 +6,7 @@ import { RankBadge } from '../../../components/RankBadge';
 import { Sheet, useUrlState } from '../../../components/primitives';
 import { ViewTabs } from '../../schedule/ScheduleParts';
 import { CARD, LeaderCard, MUTED, StandoutHead, StandoutSlot, StandoutValue, num, plural, sharedRanks, type LeaderRow } from './parts';
-import { Donut, Kpi, KpiRow, Legend, LineChart, ReportSection, SERIES, ShareBar, Visual, dayLabel, grow, useSeenOnce, type Series } from './report';
+import { Columns, colouredCount, Donut, Kpi, KpiRow, Legend, LineChart, ReportSection, SERIES, ShareBar, Visual, dayLabel, grow, useSeenOnce, type Series } from './report';
 
 // All sports at once: where each stands, titles, results awaiting the lock, the
 // sides and players on top. Picking a sport opens its full page.
@@ -69,13 +69,29 @@ const OTHER_DOT = 'bg-slate-400 dark:bg-slate-500';
 // Dots on the same share sit side by side, this far apart, so none hides another.
 const DOT_STACK_PX = 14;
 const DOT_PLOT_H = 260;
+const DOT_R = 6;
+/** Room a "+N" marker needs beside the last dot, and the narrowest a sport's column may get. */
+const MORE_CHIP_W = 20;
+const DOT_COL_MIN_REM = 3.5;
 
 /** Dot plot: one column per sport, a dot per side that won there, raised to its share of the sport's wins. */
 function CompetitiveBalance({ sports, orgs, onPick }: { sports: EventStatsSport[]; orgs: EventStats['organisations']; onPick: (id: string) => void }) {
   const [plotRef, seen, reduced] = useSeenOnce<HTMLDivElement>();
   const sides = [...orgs].sort((a, b) => b.won - a.won || a.name.localeCompare(b.name));
-  const dotOf = new Map(sides.map((o, i) => [o.entity_id, SIDE_DOTS[i] ?? OTHER_DOT]));
-  const named = sides.slice(0, SIDE_DOTS.length);
+  // Colour the top sides by wins, but never split a tie at the cut: a side level with the last named one stays grey too.
+  const named = sides.slice(0, colouredCount(sides.map((o) => o.won), SIDE_DOTS.length));
+  const dotOf = new Map(sides.map((o) => [o.entity_id, OTHER_DOT]));
+  named.forEach((o, i) => dotOf.set(o.entity_id, SIDE_DOTS[i]));
+  // Dots that fit side by side in one sport's column; the rest at that share fold into "+N".
+  const plotBox = useRef<HTMLDivElement>(null);
+  const [plotW, setPlotW] = useState(0);
+  useLayoutEffect(() => {
+    const el = plotBox.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(([e]) => setPlotW(e.contentRect.width));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   const short = (o: { short: string | null; name: string }) => o.short || o.name;
   const all = sports.map((s) => {
     const winners = sides.map((o) => ({ o, won: o.sports.find((x) => x.sport_id === s.sport_id)?.won ?? 0 })).filter((b) => b.won > 0)
@@ -114,16 +130,41 @@ function CompetitiveBalance({ sports, orgs, onPick }: { sports: EventStatsSport[
   const lead = (c: (typeof cols)[number]) => c.tied.length === 1 ? short(c.top!.o)
     : c.tied.length === 2 ? `${short(c.tied[0].o)} and ${short(c.tied[1].o)} each` : `${c.tied.length} sides each`;
   const evenPct = (n: number) => { const v = 100 / n; return Number.isInteger(v) ? String(v) : v.toFixed(1); };
+  const scoreNote = (
+    <span className="mt-1.5 block rounded-md bg-slate-50 px-2.5 py-1.5 text-slate-600 dark:bg-slate-800/60 dark:text-slate-300">
+      <b className="font-semibold text-slate-800 dark:text-slate-100">Score = top side's share of wins ÷ even share</b> (100% ÷ sides entered).{' '}
+      E.g. {most.s.name}: {lead(most)} took {most.share}% of the wins between {plural(most.entered, 'side')}; an even share is {evenPct(most.entered)}%, so {most.share} ÷ {evenPct(most.entered)} = <b className="font-semibold text-slate-800 dark:text-slate-100">{most.dominance.toFixed(1)}× even</b>.
+      It scales by field size, so a small sport isn't one-sided just for being small.
+    </span>
+  );
+
+  // One sport has nothing to compare against, so show how its wins were spread across the sides instead.
+  if (cols.length === 1) {
+    const c = most;
+    const winsOf = new Map(c.winners.map((w) => [w.o.entity_id, w.won]));
+    const counts = new Map<number, number>();
+    for (const o of sides) if (o.sports.some((x) => x.sport_id === c.s.sport_id)) { const n = winsOf.get(o.entity_id) ?? 0; counts.set(n, (counts.get(n) ?? 0) + 1); }
+    const maxWins = Math.max(0, ...counts.keys());
+    const bins = Array.from({ length: maxWins + 1 }, (_, n) => ({ label: plural(n, 'win'), value: counts.get(n) ?? 0, tip: `${plural(counts.get(n) ?? 0, 'side')} won ${plural(n, 'match', 'matches')}` }));
+    const topNames = c.tied.map((t) => short(t.o));
+    return (
+      <Visual icon={<Scale size={16} />} title={`How evenly were the wins shared in ${c.s.name}?`}
+        subtitle={<>Only one sport has enough results to compare, so this shows how many sides won how many matches. A tall column on the left with a few sides far right means a few sides took most wins.{scoreNote}</>}
+        footer={
+          <span className="text-slate-500 dark:text-slate-400">
+            The most wins was {c.top!.won}, by {topNames.length <= 4 ? topNames.join(', ') : `${topNames.length} sides`}: {c.share}% of the wins each, {c.dominance.toFixed(1)} times an even split between {plural(c.entered, 'side')}.
+          </span>
+        }>
+        <div data-qa="balance-spread"><Columns bins={bins} height={180} labelAll={bins.length <= 12} xTitle="Matches won" yTitle="Sides" /></div>
+      </Visual>
+    );
+  }
 
   return (
     <Visual icon={<Scale size={16} />} title="How evenly were the wins shared in each sport?"
       subtitle={<>
         Each column is a sport and each dot a side, raised by its share of that sport's wins. Most one-sided on the left.
-        <span className="mt-1.5 block rounded-md bg-slate-50 px-2.5 py-1.5 text-slate-600 dark:bg-slate-800/60 dark:text-slate-300">
-          <b className="font-semibold text-slate-800 dark:text-slate-100">Score = top side's share of wins ÷ even share</b> (100% ÷ sides entered).{' '}
-          E.g. {most.s.name}: {lead(most)} took {most.share}% of the wins between {plural(most.entered, 'side')}; an even share is {evenPct(most.entered)}%, so {most.share} ÷ {evenPct(most.entered)} = <b className="font-semibold text-slate-800 dark:text-slate-100">{most.dominance.toFixed(1)}× even</b>.
-          It scales by field size, so a small sport isn't one-sided just for being small.
-        </span>
+        {scoreNote}
       </>}
       footer={
         <span className="text-slate-500 dark:text-slate-400">
@@ -133,12 +174,12 @@ function CompetitiveBalance({ sports, orgs, onPick }: { sports: EventStatsSport[
       }>
       <ul className="mb-3 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
         {named.map((o) => <li key={o.entity_id} className="inline-flex items-center gap-1.5"><span className={cn('h-2.5 w-2.5 rounded-full', dotOf.get(o.entity_id))} aria-hidden />{short(o)}</li>)}
-        {sides.length > named.length && <li className="inline-flex items-center gap-1.5"><span className={cn('h-2.5 w-2.5 rounded-full', OTHER_DOT)} aria-hidden />Other</li>}
+        {sides.length > named.length && <li className="inline-flex items-center gap-1.5"><span className={cn('h-2.5 w-2.5 rounded-full', OTHER_DOT)} aria-hidden />Other sides</li>}
       </ul>
       <div className="overflow-x-auto pb-1 pt-2">
-        <div className="relative ml-9" style={{ minWidth: `${cols.length * 2.25}rem` }}>
+        <div className="relative ml-9" style={{ minWidth: `${cols.length * DOT_COL_MIN_REM}rem` }}>
           {/* Share axis and gridlines. */}
-          <div ref={plotRef} className="relative" style={{ height: DOT_PLOT_H }}>
+          <div ref={plotBox}><div ref={plotRef} className="relative" style={{ height: DOT_PLOT_H }}>
             {ticks.map((t) => (
               <div key={t} className={cn('absolute inset-x-0 border-t', t === 0 ? 'border-slate-300 dark:border-slate-600' : 'border-slate-100 dark:border-slate-800')} style={{ bottom: `${yp(t)}%` }}>
                 <span className="absolute -left-9 w-8 -translate-y-1/2 text-right text-[10px] tabular-nums text-slate-400">{t}%</span>
@@ -147,6 +188,21 @@ function CompetitiveBalance({ sports, orgs, onPick }: { sports: EventStatsSport[
             <div className="absolute inset-0 flex">
               {cols.map((c, ci) => {
                 const sameShare = new Map<number, number>();
+                // Dots alternate left and right of the centre line, so count the slots each half holds.
+                const half = (plotW || 600) / cols.length / 2;
+                const fits = 1 + 2 * Math.max(0, Math.floor((half - DOT_R) / DOT_STACK_PX));
+                const rightOf = (l: number) => Math.floor((l - 1) / 2) * DOT_STACK_PX + DOT_R + 2;
+                // Sides at each share level beyond what fits, for the "+N" marker.
+                const overflow = new Map<number, string[]>();
+                const atLevel = new Map<number, number>();
+                for (const x of c.winners) { const k = Math.round((x.won / c.total) * 100); atLevel.set(k, (atLevel.get(k) ?? 0) + 1); }
+                // A crowded level keeps two slots free for its "+N" marker.
+                const limitAt = (k: number) => {
+                  if ((atLevel.get(k) ?? 0) <= fits) return fits;
+                  let l = fits;
+                  while (l > 1 && rightOf(l) + MORE_CHIP_W > half) l -= 1;
+                  return Math.min(l, fits - 1);
+                };
                 return (
                   <button key={c.s.sport_id} type="button" onClick={() => onPick(c.s.sport_id)}
                     title={`${c.s.name}: ${plural(c.winners.length, 'side')} won; ${lead(c)} took ${c.share}%`}
@@ -156,6 +212,10 @@ function CompetitiveBalance({ sports, orgs, onPick }: { sports: EventStatsSport[
                       const pct = (w.won / c.total) * 100;
                       const key = Math.round(pct);
                       const n = sameShare.get(key) ?? 0; sameShare.set(key, n + 1);
+                      if (n >= limitAt(key)) {
+                        overflow.set(key, [...(overflow.get(key) ?? []), short(w.o)]);
+                        return null;
+                      }
                       const dx = n === 0 ? 0 : (n % 2 ? -1 : 1) * Math.ceil(n / 2) * DOT_STACK_PX;
                       return (
                         <span key={w.o.entity_id} title={`${w.o.name} in ${c.s.name}: ${w.won} of ${c.total} wins (${Math.round(pct)}%)`}
@@ -168,10 +228,16 @@ function CompetitiveBalance({ sports, orgs, onPick }: { sports: EventStatsSport[
                           }} />
                       );
                     })}
+                    {[...overflow].map(([key, names]) => (
+                      <span key={`more-${key}`} title={`Also at ${key}%: ${names.join(', ')}`} data-qa="balance-more"
+                        className="absolute translate-y-1/2 whitespace-nowrap rounded-full bg-slate-100 px-[3px] text-[9px] font-semibold leading-3 text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+                        style={{ bottom: `${yp(key)}%`, left: `calc(50% + ${rightOf(limitAt(key))}px)`, opacity: seen ? 1 : 0 }}>+{names.length}</span>
+                    ))}
                   </button>
                 );
               })}
             </div>
+          </div>
           </div>
           {/* Sport names under each column, read bottom to top. */}
           <div className="mt-1.5 flex">

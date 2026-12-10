@@ -345,6 +345,16 @@ export function niceScale(max: number, ticks = 4, whole = false) {
   return { top: Math.ceil(Math.max(max, 1) / step) * step, step };
 }
 
+/** How many of a best-first ranking get their own colour: up to `slots`, but a tie at the cut stays grey as a group, so no side is coloured over an equal one. */
+export function colouredCount(sortedValues: number[], slots: number): number {
+  if (sortedValues.length <= slots || sortedValues[slots - 1] !== sortedValues[slots]) return Math.min(slots, sortedValues.length);
+  const cut = sortedValues[slots];
+  return sortedValues.findIndex((v) => v === cut);
+}
+
+/** Sides listed in a line chart's hover box before the rest fold into "and N more". */
+export const LINE_TIP_ROWS = 10;
+
 export interface LineSeries { id: string; label: string; values: number[]; key: SeriesKey; emphasis?: boolean }
 
 // Room for the end labels on the right, the minimum gap between them, and the draw-in time on first view.
@@ -508,13 +518,18 @@ export function LineChart({ x, series, height = 260, unit = '' }: {
                 <span className="font-semibold text-slate-800 dark:text-slate-100">{x[hover].label}</span>
                 {x[hover].sub && <span className="text-slate-400">{x[hover].sub}</span>}
               </div>
-              {atHover.map((s) => (
+              {atHover.slice(0, LINE_TIP_ROWS).map((s) => (
                 <div key={s.id} className="flex items-center gap-1.5 py-px">
                   <span className={cn('h-2 w-2 rounded-full', SERIES[s.key].fill)} aria-hidden />
                   <span className={cn('flex-1 truncate', s.emphasis ? 'font-semibold text-slate-800 dark:text-slate-100' : 'text-slate-500')}>{s.label}</span>
                   <span className="tabular-nums text-slate-700 dark:text-slate-200">{s.values[hover] ?? 0}{unit && ` ${unit}`}</span>
                 </div>
               ))}
+              {atHover.length > LINE_TIP_ROWS && (
+                <div className="mt-1 border-t border-slate-100 pt-1 text-slate-400 dark:border-slate-800">
+                  and {atHover.length - LINE_TIP_ROWS} more on {Math.max(...atHover.slice(LINE_TIP_ROWS).map((s) => s.values[hover] ?? 0))}{unit && ` ${unit}`} or less
+                </div>
+              )}
             </div>
           </>
         )}

@@ -1,11 +1,11 @@
-import { useMemo } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Award, BarChart3, Building2, ChevronRight, Grid3x3, Medal, Percent, Radar, Shapes, Star, Swords, TrendingUp, UserCheck, Users } from 'lucide-react';
 import {
   STATS_LEADER_CARD_ROWS, STATS_PLAYER_POINTS, rateQualifier, playerPoints,
   type EventStats, type EventStatsChampion, type EventStatsH2H, type EventStatsOrg, type EventStatsPlayer, type OrgStats,
 } from '@semp/shared';
-import { EmptyState, Skeleton, cn } from '../../../components/ui';
+import { EmptyState, Input, Skeleton, cn } from '../../../components/ui';
 import { useApi } from '../../../lib/hooks';
 import { useUrlState } from '../../../components/primitives';
 import { RankBadge } from '../../../components/RankBadge';
@@ -16,7 +16,7 @@ import {
   num, plural, winPct, StarIcon, StarName, } from './parts';
 import { ChampionsBoard } from './ChampionsBoard';
 import { AwardWinners, TitleCabinet } from './OrgHonours';
-import { COLUMNS_IN_VIEW, Columns, HBars, Kpi, KpiRow, Legend, LineChart, RadarChart, RESULT_ROWS_IN_VIEW, ReportSection, SERIES, ShareBar, StackedBars, Visual, dayLabel, fadeAfter, growFrom, useSeenOnce, type BarRow, type ColumnBin, type LineSeries, type Series, type SeriesKey, type StackRow } from './report';
+import { COLUMNS_IN_VIEW, Columns, colouredCount, HBars, Kpi, KpiRow, Legend, LineChart, RadarChart, RESULT_ROWS_IN_VIEW, ReportSection, SERIES, ShareBar, StackedBars, Visual, dayLabel, fadeAfter, growFrom, useSeenOnce, type BarRow, type ColumnBin, type LineSeries, type Series, type SeriesKey, type StackRow } from './report';
 
 // Organisation level: every contingent compared, leaders, head to head, and one in depth.
 
@@ -137,61 +137,111 @@ const h2hStep = (w: number, l: number) => H2H_STEPS.find((s) => (w + l ? w / (w 
 
 const H2H_LABEL_COL = '10rem';
 const H2H_MIN_COL = '4.5rem';
-/** Every contingent against every other: the row side's wins first. */
+/** Up to this many sides the every-side-vs-every-side matrix fits; past it, a list of the pairings that met. */
+const H2H_MATRIX_MAX_SIDES = 12;
+/** Pairing rows in view before the list scrolls (rows of the widest layout, about 36px each). */
+const H2H_LIST_ROWS_IN_VIEW = 10;
+const H2H_LIST_ROW_H = 36;
+
+/** Every contingent against every other: a matrix for a few sides, the pairings that met for many. */
 function HeadToHeadGrid({ orgs, h2h }: { orgs: EventStatsOrg[]; h2h: EventStatsH2H[] }) {
+  const asList = orgs.length > H2H_MATRIX_MAX_SIDES;
+  return (
+    <Visual icon={<Grid3x3 size={16} />} title={asList ? 'Head-to-head meetings' : 'Head-to-head matrix'}
+      subtitle={asList
+        ? `Every pairing that has met, the side ahead on the left. Too many sides (${orgs.length}) for a grid, so only real meetings are listed.`
+        : "Each cell reads across: the row side's wins - losses against the column side"}
+      footer={h2h.length ? (
+        <ul className="flex flex-wrap gap-x-4 gap-y-1">
+          {(asList ? H2H_STEPS.slice(0, 3) : H2H_STEPS).map((s) => <li key={s.label} className="inline-flex items-center gap-1.5"><span className={cn('h-2.5 w-4 rounded-sm', s.cls)} aria-hidden />{s.label}</li>)}
+          {!asList && <li className="inline-flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full bg-slate-200 dark:bg-slate-700" aria-hidden />Not met</li>}
+        </ul>
+      ) : undefined}>
+      {h2h.length === 0 ? (
+        <EmptyState bare compact icon={<Grid3x3 size={22} />} title="No meetings yet" description="Shows once two sides have an official result between them." />
+      ) : asList ? <HeadToHeadList orgs={orgs} h2h={h2h} /> : <HeadToHeadMatrix orgs={orgs} h2h={h2h} />}
+    </Visual>
+  );
+}
+
+function HeadToHeadMatrix({ orgs, h2h }: { orgs: EventStatsOrg[]; h2h: EventStatsH2H[] }) {
   const cell = (a: string, b: string) => {
     const r = h2h.find((x) => (x.a === a && x.b === b) || (x.a === b && x.b === a));
     if (!r) return null;
     return r.a === a ? { w: r.a_won, l: r.b_won, d: r.drawn } : { w: r.b_won, l: r.a_won, d: r.drawn };
   };
   return (
-    <Visual icon={<Grid3x3 size={16} />} title="Head-to-head matrix" subtitle="Each cell reads across: the row side's wins - losses against the column side"
-      footer={h2h.length ? (
-        <ul className="flex flex-wrap gap-x-4 gap-y-1">
-          {H2H_STEPS.map((s) => <li key={s.label} className="inline-flex items-center gap-1.5"><span className={cn('h-2.5 w-4 rounded-sm', s.cls)} aria-hidden />{s.label}</li>)}
-          <li className="inline-flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full bg-slate-200 dark:bg-slate-700" aria-hidden />Not met</li>
-        </ul>
-      ) : undefined}>
-      {h2h.length === 0 ? (
-        <EmptyState bare compact icon={<Grid3x3 size={22} />} title="No meetings yet" description="Shows once two sides have an official result between them." />
-      ) : (
-        <div className="-mx-1 overflow-x-auto">
-          {/* Fixed layout: every side's column gets the same width; past a few sides it scrolls. */}
-          <table className="w-full table-fixed border-separate border-spacing-[2px] text-xs" style={{ minWidth: `calc(${H2H_LABEL_COL} + ${orgs.length} * ${H2H_MIN_COL})` }}>
-            <thead>
-              <tr>
-                <th style={{ width: H2H_LABEL_COL }} />
-                {/* Full names, up to two lines, instead of a chopped prefix. */}
-                {orgs.map((o) => (
-                  <th key={o.entity_id} className="px-1 pb-1.5 align-bottom" title={o.name}>
-                    <span className="line-clamp-2 break-words text-xs font-bold leading-tight text-slate-700 dark:text-slate-200">{o.short || o.name}</span>
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {orgs.map((row) => (
-                <tr key={row.entity_id}>
-                  <th className="pr-2 text-left">
-                    <span className="block truncate text-xs font-bold text-slate-800 dark:text-slate-100" title={row.name}>{row.short || row.name}</span>
-                  </th>
-                  {orgs.map((col) => {
-                    if (col.entity_id === row.entity_id) return <td key={col.entity_id} className="rounded-[3px] bg-slate-100 dark:bg-slate-800" />;
-                    const c = cell(row.entity_id, col.entity_id);
-                    return (
-                      <td key={col.entity_id} className={cn('h-8 rounded-[3px] px-1 text-center font-semibold tabular-nums', c ? h2hStep(c.w, c.l).cls : 'text-slate-300 dark:text-slate-600')}
-                        title={c ? `${row.name} vs ${col.name}: ${c.w} won, ${c.l} lost${c.d ? `, ${c.d} drawn` : ''}` : 'Not met yet'}>
-                        {c ? `${c.w}-${c.l}` : <span className="mx-auto block h-1.5 w-1.5 rounded-full bg-slate-200 dark:bg-slate-700" aria-hidden />}
-                      </td>
-                    );
-                  })}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+    <div className="-mx-1 overflow-x-auto">
+      {/* Fixed layout: every side's column gets the same width; past a few sides it scrolls. */}
+      <table className="w-full table-fixed border-separate border-spacing-[2px] text-xs" style={{ minWidth: `calc(${H2H_LABEL_COL} + ${orgs.length} * ${H2H_MIN_COL})` }}>
+        <thead>
+          <tr>
+            <th style={{ width: H2H_LABEL_COL }} />
+            {/* Full names, up to two lines, instead of a chopped prefix. */}
+            {orgs.map((o) => (
+              <th key={o.entity_id} className="px-1 pb-1.5 align-bottom" title={o.name}>
+                <span className="line-clamp-2 break-words text-xs font-bold leading-tight text-slate-700 dark:text-slate-200">{o.short || o.name}</span>
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {orgs.map((row) => (
+            <tr key={row.entity_id}>
+              <th className="pr-2 text-left">
+                <span className="block truncate text-xs font-bold text-slate-800 dark:text-slate-100" title={row.name}>{row.short || row.name}</span>
+              </th>
+              {orgs.map((col) => {
+                if (col.entity_id === row.entity_id) return <td key={col.entity_id} className="rounded-[3px] bg-slate-100 dark:bg-slate-800" />;
+                const c = cell(row.entity_id, col.entity_id);
+                return (
+                  <td key={col.entity_id} className={cn('h-8 rounded-[3px] px-1 text-center font-semibold tabular-nums', c ? h2hStep(c.w, c.l).cls : 'text-slate-300 dark:text-slate-600')}
+                    title={c ? `${row.name} vs ${col.name}: ${c.w} won, ${c.l} lost${c.d ? `, ${c.d} drawn` : ''}` : 'Not met yet'}>
+                    {c ? `${c.w}-${c.l}` : <span className="mx-auto block h-1.5 w-1.5 rounded-full bg-slate-200 dark:bg-slate-700" aria-hidden />}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** Pairings that met, most meetings first, then the closest; a search narrows it to one side. */
+function HeadToHeadList({ orgs, h2h }: { orgs: EventStatsOrg[]; h2h: EventStatsH2H[] }) {
+  const [q, setQ] = useState('');
+  const byId = new Map(orgs.map((o) => [o.entity_id, o]));
+  const label = (id: string) => byId.get(id)?.short || byId.get(id)?.name || 'Unknown';
+  const pairs = h2h.map((r) => {
+    // The side ahead goes on the left; level pairings keep name order.
+    const flip = r.b_won > r.a_won || (r.b_won === r.a_won && label(r.b).localeCompare(label(r.a)) < 0);
+    return flip ? { l: r.b, r: r.a, w: r.b_won, lost: r.a_won, d: r.drawn } : { l: r.a, r: r.b, w: r.a_won, lost: r.b_won, d: r.drawn };
+  }).sort((a, b) => (b.w + b.lost + b.d) - (a.w + a.lost + a.d) || (a.w - a.lost) - (b.w - b.lost) || label(a.l).localeCompare(label(b.l)));
+  const needle = q.trim().toLowerCase();
+  const hit = (id: string) => [byId.get(id)?.name, byId.get(id)?.short].some((n) => n?.toLowerCase().includes(needle));
+  const shown = needle ? pairs.filter((p) => hit(p.l) || hit(p.r)) : pairs;
+  const name = (id: string) => byId.get(id)?.name ?? label(id);
+  return (
+    <div className="space-y-3">
+      <Input className="max-w-xs" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a side" aria-label="Find a side" data-qa="h2h-search" />
+      {shown.length === 0 ? <p className="py-4 text-center text-xs text-slate-400">No meetings for "{q.trim()}" yet.</p> : (
+        <div className="-mx-1 overflow-y-auto overscroll-contain px-1" style={{ maxHeight: H2H_LIST_ROWS_IN_VIEW * H2H_LIST_ROW_H }} data-qa="h2h-list">
+          <ul className="grid gap-x-6 gap-y-1" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(15rem, 1fr))' }}>
+            {shown.map((p) => (
+              <li key={`${p.l}-${p.r}`} className="grid h-8 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 text-xs"
+                title={`${name(p.l)} vs ${name(p.r)}: ${p.w} won, ${p.lost} lost${p.d ? `, ${p.d} drawn` : ''}`}>
+                <span className="truncate text-right font-bold text-slate-800 dark:text-slate-100">{label(p.l)}</span>
+                <span className={cn('min-w-[3.25rem] rounded-[3px] px-1.5 py-1 text-center font-semibold tabular-nums', h2hStep(p.w, p.lost).cls)}>{p.w}-{p.lost}{p.d ? ` (${p.d}d)` : ''}</span>
+                <span className="truncate text-slate-600 dark:text-slate-300">{label(p.r)}</span>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
-    </Visual>
+      <p className="text-center text-[11px] text-slate-400">{needle ? `${shown.length} of ${pairs.length} pairings` : `${pairs.length} pairings`} out of {orgs.length} sides</p>
+    </div>
   );
 }
 
@@ -220,8 +270,9 @@ function PointsRace({ stats }: { stats: EventStats }) {
   }));
   const last = (id: string) => lines.get(id)![days.length - 1];
   const ranked = [...orgs].sort((a, b) => last(b.entity_id) - last(a.entity_id) || a.name.localeCompare(b.name));
+  const coloured = colouredCount(ranked.map((o) => last(o.entity_id)), RACE_COLOURS.length);
   const series: LineSeries[] = ranked.map((o, i) => ({
-    id: o.entity_id, label: o.short || o.name, values: lines.get(o.entity_id)!, key: RACE_COLOURS[i] ?? 'rest', emphasis: i < RACE_COLOURS.length,
+    id: o.entity_id, label: o.short || o.name, values: lines.get(o.entity_id)!, key: i < coloured ? RACE_COLOURS[i] : 'rest', emphasis: i < coloured,
   }));
   // Who led after each day (ties share it), and how often a new side took the lead outright.
   const leaders = days.map((_, i) => {
@@ -254,15 +305,32 @@ function PointsRace({ stats }: { stats: EventStats }) {
   );
 }
 
-/** Every side against every sport: their record, shaded by how much of it they won. */
 /** From this many sports the strength map fills the card; fewer keep compact cells instead of stretching. */
 const STRENGTH_FILL_FROM = 8;
+/** Strength map sizing (px): one sport column and the gap between wrapped tables. */
+const STRENGTH_CELL_W = 54;
+const STRENGTH_TABLE_GAP = 24;
+/** A wrapped table never gets fewer rows than this, so a small event stays one table. */
+const STRENGTH_MIN_ROWS = 6;
+/** Rows in view before the map scrolls inside the card. */
+const STRENGTH_ROWS_IN_VIEW = 12;
+const STRENGTH_ROW_H = 34;
 
+/** Splits rows into `n` near-equal runs, in order, so table 1 holds the top sides. */
+const chunk = <T,>(rows: T[], n: number) => {
+  const size = Math.ceil(rows.length / n);
+  return Array.from({ length: Math.ceil(rows.length / size) }, (_, i) => rows.slice(i * size, (i + 1) * size));
+};
+
+/** Every side against every sport: their record, shaded by how much of it they won. */
 function StrengthMap({ stats }: { stats: EventStats }) {
   // Sports with no official result yet would only be a column of dots.
   const sports = [...stats.sports].filter((s) => stats.organisations.some((o) => o.sports.some((x) => x.sport_id === s.sport_id && x.played > 0)))
     .sort((a, b) => a.name.localeCompare(b.name));
-  const orgs = [...stats.organisations].sort((a, b) => b.won - a.won || a.name.localeCompare(b.name));
+  const ranked = [...stats.organisations].sort((a, b) => b.won - a.won || a.name.localeCompare(b.name));
+  // A row of dots says nothing; those sides are counted under the map instead.
+  const orgs = ranked.filter((o) => o.sports.some((x) => x.played > 0));
+  const waiting = ranked.length - orgs.length;
   const breadth = orgs.map((o) => {
     const entered = o.sports.filter((s) => s.played > 0);
     return { o, ahead: entered.filter((s) => s.won > s.lost).length, of: entered.length };
@@ -270,9 +338,66 @@ function StrengthMap({ stats }: { stats: EventStats }) {
   // Only sides that played a fair share of the sports qualify, so one sport won from one entered can't top it.
   const minSports = rateQualifier(breadth.map((b) => b.of));
   const rounded = breadth.filter((b) => b.of >= minSports).sort((a, b) => b.ahead / b.of - a.ahead / a.of || b.of - a.of)[0];
+
+  // A narrow map (few sports, many sides) wraps into side-by-side tables instead of one long column.
+  const box = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(([e]) => setWidth(e.contentRect.width));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const longest = Math.max(0, ...orgs.map((o) => (o.short || o.name).length));
+  const nameW = Math.min(160, Math.max(48, longest * 7 + 10));
+  const tableW = nameW + sports.length * STRENGTH_CELL_W;
+  const fit = width ? Math.floor((width + STRENGTH_TABLE_GAP) / (tableW + STRENGTH_TABLE_GAP)) : 1;
+  const tables = chunk(orgs, Math.max(1, Math.min(fit, Math.floor(orgs.length / STRENGTH_MIN_ROWS))));
+  const wrapped = tables.length > 1;
+  const tallest = tables[0]?.length ?? 0;
+  const scrolls = tallest > STRENGTH_ROWS_IN_VIEW;
+
+  const table = (rows: typeof orgs, key: number) => (
+    <table key={key} className={cn('border-separate border-spacing-[2px] text-xs', !wrapped && sports.length >= STRENGTH_FILL_FROM ? 'w-full' : 'w-auto')}>
+      <thead className={cn(scrolls && 'sticky top-0 z-[1] bg-white dark:bg-slate-900')}>
+        <tr>
+          <th style={{ width: nameW }} />
+          {sports.map((s) => (
+            <th key={s.sport_id} className="px-0.5 pb-1 align-bottom font-semibold text-slate-800 dark:text-slate-100" title={s.name}>
+              <span className="mx-auto flex w-6 flex-col items-center gap-1">
+                <span className="max-h-24 truncate text-xs [writing-mode:vertical-rl] rotate-180">{s.name}</span>
+                <span aria-hidden>{s.icon || '🏅'}</span>
+              </span>
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((o) => (
+          <tr key={o.entity_id}>
+            <th className="whitespace-nowrap pr-2 text-right" style={{ maxWidth: nameW }}>
+              <span className="block truncate text-xs font-bold text-slate-800 dark:text-slate-100" title={o.name}>{o.short || o.name}</span>
+            </th>
+            {sports.map((s) => {
+              const r = o.sports.find((x) => x.sport_id === s.sport_id);
+              if (!r || !r.played) return <td key={s.sport_id} className="h-8 min-w-[3.25rem] text-center text-slate-300 dark:text-slate-600" title={`${o.name}: ${r ? 'no official result yet' : 'not entered'} in ${s.name}`}><span className="mx-auto block h-1.5 w-1.5 rounded-full bg-slate-200 dark:bg-slate-700" aria-hidden /></td>;
+              return (
+                <td key={s.sport_id} className={cn('h-8 min-w-[3.25rem] rounded-[3px] px-1 text-center font-semibold tabular-nums', h2hStep(r.won, r.lost).cls)}
+                  title={`${o.name} in ${s.name}: ${r.won} won, ${r.lost} lost${r.drawn ? `, ${r.drawn} drawn` : ''}`}>
+                  {r.won}-{r.lost}
+                </td>
+              );
+            })}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+
   return (
     <Visual icon={<Radar size={16} />} title="Strength map: who is good at what"
-      subtitle="Each cell is a side's record in one sport (wins - losses). Green means they won most of their matches there, red means they lost most."
+      subtitle={`Each cell is a side's record in one sport (wins - losses). Green means they won most of their matches there, red means they lost most.${wrapped ? ' Sides run top to bottom, then on to the next column, most wins first.' : ''}`}
       footer={
         <div className="space-y-1.5">
           <ul className="flex flex-wrap gap-x-4 gap-y-1">
@@ -284,46 +409,20 @@ function StrengthMap({ stats }: { stats: EventStats }) {
               Most rounded side: <b className="font-semibold text-slate-700 dark:text-slate-200">{rounded.o.short || rounded.o.name}</b>, with a winning record in {rounded.ahead} of the {plural(rounded.of, 'sport')} it played.
             </p>
           )}
+          {waiting > 0 && sports.length > 0 && <p className="text-slate-500 dark:text-slate-400" data-qa="strength-waiting">{plural(waiting, 'side')} with no official result yet {waiting === 1 ? 'is' : 'are'} left out.</p>}
         </div>
       }>
-      {sports.length === 0 ? <p className="py-6 text-center text-xs text-slate-400">Shows once a sport has an official result.</p> : (
-      <div className="-mx-1 overflow-x-auto">
-        <table className={cn('border-separate border-spacing-[2px] text-xs', sports.length >= STRENGTH_FILL_FROM ? 'w-full' : 'w-auto')}>
-          <thead>
-            <tr>
-              <th />
-              {sports.map((s) => (
-                <th key={s.sport_id} className="px-0.5 pb-1 align-bottom font-semibold text-slate-800 dark:text-slate-100" title={s.name}>
-                  <span className="mx-auto flex w-6 flex-col items-center gap-1">
-                    <span className="max-h-24 truncate text-xs [writing-mode:vertical-rl] rotate-180">{s.name}</span>
-                    <span aria-hidden>{s.icon || '🏅'}</span>
-                  </span>
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {orgs.map((o) => (
-              <tr key={o.entity_id}>
-                <th className="whitespace-nowrap pr-2 text-right">
-                  <span className="text-xs font-bold text-slate-800 dark:text-slate-100" title={o.name}>{o.short || o.name}</span>
-                </th>
-                {sports.map((s) => {
-                  const r = o.sports.find((x) => x.sport_id === s.sport_id);
-                  if (!r || !r.played) return <td key={s.sport_id} className="h-8 min-w-[3.25rem] text-center text-slate-300 dark:text-slate-600" title={`${o.name}: ${r ? 'no official result yet' : 'not entered'} in ${s.name}`}><span className="mx-auto block h-1.5 w-1.5 rounded-full bg-slate-200 dark:bg-slate-700" aria-hidden /></td>;
-                  return (
-                    <td key={s.sport_id} className={cn('h-8 min-w-[3.25rem] rounded-[3px] px-1 text-center font-semibold tabular-nums', h2hStep(r.won, r.lost).cls)}
-                      title={`${o.name} in ${s.name}: ${r.won} won, ${r.lost} lost${r.drawn ? `, ${r.drawn} drawn` : ''}`}>
-                      {r.won}-{r.lost}
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div ref={box}>
+        {sports.length === 0 ? <p className="py-6 text-center text-xs text-slate-400">Shows once a sport has an official result.</p> : (
+          <>
+            <div className={cn('-mx-1', scrolls ? 'overflow-auto overscroll-contain' : 'overflow-x-auto')}
+              style={scrolls ? { maxHeight: STRENGTH_ROWS_IN_VIEW * STRENGTH_ROW_H + 120 } : undefined} data-qa="strength-map">
+              <div className="flex items-start" style={{ gap: STRENGTH_TABLE_GAP }}>{tables.map(table)}</div>
+            </div>
+            {scrolls && <p className="mt-2 text-center text-[11px] text-slate-400">Showing {STRENGTH_ROWS_IN_VIEW} rows of {tallest}, scroll for the rest</p>}
+          </>
+        )}
       </div>
-      )}
     </Visual>
   );
 }
