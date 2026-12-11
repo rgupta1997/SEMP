@@ -111,7 +111,11 @@ export function sharedRanks(values: Array<string | number>): number[] {
   return out;
 }
 
-export interface LeaderRow { id: string; name: string; sub?: string | null; value: string; avatar?: { name: string; short: string | null } }
+export interface LeaderRow {
+  id: string; name: string; sub?: string | null; value: string; avatar?: { name: string; short: string | null };
+  /** What rows must match to share a rank, when the shown value alone doesn't settle it. */
+  tie?: string;
+}
 
 /** A standout card's header, matching the report cards: title, then how it is counted. */
 export function StandoutHead({ title, hint }: { title: string; hint?: React.ReactNode }) {
@@ -145,7 +149,7 @@ export function LeaderCard({ title, hint, rows, onPick, empty = 'Nobody yet', ra
   /** false: a plain list, for rows that can't fairly be ordered against each other. */
   ranked?: boolean;
 }) {
-  const ranks = sharedRanks(rows.map((r) => r.value));
+  const ranks = sharedRanks(rows.map((r) => r.tie ?? r.value));
   return (
     <div className={cn(CARD, 'p-3')}>
       <StandoutHead title={title} hint={hint} />

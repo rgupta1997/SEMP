@@ -1,11 +1,12 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Award, BarChart3, Building2, ChevronRight, Grid3x3, Medal, Percent, Radar, Shapes, Star, Swords, TrendingUp, UserCheck, Users } from 'lucide-react';
 import {
-  STATS_LEADER_CARD_ROWS, STATS_PLAYER_POINTS, rateQualifier, playerPoints,
+  STATS_LEADER_CARD_ROWS, STATS_PLAYER_POINTS, WALKOVER_SHORT, formatPoints, rateQualifier, playerPoints,
   type EventStats, type EventStatsChampion, type EventStatsH2H, type EventStatsOrg, type EventStatsPlayer, type OrgStats,
 } from '@semp/shared';
-import { EmptyState, Input, Skeleton, cn } from '../../../components/ui';
+import { EmptyState, Skeleton, cn } from '../../../components/ui';
+import { PickList } from '../../../components/PickList';
 import { useApi } from '../../../lib/hooks';
 import { useUrlState } from '../../../components/primitives';
 import { RankBadge } from '../../../components/RankBadge';
@@ -134,26 +135,36 @@ const H2H_STEPS = [
   { min: -1, cls: 'bg-[#dc3c3d] text-white', label: 'Mostly lost' },
 ];
 const h2hStep = (w: number, l: number) => H2H_STEPS.find((s) => (w + l ? w / (w + l) : 0.5) >= s.min)!;
+/** A pairing that met once shows that match's score, not a 1-0 record. */
 
 const H2H_LABEL_COL = '10rem';
 const H2H_MIN_COL = '4.5rem';
 /** Up to this many sides the every-side-vs-every-side matrix fits; past it, a list of the pairings that met. */
 const H2H_MATRIX_MAX_SIDES = 12;
-/** Pairing rows in view before the list scrolls (rows of the widest layout, about 36px each). */
-const H2H_LIST_ROWS_IN_VIEW = 10;
-const H2H_LIST_ROW_H = 36;
+
+type H2HView = 'matrix' | 'standouts' | 'mixed';
+/** A few sides fit a matrix; past that, standout matches, plus records when some pairs met more than once. */
+const h2hView = (sides: number, h2h: EventStatsH2H[]): H2HView =>
+  (sides <= H2H_MATRIX_MAX_SIDES ? 'matrix' : h2h.every((r) => r.match) ? 'standouts' : 'mixed');
+const H2H_SECTION: Record<H2HView, { title: string; desc: string }> = {
+  matrix: { title: 'Head to head', desc: 'Every pairing that has met, read row against column' },
+  standouts: { title: 'Standout matches', desc: 'Each pair of sides met only once, so these are the results that stood out' },
+  mixed: { title: 'Head to head', desc: 'Sides that met more than once, and the results that stood out' },
+};
 
 /** Every contingent against every other: a matrix for a few sides, the pairings that met for many. */
 function HeadToHeadGrid({ orgs, h2h }: { orgs: EventStatsOrg[]; h2h: EventStatsH2H[] }) {
-  const asList = orgs.length > H2H_MATRIX_MAX_SIDES;
+  const view = h2hView(orgs.length, h2h);
+  const asList = view !== 'matrix';
   return (
-    <Visual icon={<Grid3x3 size={16} />} title={asList ? 'Head-to-head meetings' : 'Head-to-head matrix'}
-      subtitle={asList
-        ? `Every pairing that has met, the side ahead on the left. Too many sides (${orgs.length}) for a grid, so only real meetings are listed.`
-        : "Each cell reads across: the row side's wins - losses against the column side"}
-      footer={h2h.length ? (
+    <Visual icon={view === 'standouts' ? <Swords size={16} /> : <Grid3x3 size={16} />}
+      title={view === 'matrix' ? 'Head-to-head matrix' : view === 'standouts' ? 'Closest and biggest results' : 'Head-to-head meetings'}
+      subtitle={view === 'matrix'
+        ? "Each cell reads across: the row side's wins - losses against the column side"
+        : `Closest finishes and most one-sided wins across ${orgs.length} sides. Pick a side to see every match it played.`}
+      footer={h2h.length && (!asList || h2h.some((r) => !r.match)) ? (
         <ul className="flex flex-wrap gap-x-4 gap-y-1">
-          {(asList ? H2H_STEPS.slice(0, 3) : H2H_STEPS).map((s) => <li key={s.label} className="inline-flex items-center gap-1.5"><span className={cn('h-2.5 w-4 rounded-sm', s.cls)} aria-hidden />{s.label}</li>)}
+          {(asList ? (h2h.some((r) => !r.match) ? H2H_STEPS.slice(0, 3) : []) : H2H_STEPS).map((s) => <li key={s.label} className="inline-flex items-center gap-1.5"><span className={cn('h-2.5 w-4 rounded-sm', s.cls)} aria-hidden />{s.label}</li>)}
           {!asList && <li className="inline-flex items-center gap-1.5"><span className="h-1.5 w-1.5 rounded-full bg-slate-200 dark:bg-slate-700" aria-hidden />Not met</li>}
         </ul>
       ) : undefined}>
@@ -209,38 +220,123 @@ function HeadToHeadMatrix({ orgs, h2h }: { orgs: EventStatsOrg[]; h2h: EventStat
   );
 }
 
-/** Pairings that met, most meetings first, then the closest; a search narrows it to one side. */
+// A walkover has no real score; a match entered without one falls back to the result.
+const singleScore = (s: { l: number | null; r: number | null; walkover: boolean }) =>
+  (s.walkover ? WALKOVER_SHORT : s.l != null && s.r != null ? `${formatPoints(s.l)}-${formatPoints(s.r)}` : '1-0');
+
+/** Matches in each highlight list. */
+const H2H_HIGHLIGHTS = 5;
+
+interface Meeting { win: string; lose: string; ls: number | null; rs: number | null; round: string | null; sport: string; at: string | null; walkover: boolean; drawn: boolean }
+interface Repeat { l: string; r: string; w: number; lost: number; d: number }
+
+const median = (xs: number[]) => { const v = [...xs].sort((a, b) => a - b); return v.length ? v[Math.floor(v.length / 2)] : 0; };
+
+/**
+ * Pairings that met. When pairs met once (a knockout), there is no record to compare, so the card
+ * shows the closest and most one-sided matches, and a side's run once one is picked.
+ */
 function HeadToHeadList({ orgs, h2h }: { orgs: EventStatsOrg[]; h2h: EventStatsH2H[] }) {
-  const [q, setQ] = useState('');
+  const [side, setSide] = useState('');
   const byId = new Map(orgs.map((o) => [o.entity_id, o]));
   const label = (id: string) => byId.get(id)?.short || byId.get(id)?.name || 'Unknown';
-  const pairs = h2h.map((r) => {
-    // The side ahead goes on the left; level pairings keep name order.
-    const flip = r.b_won > r.a_won || (r.b_won === r.a_won && label(r.b).localeCompare(label(r.a)) < 0);
-    return flip ? { l: r.b, r: r.a, w: r.b_won, lost: r.a_won, d: r.drawn } : { l: r.a, r: r.b, w: r.a_won, lost: r.b_won, d: r.drawn };
-  }).sort((a, b) => (b.w + b.lost + b.d) - (a.w + a.lost + a.d) || (a.w - a.lost) - (b.w - b.lost) || label(a.l).localeCompare(label(b.l)));
-  const needle = q.trim().toLowerCase();
-  const hit = (id: string) => [byId.get(id)?.name, byId.get(id)?.short].some((n) => n?.toLowerCase().includes(needle));
-  const shown = needle ? pairs.filter((p) => hit(p.l) || hit(p.r)) : pairs;
   const name = (id: string) => byId.get(id)?.name ?? label(id);
+
+  const meetings: Meeting[] = [];
+  const repeats: Repeat[] = [];
+  for (const r of h2h) {
+    const aAhead = r.a_won > r.b_won || (r.a_won === r.b_won && label(r.a).localeCompare(label(r.b)) <= 0);
+    const m = r.match;
+    if (!m) { repeats.push(aAhead ? { l: r.a, r: r.b, w: r.a_won, lost: r.b_won, d: r.drawn } : { l: r.b, r: r.a, w: r.b_won, lost: r.a_won, d: r.drawn }); continue; }
+    meetings.push({
+      win: aAhead ? r.a : r.b, lose: aAhead ? r.b : r.a, ls: aAhead ? m.a_score : m.b_score, rs: aAhead ? m.b_score : m.a_score,
+      round: m.round?.trim() || null, sport: m.sport, at: m.at, walkover: m.walkover, drawn: r.drawn > 0,
+    });
+  }
+  repeats.sort((a, b) => (b.w + b.lost + b.d) - (a.w + a.lost + a.d) || label(a.l).localeCompare(label(b.l)));
+
+  // Margins are compared within a sport's own scale: a 3-0 football win is as one-sided as a 30-point basketball one.
+  const scored = meetings.filter((m) => !m.walkover && !m.drawn && m.ls != null && m.rs != null);
+  const scaleOf = new Map([...new Set(scored.map((m) => m.sport))].map((sp) => [sp, Math.max(1, median(scored.filter((m) => m.sport === sp).map((m) => m.ls! + m.rs!)))]));
+  const gap = (m: Meeting) => (m.ls! - m.rs!) / scaleOf.get(m.sport)!;
+  const closest = [...scored].sort((a, b) => gap(a) - gap(b) || (b.ls! + b.rs!) - (a.ls! + a.rs!)).slice(0, H2H_HIGHLIGHTS);
+  const closestSet = new Set(closest);
+  const biggest = [...scored].filter((m) => !closestSet.has(m)).sort((a, b) => gap(b) - gap(a)).slice(0, H2H_HIGHLIGHTS);
+  const sports = new Set(meetings.map((m) => m.sport)).size;
+  const roundText = (m: Meeting) => [sports > 1 ? m.sport : null, m.round].filter(Boolean).join(' · ');
+
+  const sides = [...new Set(h2h.flatMap((r) => [r.a, r.b]))].sort((a, b) => label(a).localeCompare(label(b)));
+  const picked = sides.includes(side) ? side : '';
+  const path = picked ? meetings.filter((m) => m.win === picked || m.lose === picked).sort((a, b) => (a.at ?? '').localeCompare(b.at ?? '')) : [];
+  const pickedRepeats = picked ? repeats.filter((r) => r.l === picked || r.r === picked) : [];
+
+  const matchRow = (m: Meeting) => (
+    <li key={`${m.win}-${m.lose}`} className="grid h-8 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto] items-center gap-2 text-xs" data-qa="h2h-match"
+      title={`${name(m.win)} ${m.drawn ? 'drew with' : 'beat'} ${name(m.lose)} ${singleScore({ l: m.ls, r: m.rs, walkover: m.walkover })}${m.round ? ` (${roundText(m)})` : ''}`}>
+      <span className="truncate text-right font-bold text-slate-800 dark:text-slate-100">{label(m.win)}</span>
+      <span className="min-w-[3.5rem] rounded-md bg-slate-100 px-2 py-1 text-center font-bold tabular-nums text-slate-800 dark:bg-slate-800 dark:text-slate-100">{singleScore({ l: m.ls, r: m.rs, walkover: m.walkover })}</span>
+      <span className="truncate text-slate-600 dark:text-slate-300">{label(m.lose)}</span>
+      <span className="w-16 truncate text-right text-[11px] text-slate-400 dark:text-slate-500">{roundText(m)}</span>
+    </li>
+  );
+  const repeatRow = (p: Repeat) => (
+    <li key={`${p.l}-${p.r}`} className="grid h-8 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 text-xs"
+      title={`${name(p.l)} vs ${name(p.r)}: ${p.w} won, ${p.lost} lost${p.d ? `, ${p.d} drawn` : ''}`}>
+      <span className="truncate text-right font-bold text-slate-800 dark:text-slate-100">{label(p.l)}</span>
+      <span className={cn('min-w-[3.25rem] rounded-[3px] px-1.5 py-1 text-center font-semibold tabular-nums', h2hStep(p.w, p.lost).cls)}>{p.w}-{p.lost}{p.d ? ` (${p.d}d)` : ''}</span>
+      <span className="truncate text-slate-600 dark:text-slate-300">{label(p.r)}</span>
+    </li>
+  );
+  const block = (title: string, hint: string, qa: string, rows: ReactNode[]) => (
+    <section className="min-w-0" data-qa={qa}>
+      <h4 className="text-xs font-bold text-slate-700 dark:text-slate-200">{title} <span className="font-normal text-slate-400">{hint}</span></h4>
+      <ul className="mt-1.5 space-y-1">{rows}</ul>
+    </section>
+  );
+
   return (
-    <div className="space-y-3">
-      <Input className="max-w-xs" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a side" aria-label="Find a side" data-qa="h2h-search" />
-      {shown.length === 0 ? <p className="py-4 text-center text-xs text-slate-400">No meetings for "{q.trim()}" yet.</p> : (
-        <div className="-mx-1 overflow-y-auto overscroll-contain px-1" style={{ maxHeight: H2H_LIST_ROWS_IN_VIEW * H2H_LIST_ROW_H }} data-qa="h2h-list">
-          <ul className="grid gap-x-6 gap-y-1" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(15rem, 1fr))' }}>
-            {shown.map((p) => (
-              <li key={`${p.l}-${p.r}`} className="grid h-8 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 text-xs"
-                title={`${name(p.l)} vs ${name(p.r)}: ${p.w} won, ${p.lost} lost${p.d ? `, ${p.d} drawn` : ''}`}>
-                <span className="truncate text-right font-bold text-slate-800 dark:text-slate-100">{label(p.l)}</span>
-                <span className={cn('min-w-[3.25rem] rounded-[3px] px-1.5 py-1 text-center font-semibold tabular-nums', h2hStep(p.w, p.lost).cls)}>{p.w}-{p.lost}{p.d ? ` (${p.d}d)` : ''}</span>
-                <span className="truncate text-slate-600 dark:text-slate-300">{label(p.r)}</span>
-              </li>
-            ))}
-          </ul>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="w-64 max-w-full" data-qa="h2h-side">
+          <PickList ariaLabel="Find a side" value={picked} onChange={setSide} placeholder="Find a side…" searchPlaceholder="Search sides"
+            options={sides.map((id) => ({ value: id, label: label(id), hint: byId.get(id)?.short ? byId.get(id)?.name : undefined }))} />
         </div>
+        {picked && <button type="button" className="text-xs font-semibold text-brand-600 hover:underline dark:text-brand-400" onClick={() => setSide('')} data-qa="h2h-side-clear">Back to highlights</button>}
+      </div>
+
+      {picked ? (
+        <div className="space-y-3" data-qa="h2h-path">
+          {path.length > 0 && (
+            <ol className="space-y-1">
+              {path.map((m) => {
+                const won = m.win === picked && !m.drawn;
+                const result = m.drawn ? 'drew with' : won ? 'beat' : 'lost to';
+                const own = singleScore(won || m.drawn ? { l: m.ls, r: m.rs, walkover: m.walkover } : { l: m.rs, r: m.ls, walkover: m.walkover });
+                return (
+                  <li key={`${m.win}-${m.lose}`} className="grid h-8 grid-cols-[4.5rem_auto_minmax(0,1fr)_auto] items-center gap-3 text-xs">
+                    <span className="truncate text-slate-400" title={roundText(m)}>{roundText(m) || '-'}</span>
+                    <span className={cn('rounded-full px-2 py-0.5 text-[11px] font-semibold', m.drawn ? 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300' : won ? 'bg-[#bfe8c5] text-slate-800 dark:bg-[#0aac23]/30 dark:text-slate-100' : 'bg-[#f6c4c4] text-slate-800 dark:bg-[#dc3c3d]/30 dark:text-slate-100')}>{result}</span>
+                    <span className="truncate font-semibold text-slate-800 dark:text-slate-100">{label(m.win === picked ? m.lose : m.win)}</span>
+                    <span className="font-bold tabular-nums text-slate-700 dark:text-slate-200">{own}</span>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+          {pickedRepeats.length > 0 && block('Met more than once', 'won-lost', 'h2h-path-repeats', pickedRepeats.map(repeatRow))}
+        </div>
+      ) : (
+        <>
+          {scored.length > 0 && (
+            <div className="grid gap-x-10 gap-y-5 lg:grid-cols-2">
+              {block('Closest matches', 'smallest winning margins', 'h2h-closest', closest.map(matchRow))}
+              {biggest.length > 0 && block('Biggest wins', 'most one-sided', 'h2h-biggest', biggest.map(matchRow))}
+            </div>
+          )}
+          {repeats.length > 0 && block('Met more than once', 'won-lost record, the side ahead on the left', 'h2h-repeats', repeats.slice(0, H2H_HIGHLIGHTS * 2).map(repeatRow))}
+        </>
       )}
-      <p className="text-center text-[11px] text-slate-400">{needle ? `${shown.length} of ${pairs.length} pairings` : `${pairs.length} pairings`} out of {orgs.length} sides</p>
+      <p className="text-center text-[11px] text-slate-400">{h2h.length} pairings met, out of {orgs.length} sides</p>
     </div>
   );
 }
@@ -514,7 +610,7 @@ function Overview({ stats, medals, titles, eventId, entrants }: {
         </div>
       </ReportSection>
 
-      <ReportSection title="Head to head" desc="Every pairing that has met, read row against column">
+      <ReportSection title={H2H_SECTION[h2hView(orgs.length, stats.head_to_head)].title} desc={H2H_SECTION[h2hView(orgs.length, stats.head_to_head)].desc}>
         <HeadToHeadGrid orgs={orgs} h2h={stats.head_to_head} />
       </ReportSection>
 

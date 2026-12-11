@@ -1,5 +1,5 @@
 import { addAdt, adtOf, emptyAdt, quotient, type AdtTally,
-  knockoutRoundSize, KNOCKOUT_ROUND, FINALIST_DETAIL_KEY, THIRD_PLACE_ROUND, findTieResolution,
+  knockoutRoundSize, KNOCKOUT_ROUND, FINALIST_DETAIL_KEY, POOL_REACH_DETAIL_KEY, THIRD_PLACE_ROUND, findTieResolution,
   groupRankingFor, isKnockoutRound, isTableFixture, type GroupRanking, type StandingsRule, type StandingsPlacement,
   type StandingsTiebreaker, type TieResolution,
 } from '@semp/shared';
@@ -314,10 +314,74 @@ function placementCandidates(f: SchemeFixture): Array<[string, StandingsPlacemen
   return out;
 }
 
+// ---------- Knockout pools scored by the round reached ----------
+
+/** A knockout pool stage's reach points, and where each of its matches sits (by bracket position). */
+export interface PoolReach {
+  rounds: number[];
+  winner: number;
+  roundAt: Map<number, { round: number; last: boolean }>;
+}
+
+const inReachStage = (ctx: SchemeContext) => (f: SchemeFixture) => !!ctx.poolReach?.has(f.stage_sequence ?? 1);
+
+// Each team's value is its furthest round: winning a match means it has reached the next one,
+// so a seed earns its entry round's points once it plays. A walkover lost earns nothing.
+// Per stage, a contingent's teams are summed ('sum') or its best one counts ('best').
+function poolReachPoints(fixtures: SchemeFixture[], ctx: SchemeContext, mode: 'best' | 'sum'): Map<string, number> {
+  const out = new Map<string, number>();
+  if (!ctx.poolReach?.size) return out;
+  const byTeam = new Map<string, { stage: number; team: string; value: number }>();
+  for (const f of fixtures) {
+    const stage = f.stage_sequence ?? 1;
+    const reach = ctx.poolReach.get(stage);
+    const at = reach && f.bracket_position != null ? reach.roundAt.get(f.bracket_position) : undefined;
+    if (!reach || !at || !isResult(f)) continue;
+    for (const team of [f.home_team_id, f.away_team_id]) {
+      if (!team) continue;
+      const won = f.winner_team_id === team;
+      if (f.status === 'walkover' && !won) continue;
+      const value = won && at.last ? reach.winner : reach.rounds[won ? at.round + 1 : at.round] ?? 0;
+      const key = `${stage}|${team}`;
+      byTeam.set(key, { stage, team, value: Math.max(byTeam.get(key)?.value ?? 0, value) });
+    }
+  }
+  const teamEntity = teamEntityMap(fixtures);
+  const byStage = new Map<string, { entity: string; value: number }>();
+  for (const { stage, team, value } of byTeam.values()) {
+    const entity = teamEntity.get(team);
+    if (!entity || value <= 0) continue;
+    const key = `${stage}|${entity}`;
+    const prev = byStage.get(key)?.value ?? 0;
+    byStage.set(key, { entity, value: mode === 'sum' ? prev + value : Math.max(prev, value) });
+  }
+  for (const { entity, value } of byStage.values()) out.set(entity, (out.get(entity) ?? 0) + value);
+  return out;
+}
+
+/** Adds reach points to the table; returns the contingents that earned some. */
+function addPoolReach(table: Map<string, EntityTally>, fixtures: SchemeFixture[], ctx: SchemeContext, mode: 'best' | 'sum'): Set<string> {
+  const earned = new Set<string>();
+  for (const [entityId, points] of poolReachPoints(fixtures, ctx, mode)) {
+    let row = table.get(entityId);
+    if (!row) { row = emptyTally(entityId); table.set(entityId, row); }
+    row.points += points;
+    row.detail[POOL_REACH_DETAIL_KEY] = (row.detail[POOL_REACH_DETAIL_KEY] ?? 0) + points;
+    earned.add(entityId);
+  }
+  return earned;
+}
+
 // --- the three schemes ---
 
-function leaguePointsScheme(fixtures: SchemeFixture[], rule: Extract<StandingsRule, { scheme: 'league_points' }>): EntityTally[] {
-  return [...leagueTally(fixtures, rule.win, rule.draw, rule.loss).values()];
+function leaguePointsScheme(fixtures: SchemeFixture[], rule: Extract<StandingsRule, { scheme: 'league_points' }>, ctx: SchemeContext): EntityTally[] {
+  const table = leagueTally(fixtures, rule.win, rule.draw, rule.loss);
+  // A pool stage scored by round reached swaps its match points for its reach points.
+  for (const t of leagueTally(fixtures.filter(inReachStage(ctx)), rule.win, rule.draw, rule.loss).values()) {
+    table.get(t.entity_id)!.points -= t.points;
+  }
+  addPoolReach(table, fixtures, ctx, 'sum');
+  return [...table.values()];
 }
 
 // Placement specificity, best (most decisive) first. A team's final placement is the
@@ -338,6 +402,8 @@ export interface SchemeContext {
   tablesComplete?: boolean;
   /** Stages that decide placings (the Cup, not a Plate). Unset = every stage. */
   placingStages?: Set<number> | null;
+  /** Knockout pool stages scored by the round reached, by stage_sequence. */
+  poolReach?: Map<number, PoolReach>;
 }
 
 const POSITION_PLACEMENT: StandingsPlacement[] = ['winner', 'runner_up', 'third_place', 'fourth_place'];
@@ -614,6 +680,8 @@ function placementScheme(fixtures: SchemeFixture[], rule: Extract<StandingsRule,
     row.detail[key] = (row.detail[key] ?? 0) + 1;
     placed.add(entityId);
   }
+  // Round reached in a knockout pool adds to the placing, and like a placing replaces participation.
+  for (const entityId of addPoolReach(table, fixtures, ctx, 'best')) placed.add(entityId);
 
   // Participation is a consolation floor, not a universal top-up: it goes only to
   // contingents with no placement point to show for it (so if quarter-finalist points
@@ -641,24 +709,62 @@ function customScheme(fixtures: SchemeFixture[]): EntityTally[] {
   return [...table.values()];
 }
 
-function medalScheme(fixtures: SchemeFixture[], rule: Extract<StandingsRule, { scheme: 'medal' }>, decided: boolean): EntityTally[] {
-  // Rank contingents within the discipline by a standard 3/1/0 win record, then
-  // award gold/silver/bronze points to the top three - but only once the discipline
-  // is decided (the final has been played / every match is in).
-  const rows = [...leagueTally(fixtures, 3, 1, 0).values()];
-  rankBy(rows, ['points', 'wins', 'lost']);
-  if (!decided) { rows.forEach((row) => { row.points = 0; }); return rows; }
-  const medals = ['gold', 'silver', 'bronze'] as const;
-  rows.forEach((row, i) => {
-    if (i < medals.length && row.played > 0) {
-      const label = medals[i];
-      row.points = rule[label];
-      row.detail[label] = (row.detail[label] ?? 0) + 1;
-    } else {
-      row.points = 0;
+type Medal = 'gold' | 'silver' | 'bronze';
+const MEDALS: Medal[] = ['gold', 'silver', 'bronze'];
+const MEDAL_OF: Partial<Record<StandingsPlacement, Medal>> = { winner: 'gold', runner_up: 'silver', third_place: 'bronze' };
+
+// Medals come from the last stage on the Cup line: its final (with the 3rd-place match, else
+// both semi-final losers take bronze), or its table. Null = neither, e.g. several standalone pools.
+function lastStagePodium(fixtures: SchemeFixture[], ctx: SchemeContext): Array<[string, Medal]> | null {
+  const placingFx = fixtures.filter((f) => !ctx.placingStages || ctx.placingStages.has(f.stage_sequence ?? 1));
+  const teamEntity = teamEntityMap(fixtures);
+  const out: Array<[string, Medal]> = [];
+  const give = (team: string | null, medal: Medal) => { const e = team ? teamEntity.get(team) : undefined; if (e) out.push([e, medal]); };
+  const loserOf = (f: SchemeFixture) => (f.home_team_id === f.winner_team_id ? f.away_team_id : f.home_team_id);
+
+  if (placingFx.some((f) => isKnockoutRound(f.round))) {
+    const finals = placingFx.filter((f) => f.round === KNOCKOUT_ROUND.final);
+    if (finals.length !== 1) return null;
+    const final = finals[0];
+    if (!isResult(final) || !final.winner_team_id) return out;
+    give(final.winner_team_id, 'gold');
+    give(loserOf(final), 'silver');
+    const third = placingFx.find((f) => f.round === THIRD_PLACE_ROUND);
+    if (third) { if (isResult(third) && third.winner_team_id) give(third.winner_team_id, 'bronze'); return out; }
+    for (const sf of placingFx) {
+      if (sf.round === KNOCKOUT_ROUND.semiFinal && sf.stage_sequence === final.stage_sequence && isResult(sf) && sf.winner_team_id) give(loserOf(sf), 'bronze');
     }
-  });
-  return rows;
+    return out;
+  }
+  if (!placingFx.some(isTableFixture)) return null;
+  // Same table and tie-breakers the event shows; teams still level share the medal.
+  const tables = tablePlacings(placingFx, { scheme: 'placement', points: {}, participation: 0, table_placings: true }, ctx);
+  for (const [entityId, list] of tables.placings) {
+    const medal = list.map((p) => MEDAL_OF[p]).find(Boolean);
+    if (medal) out.push([entityId, medal]);
+  }
+  return out;
+}
+
+function medalScheme(fixtures: SchemeFixture[], rule: Extract<StandingsRule, { scheme: 'medal' }>, decided: boolean, ctx: SchemeContext): EntityTally[] {
+  // Medals only once the discipline is decided (the final played / every match in).
+  const table = leagueTally(fixtures, 3, 1, 0);
+  const rows = [...table.values()];
+  let podium = decided ? lastStagePodium(fixtures, { ...ctx, tablesComplete: ctx.tablesComplete ?? true }) : [];
+  if (podium === null) {
+    // No single last stage: the top three by a 3/1/0 win record.
+    podium = rankBy([...rows], ['points', 'wins', 'lost']).slice(0, MEDALS.length)
+      .flatMap((r, i): Array<[string, Medal]> => (r.played > 0 ? [[r.entity_id, MEDALS[i]]] : []));
+  }
+  rows.forEach((row) => { row.points = 0; });
+  for (const [entityId, medal] of podium) {
+    const row = table.get(entityId);
+    if (!row) continue;
+    row.points += rule[medal];
+    row.detail[medal] = (row.detail[medal] ?? 0) + 1;
+  }
+  addPoolReach(table, fixtures, ctx, 'sum');
+  return [...table.values()];
 }
 
 // Run the scheme matching `rule`. For league_points/medal/custom, participation is a
@@ -669,11 +775,11 @@ function medalScheme(fixtures: SchemeFixture[], rule: Extract<StandingsRule, { s
 export function runScheme(fixtures: SchemeFixture[], rule: StandingsRule, decided = true, ctx: SchemeContext = {}): EntityTally[] {
   let tallies: EntityTally[];
   switch (rule.scheme) {
-    case 'league_points': tallies = leaguePointsScheme(fixtures, rule); break;
+    case 'league_points': tallies = leaguePointsScheme(fixtures, rule, ctx); break;
     // Placement folds participation in itself (consolation floor for sub-semis exits),
     // so it returns directly rather than taking the universal top-up below.
     case 'placement': return placementScheme(fixtures, rule, ctx);
-    case 'medal': tallies = medalScheme(fixtures, rule, decided); break;
+    case 'medal': tallies = medalScheme(fixtures, rule, decided, ctx); break;
     case 'custom': tallies = customScheme(fixtures); break;
     // Ranking events have no head-to-head fixtures - their points come from the event
     // console's eventStandings (folded in separately by the service). So a draw resolved

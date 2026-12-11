@@ -255,6 +255,10 @@ export const PLACEMENT_LABEL: Record<StandingsPlacement, string> = {
 // Standings `detail` key for a team through to an unplayed final: scores the runner-up
 // floor, but is not `runner_up`, so the medal tally gives no silver until the final.
 export const FINALIST_DETAIL_KEY = 'finalist';
+/** Standings `detail` key: points from the furthest knockout pool round reached (a value, not a count). */
+export const POOL_REACH_DETAIL_KEY = 'pool_reach';
+/** Short label for a walkover result, where a score would go. */
+export const WALKOVER_SHORT = 'W/O';
 
 // ---------- Achievements & the lifetime record (J4-E2 / J4-E4) ----------
 

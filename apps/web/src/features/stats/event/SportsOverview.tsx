@@ -45,9 +45,13 @@ function EventProgress({ sports, onPick }: { sports: EventStatsSport[]; onPick: 
         <ul className="mt-3 grid gap-x-8 gap-y-2.5 border-t border-slate-100 pt-3 sm:grid-cols-2 dark:border-slate-800">
           {running.map((s) => (
             <li key={s.sport_id}>
-              <button type="button" onClick={() => onPick(s.sport_id)} className="w-full text-left" title={`${s.locked} official, ${s.awaiting} awaiting lock, ${toPlay(s)} to play`}>
-                <span className="flex justify-between gap-2 text-xs">
-                  <span className="truncate font-semibold text-slate-700 hover:text-brand-700 dark:text-slate-200">{s.icon || '🏅'} {s.name}</span>
+              <button type="button" onClick={() => onPick(s.sport_id)} className="block w-full text-left" title={`${s.locked} official, ${s.awaiting} awaiting lock, ${toPlay(s)} to play`}>
+                {/* Fixed row height: emoji glyphs differ in height, which put the bars at different levels. */}
+                <span className="flex h-5 items-center justify-between gap-2 text-xs leading-none">
+                  <span className="flex min-w-0 items-center gap-1.5 font-semibold text-slate-700 hover:text-brand-700 dark:text-slate-200">
+                    <span className="grid h-4 w-4 shrink-0 place-items-center text-sm leading-none" aria-hidden>{s.icon || '🏅'}</span>
+                    <span className="truncate">{s.name}</span>
+                  </span>
                   <span className="shrink-0 tabular-nums text-slate-500">{s.locked}/{s.total}</span>
                 </span>
                 <ShareBar className="mt-1 h-1.5" series={PROGRESS_SERIES} parts={[s.locked, s.awaiting, toPlay(s)]} />
@@ -493,17 +497,39 @@ export function SportsOverview({ stats, entrants, onPick, onOrg }: {
   const awaiting = sports.reduce((n, s) => n + s.awaiting, 0);
   // Sides that top the most sports on wins.
   const topped = new Map<string, { name: string; sports: string[] }>();
-  for (const s of sports) if (s.top_sides[0]) {
+  // Sides level on wins and matches share the top: the name must not pick one of them.
+  for (const s of sports) {
     const lead = s.top_sides[0];
-    const t = topped.get(lead.entity_id) ?? { name: lead.name, sports: [] };
-    t.sports.push(s.name); topped.set(lead.entity_id, t);
+    for (const side of s.top_sides.filter((t) => lead && t.won === lead.won && t.played === lead.played)) {
+      const t = topped.get(side.entity_id) ?? { name: side.name, sports: [] };
+      t.sports.push(s.name); topped.set(side.entity_id, t);
+    }
   }
   // Sides with no losses in a sport; across sports they can't be ranked, only listed.
   const toppedRows: LeaderRow[] = [...topped].sort(([, a], [, b]) => b.sports.length - a.sports.length || a.name.localeCompare(b.name))
     .slice(0, STANDOUT_ROWS).map(([id, t]) => ({ id, name: t.name, sub: t.sports.join(', '), value: plural(t.sports.length, 'sport') }));
 
+  // Sides topping the same number of sports lead together; the tile names them rather than picking one.
+  const mostTopped = Math.max(0, ...[...topped.values()].map((t) => t.sports.length));
+  const leaders = [...topped].filter(([, t]) => t.sports.length === mostTopped).sort(([, a], [, b]) => a.name.localeCompare(b.name));
   // The leader's official wins across every sport, not only the ones it tops.
   const topWon = stats.organisations.find((o) => o.entity_id === toppedRows[0]?.id)?.won ?? 0;
+  // With wins in one sport only, "tops most sports" says nothing: the tile names the top side there instead.
+  const withWins = sports.filter((s) => s.top_sides.length > 0);
+  const only = withWins.length === 1 ? withWins[0] : null;
+  const onlyLead = only ? only.top_sides.filter((t) => t.won === only.top_sides[0].won && t.played === only.top_sides[0].played) : [];
+  const names = (n: string[]) => (n.length === 2 ? n.join(' and ') : `${n.length} sides level`);
+  const topKpi = only
+    ? { label: `Most wins in ${only.name}`, value: onlyLead.length === 1 ? onlyLead[0].name : names(onlyLead.map((t) => t.name)), sub: `${plural(onlyLead[0].won, 'win')} from ${plural(onlyLead[0].played, 'match', 'matches')}` }
+    : { label: 'Top on wins, most sports', ...(leaders.length === 0 ? { value: '-', sub: 'No wins yet' }
+      : leaders.length === 1 ? { value: toppedRows[0].name, sub: `Tops ${toppedRows[0].value} · ${plural(topWon, 'win')}` }
+      : { value: names(leaders.map(([, t]) => t.name)), sub: `Each tops ${plural(mostTopped, 'sport')}` }) };
+  // One sport: wins and win rate show elsewhere, so this card ranks the sport's own score (goals, runs, points).
+  const scoreVerb = only && ['games', 'sets', 'rubbers'].includes(only.noun) ? 'won' : 'scored';
+  const scoreRows: LeaderRow[] = (only?.top_scorers ?? []).map((t) => ({
+    id: t.entity_id, name: t.name, value: `${num(t.scored)} ${only!.noun}`, tie: `${t.scored}|${t.played}`,
+    sub: `${plural(t.played, 'match', 'matches')} · ${num(t.conceded)} conceded`,
+  }));
   const finished = sports.filter((s) => s.status === 'final').length;
   const busiest = stats.timeline.map((d, i) => ({ ...d, i })).sort((a, b) => b.matches - a.matches || a.i - b.i)[0];
   const live = sports.filter((s) => s.status === 'live').length;
@@ -524,7 +550,7 @@ export function SportsOverview({ stats, entrants, onPick, onOrg }: {
           <Kpi label="Titles decided" value={`${titles}/${draws}`} sub={draws - titles ? `${draws - titles} still open` : 'All decided'} />
           <Kpi label="Official matches" value={`${locked}/${total}`} sub={total ? `${Math.round((locked / total) * 100)}% complete` : undefined} />
           <Kpi label="Awaiting lock" value={awaiting} sub="played, not yet official" />
-          <Kpi label="Top on wins, most sports" value={toppedRows[0]?.name ?? '-'} sub={toppedRows[0] ? `Tops ${toppedRows[0].value} · ${plural(topWon, 'win')}` : 'No wins yet'} />
+          <Kpi label={topKpi.label} value={topKpi.value} sub={topKpi.sub} />
         </KpiRow>
         <EventProgress sports={sports} onPick={onPick} />
       </ReportSection>
@@ -547,7 +573,10 @@ export function SportsOverview({ stats, entrants, onPick, onOrg }: {
 
       <ReportSection title="Standouts" desc="Who is dominating, who has not lost, and the most one-sided results">
         <div className="grid gap-4 md:grid-cols-2">
-          <LeaderCard title="Top on wins, most sports" hint="Sports where the side has the most match wins (not titles). Level wins go to fewer matches." rows={toppedRows} onPick={onOrg} empty="No wins yet" />
+          {only
+            ? <LeaderCard title={`Most ${only.noun} ${scoreVerb} in ${only.name}`} hint={`Totals from official matches; walkovers don't count. Level totals go to fewer matches; still level, they share it.`}
+                rows={scoreRows} onPick={onOrg} empty={`No ${only.noun} ${scoreVerb} yet`} />
+            : <LeaderCard title="Top on wins, most sports" hint="Sports where the side has the most match wins (not titles). Level wins go to fewer matches; still level, they share it." rows={toppedRows} onPick={onOrg} empty="No wins yet" />}
           <UnbeatenCard orgs={stats.organisations} onOrg={onOrg} />
         </div>
         <BiggestWins sports={sports} />

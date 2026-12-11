@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CalendarClock, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock, MapPin, Radio, UserRound } from 'lucide-react';
-import { formatPoints, isGroupBye, KNOCKOUT_ROUND, knockoutRoundSize, teamPresetsFor } from '@semp/shared';
+import { WALKOVER_SHORT, formatPoints, isGroupBye, KNOCKOUT_ROUND, knockoutRoundSize, teamPresetsFor } from '@semp/shared';
 import { cn } from '../../components/ui';
 
 // The Schedule page's presentation pieces: event pulse, live strip, sport chips, match cards.
@@ -29,7 +29,7 @@ export function endsOnClock(f: any, sport?: string | null): boolean {
 
 /** A finished match's pill: "Full time" / "FT" for clock sports, "Completed" / "Done" otherwise. */
 export function doneLabel(f: any, sport?: string | null, short = false): string {
-  if (f?.status === 'walkover') return short ? 'W/O' : 'Walkover';
+  if (f?.status === 'walkover') return short ? WALKOVER_SHORT : 'Walkover';
   if (endsOnClock(f, sport)) return short ? 'FT' : 'Full time';
   return short ? 'Done' : 'Completed';
 }

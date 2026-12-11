@@ -1,6 +1,6 @@
 import {
   DEFAULT_LEAGUE_LABEL, KNOCKOUT_POOL_MAX_RANK, stagePoolName, defaultGroupRanking, isReservedRoundLabel, markLastEntries, planDraftPool,
-  resolveLastEntries, suggestByes, type DraftPoolEntrant, type StandingsTiebreaker,
+  resolveLastEntries, suggestByes, type DraftPoolEntrant, type PoolReachPoints, type StandingsTiebreaker,
 } from '@semp/shared';
 
 // The stage wizard's draft model: an arbitrary-depth stage tree (a pool stage whose branches feed a
@@ -21,6 +21,8 @@ export interface KnockoutDraft {
   roundNames: string[];
   /** What the pools send on (rank 1 = pool winner, 2 = runner-up). Pools only. */
   branches: BranchDraft[];
+  /** Null = pool matches count as any other match. Pools only. */
+  reachPoints: PoolReachPoints | null;
 }
 /** entryRound may be LAST_ROUND_ENTRY: "plays the pool's last match", resolved when planned. */
 export interface PoolDraft { entrants: DraftPoolEntrant[] }
@@ -47,7 +49,7 @@ let nextLocalId = 1;
 const newId = () => `n-${nextLocalId++}`;
 
 export const DEFAULT_KNOCKOUT_POOLS = 2;
-export const newKnockout = (): KnockoutDraft => ({ type: 'knockout', eliminationType: 'single', seeding: 'auto', thirdPlaceMatch: false, manualPairs: [], pools: null, roundNames: [], branches: [] });
+export const newKnockout = (): KnockoutDraft => ({ type: 'knockout', eliminationType: 'single', seeding: 'auto', thirdPlaceMatch: false, manualPairs: [], pools: null, roundNames: [], branches: [], reachPoints: null });
 export const newKnockoutPools = (count = DEFAULT_KNOCKOUT_POOLS): KnockoutDraft => ({ ...newKnockout(), pools: Array.from({ length: count }, () => ({ entrants: [] })) });
 export const newGroup = (sport?: string | null, numGroups = 2): GroupDraft => ({
   type: 'group', numGroups, doubleRound: false, tiebreakers: defaultGroupRanking(sport).tiebreakers, points: null, branches: [],
@@ -208,6 +210,9 @@ export function fromStageNode(node: any, sport?: string | null): StageNodeDraft 
         : null,
       roundNames: Array.isArray(node.roundNames) ? node.roundNames.map((n: unknown) => String(n ?? '')) : [],
       branches,
+      reachPoints: node.reachPoints && Array.isArray(node.reachPoints.rounds)
+        ? { rounds: node.reachPoints.rounds.map((n: unknown) => Math.max(0, Number(n) || 0)), winner: Math.max(0, Number(node.reachPoints.winner) || 0) }
+        : null,
     };
   }
   if (node?.type !== 'group') return null;
@@ -258,6 +263,7 @@ export function toStageNode(draft: StageNodeDraft): any {
       type: 'knockout', eliminationType: 'single', seeding: 'auto',
       pools: draft.pools.map((p, i) => ({ label: poolLetterOf(i + 1), entrants: resolveLastEntries(p.entrants) })),
       ...(names.length ? { roundNames: names } : {}),
+      ...(draft.reachPoints ? { reachPoints: draft.reachPoints } : {}),
       branches: branches(draft.branches),
     };
   }

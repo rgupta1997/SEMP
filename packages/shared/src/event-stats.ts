@@ -153,6 +153,9 @@ export interface EventStatsSportMatch { home: string; away: string; home_score: 
 
 export interface EventStatsSportSide { entity_id: string; name: string; won: number; drawn: number; played: number }
 
+/** A contingent's score total in one sport, in the sport's own unit (goals, runs, points). */
+export interface EventStatsSportScorer { entity_id: string; name: string; scored: number; conceded: number; played: number }
+
 export interface EventStatsSport {
   sport_id: string;
   name: string;
@@ -173,8 +176,10 @@ export interface EventStatsSport {
   /** Official wins where the loser scored nothing (a 2-0 in rubbers, 3-0 in sets). */
   sweeps: number;
   biggest_win: EventStatsSportMatch | null;
-  /** Contingents with most official wins in this sport, best first (STATS_LEADER_CARD_ROWS). */
+  /** Contingents with most official wins in this sport, best first (STATS_LEADER_CARD_ROWS, every joint leader included). */
   top_sides: EventStatsSportSide[];
+  /** Contingents with the highest score total, walkovers left out (STATS_TOP_SCORER_ROWS, every joint leader included). */
+  top_scorers: EventStatsSportScorer[];
   champions: EventStatsChampion[];
   boards: EventStatsBoard[];
   /** The sport's top performer across the event. */
@@ -246,6 +251,8 @@ export const STATS_SWEEP_NOUNS: readonly string[] = ['rubbers', 'sets', 'games']
 
 /** Leader cards on the Organisations and Players tabs. */
 export const STATS_LEADER_CARD_ROWS = 3;
+/** Rows on the sports overview's "most scored" card for a one-sport event. */
+export const STATS_TOP_SCORER_ROWS = 5;
 /** Best win rate needs this many official matches, so one lucky win does not top it. */
 export const STATS_MIN_MATCHES_FOR_RATE = 3;
 /** Win-rate boards also need this share of the busiest entry's matches, so a small sample can't top a big one. */
@@ -257,7 +264,18 @@ export const rateQualifier = (played: number[]) =>
 export const STATS_RECENT_RESULTS = 8;
 
 /** Two contingents' meetings over official results; `a` sorts before `b`. */
-export interface EventStatsH2H { a: string; b: string; a_won: number; b_won: number; drawn: number }
+export interface EventStatsH2H {
+  a: string; b: string; a_won: number; b_won: number; drawn: number;
+  /** Set only when they met once: that match's score (a's first) and round. */
+  match?: EventStatsH2HMatch;
+}
+export interface EventStatsH2HMatch {
+  a_score: number | null; b_score: number | null; round: string | null; walkover: boolean;
+  /** Sport name, so rounds of different sports aren't mixed. */
+  sport: string;
+  /** When it was played (ISO), to put rounds in play order. */
+  at: string | null;
+}
 
 /** One match day over official results: matches made official and wins per contingent that day. */
 export interface EventStatsDay {

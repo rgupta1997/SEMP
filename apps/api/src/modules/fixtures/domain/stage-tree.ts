@@ -1,4 +1,4 @@
-import { stageConfigSchema, stagePoolName, type Branch, type StageNode } from '@semp/shared';
+import { poolReachPointsSchema, stageConfigSchema, stagePoolName, type Branch, type StageNode } from '@semp/shared';
 
 // A StageNode with its assigned position in the tree. sequence 1 is always the tree
 // root (real entrants); every other sequence is a placeholder stage fed by a branch
@@ -92,4 +92,33 @@ export const inPlacingStage = (stages: Set<number> | null | undefined, stageSequ
 
 export function findStageBySequence(tree: AssignedStageTree, sequence: number): AssignedStage | undefined {
   return tree.bySequence.get(sequence);
+}
+
+const isPoolNode = (node: StageNode | undefined): boolean => node?.type === 'knockout' && !!node.pools?.length;
+
+/**
+ * Copies only the knockout pools' points per round reached from `sent` onto the saved tree,
+ * stage by stage. Everything else stays as generated, so fixtures and results are untouched.
+ * Returns an issue (plain language) when the stages no longer line up.
+ */
+export function withReachPointsFrom(saved: StageNode, sent: unknown): { root: StageNode; changed: number; stages: number[] } | { issue: string } {
+  const root = structuredClone(saved);
+  const ours = assignStageSequence(root);
+  // assignStageSequence only walks `branches`, so a loosely shaped tree is safe to read.
+  const theirs = sent && typeof sent === 'object' ? assignStageSequence(sent as StageNode) : null;
+  const changedShape = 'The stages changed since they were generated. Points can only be saved on their own for the same stages; generate again to change the rest.';
+  if (!theirs || theirs.stages.length !== ours.stages.length) return { issue: changedShape };
+  const stages: number[] = [];
+  for (const stage of ours.stages) {
+    const other = theirs.bySequence.get(stage.sequence)!.node;
+    if (other?.type !== stage.node.type || isPoolNode(other) !== isPoolNode(stage.node)) return { issue: changedShape };
+    if (!isPoolNode(stage.node) || stage.node.type !== 'knockout') continue;
+    const raw = (other as { reachPoints?: unknown }).reachPoints;
+    const next = raw == null ? undefined : poolReachPointsSchema.safeParse(raw);
+    if (next && !next.success) return { issue: `Stage ${stage.sequence}: points must be whole numbers from 0` };
+    if (JSON.stringify(stage.node.reachPoints ?? null) === JSON.stringify(next?.data ?? null)) continue;
+    if (next) stage.node.reachPoints = next.data; else delete stage.node.reachPoints;
+    stages.push(stage.sequence);
+  }
+  return { root, changed: stages.length, stages };
 }

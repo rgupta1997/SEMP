@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { cn } from './ui';
 import type { BracketFixture } from './Bracket';
 import { describeSlot, describeTieBlocked, isTieBlockedFor } from '../lib/stageTree';
-import { formatPoints } from '@semp/shared';
+import { WALKOVER_SHORT, formatPoints } from '@semp/shared';
 import { LiveDot, TeamAvatar } from '../features/schedule/ScheduleParts';
 
 // Short column code for a team: initials of up to 3 words, else first 3 chars.
@@ -60,7 +60,7 @@ function ResultCell({ fixture, teamId, opponentId, onSelect }:
   const oppScore = rowIsHome ? fixture.away_score : fixture.home_score;
   const result = !decided ? null : fixture.winner_team_id === teamId ? 'W' : fixture.winner_team_id === opponentId ? 'L' : 'D';
   // A walkover has no real score, so "0-0" would read as a played match.
-  const score = walkover ? 'W/O' : hasScore ? `${formatPoints(rowScore)}-${formatPoints(oppScore)}` : '';
+  const score = walkover ? WALKOVER_SHORT : hasScore ? `${formatPoints(rowScore)}-${formatPoints(oppScore)}` : '';
 
   let body;
   if (live) {

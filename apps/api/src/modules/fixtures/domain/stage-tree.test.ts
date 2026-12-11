@@ -1,6 +1,6 @@
 import type { GroupStage, KnockoutStage, StageNode } from '@semp/shared';
 import { describe, expect, it } from 'vitest';
-import { assignStageSequence, findStageBySequence, poolNamesOf } from './stage-tree.js';
+import { assignStageSequence, findStageBySequence, poolNamesOf, withReachPointsFrom } from './stage-tree.js';
 
 const knockout = (overrides: Partial<KnockoutStage> = {}): KnockoutStage => ({
   type: 'knockout', eliminationType: 'single', seeding: 'auto', ...overrides,
@@ -81,5 +81,33 @@ describe('poolNamesOf', () => {
 
   it('no stage tree or no pool: plain names', () => {
     expect([poolNamesOf(null)(1, 2), poolNamesOf({})(2, 1), poolNamesOf(null)(1, null)]).toEqual(['Pool B', 'Pool A', 'Table']);
+  });
+});
+
+describe('withReachPointsFrom (save points only)', () => {
+  const pools = (reachPoints?: unknown) => ({
+    type: 'knockout', eliminationType: 'single', seeding: 'auto',
+    pools: [{ label: 'A', entrants: [{ token: 't1', entryRound: 1 }, { token: 't2', entryRound: 1 }] }],
+    branches: [{ id: 'l', label: 'League', rankFrom: 1, rankTo: 1, childStage: { type: 'group', numGroups: 1, tiebreakers: ['points'], branches: [] } }],
+    ...(reachPoints ? { reachPoints } : {}),
+  }) as any;
+
+  it('copies only the points, keeping the saved pools and next stages', () => {
+    const sent = { ...pools({ rounds: [0], winner: 5 }), pools: [{ entrants: [{ token: 'other', entryRound: 1 }] }] };
+    const out = withReachPointsFrom(pools(), sent) as any;
+    expect(out.changed).toBe(1);
+    expect(out.root.reachPoints).toEqual({ rounds: [0], winner: 5 });
+    expect(out.root.pools[0].entrants[0].token).toBe('t1');
+  });
+
+  it('turns points off, and reports no change when nothing differs', () => {
+    expect((withReachPointsFrom(pools({ rounds: [0], winner: 5 }), pools()) as any).root.reachPoints).toBeUndefined();
+    expect((withReachPointsFrom(pools({ rounds: [0], winner: 5 }), pools({ rounds: [0], winner: 5 })) as any).changed).toBe(0);
+  });
+
+  it('refuses when the stages no longer line up, or points are not whole numbers', () => {
+    expect(withReachPointsFrom(pools(), { ...pools(), branches: [] })).toHaveProperty('issue');
+    expect(withReachPointsFrom(pools(), { type: 'group', numGroups: 1, tiebreakers: ['points'], branches: pools().branches })).toHaveProperty('issue');
+    expect(withReachPointsFrom(pools(), pools({ rounds: [-1], winner: 5 }))).toHaveProperty('issue');
   });
 });

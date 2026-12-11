@@ -1,5 +1,5 @@
 import {
-  STATS_STAR_METRIC, type EventStatsStar, type EventStatsTopPlayers, EVENT_STATS_AGE_BANDS, EVENT_STATS_BOARDS_PER_SPORT, EVENT_STATS_LEADERS, EVENT_STATS_MIN_COHORT, EVENT_STATS_TOP_STATES, STATS_LEADER_CARD_ROWS,
+  STATS_STAR_METRIC, type EventStatsStar, type EventStatsTopPlayers, EVENT_STATS_AGE_BANDS, EVENT_STATS_BOARDS_PER_SPORT, EVENT_STATS_LEADERS, EVENT_STATS_MIN_COHORT, EVENT_STATS_TOP_STATES, STATS_LEADER_CARD_ROWS, STATS_TOP_SCORER_ROWS,
   GENDERS, GENDER_LABEL, KNOCKOUT_ROUND, ageFrom, metricsFor, eventLocalDay, isStatsMatch, contingentKey, foldCareerStats, headlineMetricsFor, hasOwnAction, isIndividualMetric, isSquadSport, ownResults, squadCopies, scoreNounFor, statSpecFor,
   type EventStats, type EventStatsBoard, type EventStatsChampion, type EventStatsCount, type EventStatsDay, type EventStatsH2H, type EventStatsOrg, type EventStatsOrgSport,
   type EventStatsPlayer, type EventStatsRecord, type EventStatsSport, type Gender, type StatMetric,
@@ -221,11 +221,12 @@ export async function readEventStats(db: Db, championshipId: string): Promise<Ev
       teams: entries.filter((e) => e.sport_id === d.sport_id).length,
       athletes: new Set(members.filter((m) => entryOf.get(m.team_id)?.sport_id === d.sport_id).map((m) => m.user_id)).size,
       noun: scoreNounFor(d.sport, statSpecFor(d.sport)?.family, ds.every((x) => x.entry_type === 'team')),
-      scored: 0, drawn: 0, sweeps: 0, biggest_win: null, top_sides: [],
+      scored: 0, drawn: 0, sweeps: 0, biggest_win: null, top_sides: [], top_scorers: [],
       champions: championsBySport.get(d.sport_id) ?? [], boards: [], star: null, top_players: null,
     });
   }
   const sideWins = new Map<string, Map<string, { won: number; drawn: number; played: number }>>(); // sport -> contingent
+  const sideScores = new Map<string, Map<string, { scored: number; conceded: number; played: number }>>(); // sport -> contingent
   for (const f of matches) {
     const s = sportsById.get(drawById.get(f.draw_id)!.sport_id)!;
     s.total += 1;
@@ -248,16 +249,35 @@ export async function readEventStats(db: Db, championshipId: string): Promise<Ev
       bySide.set(key, r);
     }
     sideWins.set(s.sport_id, bySide);
+    // A walkover's score is a formality, not play, so it adds nothing to a side's total.
+    if (f.status === 'walkover' || f.home_score == null || f.away_score == null) continue;
+    const scores = sideScores.get(s.sport_id) ?? new Map();
+    for (const [t, own, against] of [[f.home_team_id, hs, as], [f.away_team_id, as, hs]] as const) {
+      const key = t ? entryOf.get(t)?.key : undefined;
+      if (!key) continue;
+      const r = scores.get(key) ?? { scored: 0, conceded: 0, played: 0 };
+      r.scored += own; r.conceded += against; r.played += 1;
+      scores.set(key, r);
+    }
+    sideScores.set(s.sport_id, scores);
   }
   const contingentName = new Map([...entryOf.values()].map((e) => [e.key, e.short ?? e.name]));
   for (const s of sportsById.values()) {
     s.status = s.locked === 0 ? 'upcoming' : s.locked === s.total ? 'final' : 'live';
-    // Most wins, then fewer matches, then name.
-    s.top_sides = [...(sideWins.get(s.sport_id) ?? new Map()).entries()]
+    // Most wins, then fewer matches; name only orders the list. Every joint leader is kept past the cut-off.
+    const ranked = [...(sideWins.get(s.sport_id) ?? new Map()).entries()]
       .filter(([, r]) => r.won > 0)
       .map(([id, r]) => ({ entity_id: id, name: contingentName.get(id) ?? '', ...r }))
-      .sort((a, b) => b.won - a.won || a.played - b.played || a.name.localeCompare(b.name))
-      .slice(0, STATS_LEADER_CARD_ROWS);
+      .sort((a, b) => b.won - a.won || a.played - b.played || a.name.localeCompare(b.name));
+    const joint = ranked.filter((r) => r.won === ranked[0]?.won && r.played === ranked[0]?.played).length;
+    s.top_sides = ranked.slice(0, Math.max(STATS_LEADER_CARD_ROWS, joint));
+    // Most scored, then fewer matches; joint leaders kept the same way.
+    const scorers = [...(sideScores.get(s.sport_id) ?? new Map()).entries()]
+      .filter(([, r]) => r.scored > 0)
+      .map(([id, r]) => ({ entity_id: id, name: contingentName.get(id) ?? '', ...r }))
+      .sort((a, b) => b.scored - a.scored || a.played - b.played || a.name.localeCompare(b.name));
+    const jointScorers = scorers.filter((r) => r.scored === scorers[0]?.scored && r.played === scorers[0]?.played).length;
+    s.top_scorers = scorers.slice(0, Math.max(STATS_TOP_SCORER_ROWS, jointScorers));
   }
   for (const s of sportsById.values()) {
     const spec = statSpecFor(s.name);
@@ -302,6 +322,7 @@ export async function readEventStats(db: Db, championshipId: string): Promise<Ev
 
   // ---- head to head: each pair of contingents over official results -------------
   const h2h = new Map<string, EventStatsH2H>();
+  const sportOfDraw = new Map(draws.map((d) => [d.id, d.sport]));
   for (const f of locked) {
     const h = f.home_team_id ? entryOf.get(f.home_team_id) : undefined;
     const a = f.away_team_id ? entryOf.get(f.away_team_id) : undefined;
@@ -311,6 +332,11 @@ export async function readEventStats(db: Db, championshipId: string): Promise<Ev
     if (!f.winner_team_id) row.drawn += 1;
     else if (entryOf.get(f.winner_team_id)?.key === x.key) row.a_won += 1;
     else row.b_won += 1;
+    // Kept while they have met once; a second meeting makes it a record, not one match.
+    const xHome = x === h;
+    const met = row.a_won + row.b_won + row.drawn;
+    if (met === 1) row.match = { a_score: xHome ? f.home_score : f.away_score, b_score: xHome ? f.away_score : f.home_score, round: f.round, walkover: f.status === 'walkover', sport: sportOfDraw.get(f.draw_id) ?? '', at: (f.scheduled_at ?? f.locked_at)?.toISOString() ?? null };
+    else delete row.match;
     h2h.set(`${x.key}|${y.key}`, row);
   }
 

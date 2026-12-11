@@ -5,9 +5,9 @@ import {
   type StandingsAggScope, type StandingsScheme, type StandingsTiebreaker,
 } from '@semp/shared';
 import type { Db, Prisma } from '../../infra/prisma.js';
-import { contingentKey, isKhoKhoFormat, khoMatchAdt, parseStoredFormat, poolTieTotalsOf, rallyPointsOf, readRallyLog, type ContingentRef } from '@semp/shared';
-import { assignStageSequence, inPlacingStage, placingStageSequences } from '../fixtures/domain/stage-tree.js';
-import { SCORED_STATUSES, accumulate, drawContext, levelOn, rankBy, runScheme, shareRanks, type EntityTally, type SchemeContext, type SchemeFixture } from './domain/schemes.js';
+import { contingentKey, numberPoolMatches, planKnockoutPool, isKhoKhoFormat, khoMatchAdt, parseStoredFormat, poolTieTotalsOf, rallyPointsOf, readRallyLog, type ContingentRef } from '@semp/shared';
+import { assignStageSequence, inPlacingStage, placingStageSequences, type AssignedStageTree } from '../fixtures/domain/stage-tree.js';
+import { SCORED_STATUSES, accumulate, drawContext, levelOn, rankBy, runScheme, shareRanks, type EntityTally, type PoolReach, type SchemeContext, type SchemeFixture } from './domain/schemes.js';
 import { convertEventTotals, type EventTotal } from './domain/event-conversion.js';
 
 // One accumulator bucket = one standings table (a scope + scope_id pair).
@@ -186,8 +186,25 @@ export function schemeInput(
   };
   return {
     fixtures: all.filter((f) => SCORED_STATUSES.includes(f.status)),
-    ctx: drawContext(all, rankingFor, readTieResolutions(formatConfig), placingStageSequences(tree)),
+    ctx: { ...drawContext(all, rankingFor, readTieResolutions(formatConfig), placingStageSequences(tree)), poolReach: poolReachOf(tree) },
   };
+}
+
+// Knockout pool stages scored by round reached: each match's round, by bracket position, as generated.
+export function poolReachOf(tree: AssignedStageTree | null): Map<number, PoolReach> {
+  const out = new Map<number, PoolReach>();
+  for (const stage of tree?.stages ?? []) {
+    const node = stage.node;
+    if (node.type !== 'knockout' || !node.pools?.length || !node.reachPoints) continue;
+    const plans = node.pools.map((p) => planKnockoutPool(p.entrants));
+    const positions = numberPoolMatches(plans);
+    const roundAt: PoolReach['roundAt'] = new Map();
+    plans.forEach((plan, i) => plan.rounds.forEach((matches, r) => matches.forEach((_, m) => {
+      roundAt.set(positions[i][r][m], { round: r, last: r === plan.rounds.length - 1 });
+    })));
+    out.set(stage.sequence, { rounds: node.reachPoints.rounds, winner: node.reachPoints.winner, roundAt });
+  }
+  return out;
 }
 
 // Count completed matches in a scope (championship / tournament / sport). Each fixture is
@@ -690,7 +707,9 @@ export async function readStandingsBreakdown(
         else result = 'lost';
         // Per-match points only exist for the per-match schemes; placement/medal points
         // are earned at the draw level (stage reached / final rank), shown via `detail`.
-        if (rule.scheme === 'league_points') points = result === 'won' ? rule.win : result === 'drawn' ? (isNoPointsDraw(f.live_state) ? 0 : rule.draw) : rule.loss;
+        // A pool stage scored by round reached has no per-match points.
+        if (rule.scheme === 'league_points' && ctx.poolReach?.has(f.stage_sequence ?? 1)) points = null;
+        else if (rule.scheme === 'league_points') points = result === 'won' ? rule.win : result === 'drawn' ? (isNoPointsDraw(f.live_state) ? 0 : rule.draw) : rule.loss;
         else if (rule.scheme === 'custom') { const cp = (f.live_state as any)?.custom_points ?? null; const v = isHome ? cp?.home : cp?.away; points = typeof v === 'number' ? v : null; }
       }
       matches.push({ round: f.round, opponent, result, score, points });
