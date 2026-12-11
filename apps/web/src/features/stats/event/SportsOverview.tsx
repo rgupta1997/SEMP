@@ -428,7 +428,7 @@ function Leaders({ sports, entrants, onOrg, onPick }: {
   };
   return (
     <Visual icon={<Medal size={16} />} flush title="Top three in each sport"
-      subtitle={orgs ? 'Ranked by official wins, then fewer matches. Level sides share a rank.' : "Ranked on each sport's key stat (boards won in carrom, games won in racquet sports), then the same tie-breaks as the star player. Level players share a rank."}
+      subtitle={orgs ? 'Ranked by official wins, then fewer matches. Level sides share a rank.' : "Ranked on each sport's key stat (boards won in carrom; games won in racquet sports, or match wins where a match kept no game scores), then the same tie-breaks as the star player. Level players share a rank."}
       action={<ViewTabs size="sm" value={view} onChange={setView} options={[{ value: 'players', label: 'Players', icon: Users }, { value: 'orgs', label: entrants, icon: Building2 }]} />}>
       {shown.length === 0 ? (
         <EmptyState bare compact icon={<Sparkles size={22} />} title={orgs ? 'No wins yet' : 'No player stats yet'} description="Leaders show once results are locked." />

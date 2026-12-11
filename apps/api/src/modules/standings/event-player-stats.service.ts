@@ -1,10 +1,11 @@
 import {
-  PLAYER_MATCH_METRICS, foldCareerStats, headlineMetricsFor, scoreNounFor, statSpecFor,
+  PLAYER_MATCH_METRICS, foldCareerStats, provenPlayed, headlineMetricsFor, scoreNounFor, statSpecFor,
   type PlayerStats, type PlayerStatsMatch, type PlayerStatsMetric, type PlayerStatsOpponent, type PlayerStatsSport,
 } from '@semp/shared';
 import type { Db } from '../../infra/prisma.js';
 import { NotFoundError } from '../../shared/errors.js';
 import { countable } from './event-sport-stats.service.js';
+import { SIDE_SHEETED } from './event-stats.service.js';
 
 // One player in depth for the Stats page: per sport, where they rank, their share of
 // the side, a match-by-match table and record by opponent; then a match log. Locked results only.
@@ -13,7 +14,7 @@ const HIGHLIGHTS = 3;
 // Win % repeats the record shown beside it.
 const SKIP_RATES = new Set(['win_pct']);
 
-interface Line { fixture_id: string; sport_id: string; user_id: string; team_id: string | null; outcome: string | null; stats: unknown }
+interface Line { fixture_id: string; sport_id: string; user_id: string; team_id: string | null; outcome: string | null; stats: unknown; sheeted: boolean }
 interface Fx { id: string; draw_id: string; round: string | null; scheduled_at: Date | null; home_team_id: string | null; away_team_id: string | null; winner_team_id: string | null; home_score: number | null; away_score: number | null }
 type Bag = Record<string, number>;
 type O = 'W' | 'D' | 'L';
@@ -81,7 +82,7 @@ export async function readPlayerStats(db: Db, championshipId: string, userId: st
   const [lines, teamFixtures, awards] = await Promise.all([
     // Everyone's lines in the player's sports, to rank them and total the side.
     db.$queryRaw<Line[]>`
-      select p.fixture_id, p.sport_id, p.user_id, p.team_id, p.outcome, p.stats
+      select p.fixture_id, p.sport_id, p.user_id, p.team_id, p.outcome, p.stats, ${SIDE_SHEETED} as sheeted
       from player_match_stats p
       join fixtures f on f.id = p.fixture_id and f.locked_at is not null
       where f.tournament_discipline_id = any(${drawIds}::uuid[]) and p.sport_id = any(${sportIds}::uuid[])
@@ -121,6 +122,8 @@ export async function readPlayerStats(db: Db, championshipId: string, userId: st
     const spec = statSpecFor(sportName);
     const own = mine.filter((l) => l.sport_id === sportId);
     const played = fixtures.filter((f) => drawOf.get(f.draw_id)?.sport_id === sportId);
+    // Per-match figures divide by the matches they are proven to have played, not every squad line.
+    const proven = new Set(own.filter((l) => provenPlayed(sportName, l)).map((l) => l.fixture_id)).size;
     const views = played.map((f) => ({ f, ...view(f) }));
     const sideTeams = new Set(teams.filter((x) => x.sport_id === sportId).map((x) => x.team_id));
 
@@ -185,7 +188,7 @@ export async function readPlayerStats(db: Db, championshipId: string, userId: st
       metrics.push({
         key: m.key, label: m.label, short: m.short, value: v, percent: false, higher_is_better: ranked, rank, of: field.length,
         top_pct: null,
-        per_match: sums && views.length ? r1(v / views.length) : null,
+        per_match: sums && proven ? r1(v / proven) : null,
         field_avg: null,
         team_share: sums && teamBag[src] ? Math.round((v / teamBag[src]) * 100) : null,
         best: views.length > 1 ? best : null,

@@ -31,6 +31,7 @@ import { ChessResult, EndingChips, chessGamesIn, chessSummary, hydrateChess, typ
 import { CricketDeck } from '../../features/scoring/CricketDeck';
 import { TeamDeck } from '../../features/scoring/TeamDeck';
 import { TeamSheetPanel } from '../../features/scoring/TeamSheetPanel';
+import { AddEventPlayerModal } from '../../components/AddEventPlayerModal';
 import { ManualStatsPanel, attributionError, manualStatSpec, manualTimeline, seedManualEvents, type ManualEvent } from '../../features/scoring/ManualStatsPanel';
 import { matchdaySquad, readTeamSheet, substitute, usualSide, type SheetPerson, type SideSheet, type TeamSheet } from '@semp/shared';
 import { AUTOSAVE_MS, useLiveSave, useSaveStatus, useUnloadGuard, useDraftAutosave } from '../../features/scoring/useLiveSave';
@@ -917,6 +918,15 @@ function rosterPeople(team: any): { id: string; name: string; team: string }[] {
     .filter((p: { id?: string }) => !!p.id);
 }
 
+/** The Add player window for one side of this match; reloads the squads when done. */
+function SheetAddPlayer({ fixture, fixtureId, side, onClose }: { fixture: any; fixtureId: string; side: 'A' | 'B'; onClose: () => void }) {
+  const team = side === 'A' ? homeTeam(fixture) : awayTeam(fixture);
+  const eventId = championshipIdOf(fixture);
+  if (!team?.id || !eventId) return null;
+  return <AddEventPlayerModal eventId={eventId} team={{ team_id: team.id, team_name: teamLabel(team) }}
+    refresh={[`/fixtures/${fixtureId}/scoring`]} onClose={onClose} />;
+}
+
 /** A squad as the team sheet reads it - with role and the player's PROFILE shirt number. */
 function sheetSquad(team: any): SheetPerson[] {
   return (team?.team_members ?? [])
@@ -1467,6 +1477,7 @@ function CricketConsole({ fixture, fixtureId, live, invalidate, onDone, onOpenAd
   // The team sheet, kept here and sent with every save (see TeamConsole).
   const [sheet, setSheet] = useState<TeamSheet | null>(() => readTeamSheet(live?.live_state));
   const [editingSheet, setEditingSheet] = useState(false);
+  const [addingSide, setAddingSide] = useState<'A' | 'B' | null>(null);
   const seeded = useRef(false);
   // Every Undo on this match, saved beside the log.
   const [undoTrail, setUndoTrail] = useState<UndoEntry<CricketEvent>[]>(() => readUndoTrail<CricketEvent>(live?.live_state?.undoTrail));
@@ -1562,10 +1573,14 @@ function CricketConsole({ fixture, fixtureId, live, invalidate, onDone, onOpenAd
     );
   };
 
-  const needsSheet = !sheet && log.length === 0 && !locked && hasSquads;
+  // Organisers can fill an empty squad from here, so the sheet still comes first for them.
+  const canAddPlayers = !!fixture.can_add_players && !locked;
+  const needsSheet = !sheet && log.length === 0 && !locked && (hasSquads || canAddPlayers);
   if (needsSheet || editingSheet) {
     return (
+      <>
       <TeamSheetPanel
+        onAddPlayer={canAddPlayers ? setAddingSide : undefined}
         sportName={sport ?? 'Cricket'}
         usual={usual}
         sides={[
@@ -1577,6 +1592,8 @@ function CricketConsole({ fixture, fixtureId, live, invalidate, onDone, onOpenAd
         onCancel={editingSheet ? () => setEditingSheet(false) : undefined}
         disabled={busy}
       />
+      {addingSide && <SheetAddPlayer fixture={fixture} fixtureId={fixtureId} side={addingSide} onClose={() => setAddingSide(null)} />}
+      </>
     );
   }
 
@@ -1588,7 +1605,7 @@ function CricketConsole({ fixture, fixtureId, live, invalidate, onDone, onOpenAd
 
   return (
     <>
-    {!locked && hasSquads && (
+    {!locked && (hasSquads || canAddPlayers) && (
       <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
         <span>
           {sheet
@@ -1849,6 +1866,7 @@ function TeamConsole({ fixture, fixtureId, live, invalidate, onDone }:
   // whole live state and the fetched copy can be a step behind.
   const [sheet, setSheet] = useState<TeamSheet | null>(() => readTeamSheet(live?.live_state));
   const [editingSheet, setEditingSheet] = useState(false);
+  const [addingSide, setAddingSide] = useState<'A' | 'B' | null>(null);
   // Every Undo on this match, saved beside the log; a ref so every save (autosave too) carries the latest.
   const [undoTrail, setUndoTrail] = useState<UndoEntry<RallyEvent>[]>(() => readUndoTrail<RallyEvent>(live?.live_state?.undoTrail));
   const undoTrailRef = useRef(undoTrail);
@@ -1995,10 +2013,14 @@ function TeamConsole({ fixture, fixtureId, live, invalidate, onDone }:
 
   const hasSquads = squads.A.length + squads.B.length > 0;
   // Before the first event of a team sport, the sheet comes first - pre-filled, to change or confirm.
-  const needsSheet = !!usual && !sheet && log.length === 0 && !locked && hasSquads;
+  // Organisers can fill an empty squad from here, so the sheet still comes first for them.
+  const canAddPlayers = !!fixture.can_add_players && !locked;
+  const needsSheet = !!usual && !sheet && log.length === 0 && !locked && (hasSquads || canAddPlayers);
   if (usual && (needsSheet || editingSheet)) {
     return (
+      <>
       <TeamSheetPanel
+        onAddPlayer={canAddPlayers ? setAddingSide : undefined}
         sportName={sport ?? 'This sport'}
         usual={usual}
         sides={[
@@ -2010,10 +2032,12 @@ function TeamConsole({ fixture, fixtureId, live, invalidate, onDone }:
         onCancel={editingSheet ? () => setEditingSheet(false) : undefined}
         disabled={busy}
       />
+      {addingSide && <SheetAddPlayer fixture={fixture} fixtureId={fixtureId} side={addingSide} onClose={() => setAddingSide(null)} />}
+      </>
     );
   }
 
-  const sheetBar = usual && !locked && hasSquads && (
+  const sheetBar = usual && !locked && (hasSquads || canAddPlayers) && (
     <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
       <span>
         {sheet

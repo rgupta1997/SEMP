@@ -40,8 +40,10 @@ export interface StatsStarRule {
   /** Tie-breaks where more is better, in order (1st places, then 2nd). */
   more?: string[];
   fewer?: string; label?: string; scale?: number;
+  /** Rank on `keys` only when every match recorded them, else on this stat. */
+  fallback?: string;
 }
-const RACQUET_STAR: StatsStarRule = { keys: ['games_won'], fewer: 'games_lost' };
+const RACQUET_STAR: StatsStarRule = { keys: ['games_won'], fewer: 'games_lost', fallback: 'wins' };
 /** Ranking events read like a medal table: podiums, then 1st places, then 2nd places. */
 const PODIUM_STAR: StatsStarRule = { keys: ['podium_finishes'], more: ['first_places', 'second_places'] };
 export const STATS_STAR_METRIC: Record<string, StatsStarRule> = {
@@ -52,6 +54,31 @@ export const STATS_STAR_METRIC: Record<string, StatsStarRule> = {
   badminton: RACQUET_STAR, 'table tennis': RACQUET_STAR, squash: RACQUET_STAR, tennis: RACQUET_STAR, pickleball: RACQUET_STAR,
   swimming: PODIUM_STAR, athletics: PODIUM_STAR, powerlifting: PODIUM_STAR,
 };
+
+/** Bag key: how many of a player's matches recorded the sport's star stat. */
+export const STAR_RECORDED_KEY = 'star_recorded';
+export function starRecorded(sport: string, bags: ReadonlyArray<Record<string, number>>): number {
+  const rule = STATS_STAR_METRIC[sport.trim().toLowerCase()];
+  return rule ? bags.filter((b) => rule.keys.some((k) => typeof b[k] === 'number')).length : bags.length;
+}
+
+/** Racquet sports whose typed final score counts games. Tennis counts sets, so it is not here. */
+export const TYPED_SCORE_IN_GAMES = new Set(['badminton', 'table tennis', 'squash', 'pickleball']);
+
+export interface TypedScoreLine {
+  team_id: string | null; rubber_key: string | null; stats: unknown;
+  home_team_id: string | null; home_score: number | null; away_score: number | null; status: string; tie: boolean;
+}
+/** A line's stats, plus games from the typed final score when the match kept no rally log. */
+export function withTypedGames(sport: string, l: TypedScoreLine): Record<string, number> {
+  const stats = { ...((l.stats ?? {}) as Record<string, number>) };
+  if (typeof stats.games_won === 'number' || !TYPED_SCORE_IN_GAMES.has(sport.trim().toLowerCase())) return stats;
+  if (l.status === 'walkover') return { ...stats, games_won: 0, games_lost: 0 };
+  // A tie's score counts rubbers, and a rubber without a log has no games to show.
+  if (l.tie || l.rubber_key || l.home_score == null || l.away_score == null || !l.team_id) return stats;
+  const home = l.team_id === l.home_team_id;
+  return { ...stats, games_won: home ? l.home_score : l.away_score, games_lost: home ? l.away_score : l.home_score };
+}
 
 /** Players shown per leaderboard. */
 export const EVENT_STATS_LEADERS = 5;
@@ -586,3 +613,6 @@ export interface PlayerStats {
   /** Newest first. */
   log: PlayerStatsMatch[];
 }
+
+/** Shown beside per-match averages: which matches they divide by. */
+export const PROVEN_MATCHES = 'Per match counts only matches the player is proven to have played: named on the team sheet, or credited with an action of their own.';

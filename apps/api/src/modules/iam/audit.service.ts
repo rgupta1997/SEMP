@@ -107,6 +107,7 @@ export const AUDIT_ACTIONS = {
   standingsAdjusted: 'standings.adjusted',
   standingsAdjustmentRemoved: 'standings.adjustment_removed',
   standingsRuleChanged: 'standings.rule_changed',
+  squadPlayerAddedByOrganiser: 'squad.player_added_by_organiser',
 } as const;
 
 // "Akash Menon (akash@iimb.ac.in)". One indexed lookup per privileged action, which

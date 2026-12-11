@@ -896,6 +896,10 @@ export function hasOwnAction(sport: string | null | undefined, stats: unknown): 
   const bag = (stats ?? {}) as Record<string, unknown>;
   return metricsFor(sport).some((m) => m.source === 'event' && !m.side && Number(bag[m.sourceKey ?? m.key]) > 0);
 }
+/** Did this line prove the player took part? A squad line with no team sheet only does through an own action. */
+export function provenPlayed(sport: string | null | undefined, l: { sheeted: boolean; stats: unknown }): boolean {
+  return l.sheeted || !isSquadSport(sport) || hasOwnAction(sport, l.stats);
+}
 
 // Rubber sports credit each rubber to the one or two who played it. With no lineup, the team's
 // result is copied onto the whole squad: those lines are nobody's own, so they rank no one.
@@ -960,7 +964,35 @@ interface DeriveOpts {
   pairing?: Pairing;
   nomination?: ServeNomination;
   firstServer?: Side;
+  /** Was the point order real? Defaults to reading the tap times (isLiveScored); pass it when the log has lost them. */
+  orderTrusted?: boolean;
 }
+
+/** Points scored live come at least this far apart (median); a score keyed in after the match comes about 1s apart. */
+export const LIVE_TAP_MEDIAN_GAP_MS = 5_000;
+/** Fewer timed taps than this prove nothing about how a match was scored. */
+export const LIVE_MIN_TIMED_TAPS = 10;
+
+/** Was this log tapped point by point as the match was played, rather than keyed in afterwards? */
+export function isLiveScored(log: RallyLog): boolean {
+  const at = log.filter((e) => e.t === 'point').map((e) => Date.parse((e as { at?: string }).at ?? '')).filter((x) => !Number.isNaN(x));
+  if (at.length < LIVE_MIN_TIMED_TAPS) return false;
+  const gaps = at.slice(1).map((x, i) => x - at[i]).sort((a, b) => a - b);
+  return gaps[Math.floor(gaps.length / 2)] >= LIVE_TAP_MEDIAN_GAP_MS;
+}
+
+/**
+ * Racquet figures that hold however the points inside a game were ordered. The kernel fills one game at a
+ * time, so game-level facts are real either way; streaks, deuce, pressure points and anything about the
+ * server need the real point order and are dropped when it isn't proven.
+ */
+export const ORDER_FREE_RACQUET_KEYS: ReadonlySet<string> = new Set([
+  'matches', 'wins', 'losses', 'draws', 'retirements', 'walkovers_received',
+  'points_won', 'points_lost', 'games_won', 'games_lost', 'sets_won', 'sets_lost',
+  'deciders_won', 'deciders_lost', 'tiebreaks_won', 'tiebreaks_lost',
+  'whitewashes', 'bagels', 'pickles', 'comeback_wins', 'won_from_set_down',
+]);
+const orderFree = (bag: StatBag): StatBag => Object.fromEntries(Object.entries(bag).filter(([k]) => ORDER_FREE_RACQUET_KEYS.has(k)));
 
 /**
  * Fold a rally log into per-side and per-player statistics.
@@ -1268,7 +1300,9 @@ export function deriveRacquetStats(
     }
   }
 
-  return { sides, players: attribute(sides, perPerson, opts.pairing) };
+  const players = attribute(sides, perPerson, opts.pairing);
+  if (opts.orderTrusted ?? isLiveScored(log)) return { sides, players };
+  return { sides: { A: orderFree(sides.A), B: orderFree(sides.B) }, players: players.map((p) => ({ ...p, stats: orderFree(p.stats) })) };
 }
 
 /** Tallies kept per SERVER in doubles (each is also bumped on the person who served). */

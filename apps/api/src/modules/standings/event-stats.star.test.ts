@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { boardMetrics, pickStar, topOnStar, type StarCandidate } from './event-stats.service.js';
 import { countable } from './event-sport-stats.service.js';
-import { hasOwnAction, isSquadSport, ownResults, squadCopies } from '@semp/shared';
+import { STAR_RECORDED_KEY, hasOwnAction, provenPlayed, starRecorded, withTypedGames, isSquadSport, ownResults, squadCopies } from '@semp/shared';
 
 const p = (name: string, bag: Record<string, number>): StarCandidate => ({ user_id: name, name, team: null, bag });
 
@@ -90,6 +90,24 @@ describe('pickStar', () => {
     expect(star).toMatchObject({ name: 'Bela', label: 'Wins', value: 3 });
   });
 
+  it('ranks on match wins when any match is missing its games', () => {
+    const star = pickStar('Squash', [
+      p('Asha', { wins: 1, games_won: 3, matches: 1, [STAR_RECORDED_KEY]: 1 }),
+      p('Bela', { wins: 3, matches: 3, [STAR_RECORDED_KEY]: 0 }),
+    ]);
+    expect(star).toMatchObject({ name: 'Bela', label: 'Wins', value: 3 });
+  });
+
+  it('credits games from a typed score, never from a tie or tennis sets', () => {
+    const line = { team_id: 'h', rubber_key: null, stats: {}, home_team_id: 'h', home_score: 3, away_score: 1, status: 'completed', tie: false };
+    expect(withTypedGames('Table Tennis', line)).toMatchObject({ games_won: 3, games_lost: 1 });
+    expect(withTypedGames('Table Tennis', { ...line, team_id: 'a' })).toMatchObject({ games_won: 1, games_lost: 3 });
+    expect(withTypedGames('Squash', { ...line, tie: true })).toEqual({});
+    expect(withTypedGames('Tennis', line)).toEqual({});
+    expect(withTypedGames('Badminton', { ...line, stats: { games_won: 2, games_lost: 0 } })).toEqual({ games_won: 2, games_lost: 0 });
+    expect(starRecorded('Squash', [withTypedGames('Squash', line), {}])).toBe(1);
+  });
+
   it('shares the star when players are level on every tie-break', () => {
     const star = pickStar('Carrom', [
       p('Dev', { boards_won: 2, boards_lost: 5, matches: 3 }),
@@ -133,5 +151,14 @@ describe('pickStar', () => {
     ]);
     expect(top?.label).toBe('Boards won');
     expect(top?.rows.map((r) => [r.name, r.rank])).toEqual([['Asha', 1], ['Bela', 2], ['Chen', 2], ['Dev', 2]]);
+  });
+});
+
+describe('provenPlayed', () => {
+  it('counts a no-sheet squad line only with an action of their own', () => {
+    expect(provenPlayed('Football', { sheeted: false, stats: {} })).toBe(false);
+    expect(provenPlayed('Football', { sheeted: false, stats: { goals: 1 } })).toBe(true);
+    expect(provenPlayed('Football', { sheeted: true, stats: {} })).toBe(true);
+    expect(provenPlayed('Badminton', { sheeted: false, stats: {} })).toBe(true);
   });
 });

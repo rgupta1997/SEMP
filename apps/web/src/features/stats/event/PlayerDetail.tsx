@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Award, BarChart3, History, ListOrdered, Swords, Table2, Trophy, Users } from 'lucide-react';
-import { STATS_RECENT_RESULTS, type PlayerStats, type PlayerStatsMetric, type PlayerStatsSport } from '@semp/shared';
+import { PROVEN_MATCHES, STATS_RECENT_RESULTS, type PlayerStats, type PlayerStatsMetric, type PlayerStatsSport } from '@semp/shared';
 import { EmptyState, Skeleton, cn } from '../../../components/ui';
 import { useApi } from '../../../lib/hooks';
 import { REC_LOST, REC_WON } from '../../../components/GroupTables';
@@ -253,6 +253,7 @@ function SportCard({ s }: { s: PlayerStatsSport }) {
           {s.metrics.length > 0 ? (
             <div className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-2 md:grid-cols-3 xl:grid-cols-4">
               {s.metrics.map((m) => <MetricTile key={m.key} m={m} team={s.team} />)}
+              {s.metrics.some((m) => m.per_match != null) && <p className={cn('col-span-full', MUTED)}>{PROVEN_MATCHES}</p>}
             </div>
           ) : <p className={MUTED}>No individual stats were recorded for these matches; the side's results are above.</p>}
           <div className="space-y-5 border-t border-slate-100 pt-4 dark:border-slate-800">

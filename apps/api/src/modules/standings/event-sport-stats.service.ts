@@ -1,7 +1,7 @@
 import {
   CLEAN_SHEET_NOUNS, EVENT_STATS_LEADERS, KNOCKOUT_ROUND, SPORT_MILESTONES, SPORT_POTT_ROWS, SPORT_POTT_WEIGHTS, SPORT_REMAINING_ROWS, STATS_MIRROR_KEY,
   SPORT_STATS_CLOSE_MARGIN, SPORT_STATS_SKIP_KEYS, SPORT_TOP_MATCHES, THIRD_PLACE_ROUND,
-  foldCareerStats, isIndividualMetric, squadCopies, isKnockoutRound, isStatsMatch, knockoutRoundSize, metricsFor, scoreNounFor, statSpecFor,
+  foldCareerStats, isIndividualMetric, provenPlayed, squadCopies, isKnockoutRound, isStatsMatch, knockoutRoundSize, metricsFor, scoreNounFor, statSpecFor,
   type EventStatsBoard, type SportStats, type SportStatsBest, type SportStatsDraw, type SportStatsMatch,
   type SportStatsMilestone, type SportStatsPott, type SportStatsRound, type SportStatsScorer, type SportStatsTotal, type SportStatsUpcoming,
   type EventStatsRecord, type StatMetric,
@@ -15,7 +15,7 @@ type SportTeamStatus = 'champion' | 'in' | 'out' | 'finished';
 interface SportStatsTeam extends EventStatsRecord {
   team_id: string; label: string; draw: string; scored: number; conceded: number; clean_sheets: number; status: SportTeamStatus;
 }
-import { TEAM_LABEL, WINS_BOARD_FAMILIES } from './event-stats.service.js';
+import { SIDE_SHEETED, TEAM_LABEL, WINS_BOARD_FAMILIES } from './event-stats.service.js';
 
 // One sport in depth for the Stats page. Same rule as the overview: only LOCKED
 // fixtures count, so every figure here is official and grows as results land.
@@ -29,7 +29,7 @@ interface Fx {
   home_team_id: string | null; away_team_id: string | null; winner_team_id: string | null; home_score: number | null; away_score: number | null;
   pool_number: number | null; live_started_at: Date | null; venue_ground_id: string | null; home_slot_label: string | null; away_slot_label: string | null;
 }
-interface Line { fixture_id: string; team_id: string | null; rubber_key: string | null; user_id: string; name: string; team: string | null; outcome: string | null; stats: unknown }
+interface Line { fixture_id: string; team_id: string | null; rubber_key: string | null; user_id: string; name: string; team: string | null; outcome: string | null; stats: unknown; sheeted: boolean }
 
 /** Countable stats a player can lead: event or rally counts and bests, never rates or bookkeeping. */
 export function countable(sport: string): StatMetric[] {
@@ -110,7 +110,7 @@ export async function readSportStats(db: Db, championshipId: string, sportId: st
       left join org_units ou on ou.id = te.org_unit_id
       where te.championship_id = ${championshipId}::uuid and te.tournament_discipline_id = any(${drawIds}::uuid[])`,
     db.$queryRaw<Line[]>`
-      select p.fixture_id, p.team_id, p.rubber_key, p.user_id, u.name, ${TEAM_LABEL} as team, p.outcome, p.stats
+      select p.fixture_id, p.team_id, p.rubber_key, p.user_id, u.name, ${TEAM_LABEL} as team, p.outcome, p.stats, ${SIDE_SHEETED} as sheeted
       from player_match_stats p
       join fixtures f on f.id = p.fixture_id and f.locked_at is not null
       join users u on u.id = p.user_id
@@ -266,9 +266,10 @@ export async function readSportStats(db: Db, championshipId: string, sportId: st
   for (const p of perPlayer.values()) {
     const own = lineBags.filter((x) => x.l.user_id === p.user_id);
     const stat = head ? own.reduce((n, x) => n + (x.bag[hk] ?? 0), 0) : 0;
-    const played = new Set(own.map((x) => x.l.fixture_id)).size;
+    // Matches they are proven to have played, so a squad line with no team sheet can't water down the average.
+    const played = new Set(own.filter((x) => provenPlayed(sport, x.l)).map((x) => x.l.fixture_id)).size;
     const stillIn = own.some((x) => alive(x.l.team_id));
-    if (head && stat > 0) scorers.push({ user_id: p.user_id, name: p.name, team: p.team, value: stat, matches: played, per_match: Math.round((stat / played) * 100) / 100, still_in: stillIn });
+    if (head && stat > 0 && played > 0) scorers.push({ user_id: p.user_id, name: p.name, team: p.team, value: stat, matches: played, per_match: Math.round((stat / played) * 100) / 100, still_in: stillIn });
     const knockout = head ? own.filter((x) => { const f = fixtureById.get(x.l.fixture_id); return !!f && isKnockout(f); }).reduce((n, x) => n + (x.bag[hk] ?? 0), 0) : 0;
     const ms = milestones.filter((m) => m.user_id === p.user_id).length;
     const awards = awardsOf.get(p.user_id) ?? 0;

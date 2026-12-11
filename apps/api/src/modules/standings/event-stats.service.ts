@@ -1,6 +1,6 @@
 import {
-  STATS_STAR_METRIC, type EventStatsStar, type EventStatsTopPlayers, EVENT_STATS_AGE_BANDS, EVENT_STATS_BOARDS_PER_SPORT, EVENT_STATS_LEADERS, EVENT_STATS_MIN_COHORT, EVENT_STATS_TOP_STATES, STATS_LEADER_CARD_ROWS, STATS_TOP_SCORER_ROWS,
-  GENDERS, GENDER_LABEL, KNOCKOUT_ROUND, ageFrom, metricsFor, eventLocalDay, isStatsMatch, contingentKey, foldCareerStats, headlineMetricsFor, hasOwnAction, isIndividualMetric, isSquadSport, ownResults, squadCopies, scoreNounFor, statSpecFor,
+  STATS_STAR_METRIC, STAR_RECORDED_KEY, provenPlayed, starRecorded, withTypedGames, type EventStatsStar, type EventStatsTopPlayers, EVENT_STATS_AGE_BANDS, EVENT_STATS_BOARDS_PER_SPORT, EVENT_STATS_LEADERS, EVENT_STATS_MIN_COHORT, EVENT_STATS_TOP_STATES, STATS_LEADER_CARD_ROWS, STATS_TOP_SCORER_ROWS,
+  GENDERS, GENDER_LABEL, KNOCKOUT_ROUND, ageFrom, metricsFor, eventLocalDay, isStatsMatch, contingentKey, foldCareerStats, headlineMetricsFor, isIndividualMetric, ownResults, squadCopies, scoreNounFor, statSpecFor,
   type EventStats, type EventStatsBoard, type EventStatsChampion, type EventStatsCount, type EventStatsDay, type EventStatsH2H, type EventStatsOrg, type EventStatsOrgSport,
   type EventStatsPlayer, type EventStatsRecord, type EventStatsSport, type Gender, type StatMetric,
 } from '@semp/shared';
@@ -21,7 +21,10 @@ interface FixtureRow {
   locked_at: Date | null; scheduled_at: Date | null; venue_ground_id: string | null; home_team_id: string | null; away_team_id: string | null; winner_team_id: string | null;
   home_score: number | null; away_score: number | null; home_slot_label: string | null; away_slot_label: string | null;
 }
-interface LineRow { fixture_id: string; team_id: string | null; rubber_key: string | null; sheeted: boolean; sport_id: string; user_id: string; name: string; team: string | null; outcome: string | null; stats: unknown }
+interface LineRow {
+  fixture_id: string; team_id: string | null; rubber_key: string | null; sheeted: boolean; sport_id: string; user_id: string; name: string; team: string | null; outcome: string | null; stats: unknown;
+  home_team_id: string | null; home_score: number | null; away_score: number | null; status: string; tie: boolean;
+}
 interface EntryRow { team_id: string; organization_id: string; org_unit_id: string | null; sport_id: string; name: string; short: string | null; label: string }
 interface MemberRow { team_id: string; user_id: string; name: string }
 
@@ -34,6 +37,10 @@ function tally(r: EventStatsRecord, teamId: string, winner: string | null) {
 
 /** Who a team stands for, in a few characters: its unit, else its organisation. */
 export const TEAM_LABEL = Prisma.raw('coalesce(ou.code, ou.name, o.short_name, o.name)');
+
+/** Did the line's side (p) fill in a team sheet for the match (f)? */
+export const SIDE_SHEETED = Prisma.raw(`(case when jsonb_typeof(f.live_state->'teamSheet'->(case when p.team_id = f.home_team_id then 'A' else 'B' end)->'playing') = 'array'
+  then jsonb_array_length(f.live_state->'teamSheet'->(case when p.team_id = f.home_team_id then 'A' else 'B' end)->'playing') > 0 else false end)`);
 
 /** A board ranks a headline count where more is better; not rates, averages or faults. */
 export function boardMetrics(sport: string, limit: number = EVENT_STATS_BOARDS_PER_SPORT): StatMetric[] {
@@ -51,9 +58,12 @@ export interface StarCandidate { user_id: string; name: string; team: string | n
 // its `fewer` stat, then fewer matches. Level on all of these shares a rank; names only order the list.
 export function rankOnStar(sport: string, players: StarCandidate[]) {
   const rule = STATS_STAR_METRIC[sport.trim().toLowerCase()];
-  const recorded = rule?.keys.find((k) => players.some((p) => (p.bag[k] ?? 0) > 0));
+  // With a fallback, one match missing the star stat would under-count someone, so all must have it.
+  const whole = !rule?.fallback || players.every((p) => (p.bag[STAR_RECORDED_KEY] ?? p.bag.matches ?? 0) >= (p.bag.matches ?? 0));
+  const recorded = whole ? rule?.keys.find((k) => players.some((p) => (p.bag[k] ?? 0) > 0)) : undefined;
   const own = recorded ? metricsFor(sport).find((m) => m.key === recorded) : undefined;
-  const metric = own ?? boardMetrics(sport, 1)[0];
+  const fallback = rule?.fallback ? metricsFor(sport).find((m) => m.key === rule.fallback) : undefined;
+  const metric = own ?? fallback ?? boardMetrics(sport, 1)[0];
   if (!metric) return null;
   const fewer = own ? rule!.fewer : undefined;
   const scale = own ? rule!.scale ?? 1 : 1;
@@ -134,8 +144,8 @@ export async function readEventStats(db: Db, championshipId: string): Promise<Ev
       where te.championship_id = ${championshipId}::uuid`,
     drawIds.length ? db.$queryRaw<LineRow[]>`
       select p.fixture_id, p.team_id, p.rubber_key, p.sport_id, p.user_id, u.name, ${TEAM_LABEL} as team, p.outcome, p.stats,
-             (case when jsonb_typeof(f.live_state->'teamSheet'->(case when p.team_id = f.home_team_id then 'A' else 'B' end)->'playing') = 'array'
-               then jsonb_array_length(f.live_state->'teamSheet'->(case when p.team_id = f.home_team_id then 'A' else 'B' end)->'playing') > 0 else false end) as sheeted
+             f.home_team_id, f.home_score, f.away_score, f.status, coalesce(f.live_state ? 'tie', false) as tie,
+             ${SIDE_SHEETED} as sheeted
       from player_match_stats p
       join fixtures f on f.id = p.fixture_id and f.locked_at is not null
       join users u on u.id = p.user_id
@@ -208,7 +218,7 @@ export async function readEventStats(db: Db, championshipId: string): Promise<Ev
     const k = `${l.sport_id}|${l.user_id}`;
     const e = byPlayer.get(k) ?? { sport_id: l.sport_id, user_id: l.user_id, name: l.name, team: l.team, bags: [] };
     // matches / wins come from the line itself, not the event bag.
-    e.bags.push({ ...((l.stats ?? {}) as Record<string, number>), matches: 1, wins: l.outcome === 'won' ? 1 : 0 });
+    e.bags.push({ ...withTypedGames(sportNameOf.get(l.sport_id) ?? '', l), matches: 1, wins: l.outcome === 'won' ? 1 : 0 });
     byPlayer.set(k, e);
   }
 
@@ -293,7 +303,7 @@ export async function readEventStats(db: Db, championshipId: string): Promise<Ev
         .map(({ p, bag }) => ({ user_id: p.user_id, name: p.name, team: p.team, value: bag[m.key], matches: bag.matches ?? p.bags.length }));
       return { key: m.key, label: m.label, short: m.short, percent: !!m.percent, unit: m.unit ?? null, leaders };
     }).filter((b) => b.leaders.length > 0);
-    const candidates = folded.map(({ p, bag }) => ({ user_id: p.user_id, name: p.name, team: p.team, bag: { ...bag, matches: bag.matches ?? p.bags.length } }));
+    const candidates = folded.map(({ p, bag }) => ({ user_id: p.user_id, name: p.name, team: p.team, bag: { ...bag, matches: bag.matches ?? p.bags.length, [STAR_RECORDED_KEY]: starRecorded(s.name, p.bags) } }));
     s.star = pickStar(s.name, candidates);
     s.top_players = topOnStar(s.name, candidates);
   }
@@ -374,7 +384,7 @@ export async function readEventStats(db: Db, championshipId: string): Promise<Ev
     if (!pl || !f || copies.has(l)) continue;
     // No team sheet: the whole squad got a line, so only a player with an action of their own is known to have played.
     const sport = sportNameOf.get(l.sport_id);
-    if (!l.sheeted && isSquadSport(sport) && !hasOwnAction(sport, l.stats)) continue;
+    if (!provenPlayed(sport, l)) continue;
     pl.fixtures.add(f.id);
     if (f.winner_team_id && f.winner_team_id === l.team_id) pl.won.add(f.id);
     if (sport) pl.playedSet.add(sport);

@@ -39,6 +39,7 @@ import { setNotificationPorts } from '@semp/notifications/server/notify.js';
 import { notificationMailPort } from '../modules/comms/notification-mail.js';
 import { notificationRealtimePort } from '../modules/realtime/notification-realtime.js';
 import { makeTeamsRouter } from '../modules/teams/teams.routes.js';
+import { makeEventPlayersRouter } from '../modules/teams/event-players.routes.js';
 import { makeMatrixImportRouter } from '../modules/import/matrix-import.routes.js';
 import { makePublicRouter } from '../modules/public/public.routes.js';
 import { makeVenuesRouter, makeVenueGroundsRouter } from '../modules/venues/venues.routes.js';
@@ -298,6 +299,8 @@ export function buildApp(prisma: Prisma) {
   api.use('/championships', makeStandingsRouter(prisma));
   // Awards above match level + the event's own award types - organisers only, guard inside.
   api.use('/championships', makeChampionshipAwardsRouter(prisma));
+  // Organisers adding a player to an entered team on the day.
+  api.use('/championships', makeEventPlayersRouter(prisma));
   // Matrix import (sections × sport/discipline) - builds the whole setup from a sheet.
   api.use('/championships', makeMatrixImportRouter(prisma));
   api.use('/venues', makeVenuesRouter(prisma));

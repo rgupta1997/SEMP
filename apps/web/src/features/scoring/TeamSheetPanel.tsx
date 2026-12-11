@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { UserPlus } from 'lucide-react';
 import {
   defaultJerseys, defaultSideSheet, duplicateJerseys, isJerseyNumber, sheetOrder,
   type SheetPerson, type SideSheet, type TeamSheet,
@@ -22,7 +23,7 @@ const SLOTS: { key: Slot; label: string }[] = [
 
 export interface TeamSheetSide { side: 'A' | 'B'; name: string; org?: string | null; squad: SheetPerson[] }
 
-export function TeamSheetPanel({ sportName, usual, sides, initial, onSave, onCancel, disabled }: {
+export function TeamSheetPanel({ sportName, usual, sides, initial, onSave, onCancel, disabled, onAddPlayer }: {
   sportName: string;
   usual: { onField: number; bench: number };
   /** In screen order, home then away. */
@@ -32,6 +33,8 @@ export function TeamSheetPanel({ sportName, usual, sides, initial, onSave, onCan
   onSave: (sheet: TeamSheet) => void;
   onCancel?: () => void;
   disabled?: boolean;
+  /** Given to organisers only: put someone on this side's squad from here. */
+  onAddPlayer?: (side: 'A' | 'B') => void;
 }) {
   const suggested = useMemo<TeamSheet>(() => ({
     A: defaultSideSheet(sides[0].squad, usual),
@@ -45,6 +48,18 @@ export function TeamSheetPanel({ sportName, usual, sides, initial, onSave, onCan
     }
     : suggested));
   const [shown, setShown] = useState<'A' | 'B'>('A');
+
+  // Someone added to a squad while the sheet is open is there to play: they start as a substitute.
+  const known = useRef(new Set(sides.flatMap((t) => t.squad.map((p) => p.id))));
+  useEffect(() => {
+    for (const t of sides) {
+      const fresh = t.squad.filter((p) => !known.current.has(p.id));
+      fresh.forEach((p) => known.current.add(p.id));
+      if (fresh.length) {
+        setSheet((cur) => ({ ...cur, [t.side]: { ...cur[t.side], bench: [...cur[t.side].bench, ...fresh.map((p) => p.id).filter((id) => !cur[t.side].playing.includes(id) && !cur[t.side].bench.includes(id))] } }));
+      }
+    }
+  }, [sides]);
 
   const slotOf = (s: SideSheet, id: string): Slot =>
     (s.playing.includes(id) ? 'playing' : s.bench.includes(id) ? 'bench' : 'squad');
@@ -86,6 +101,12 @@ export function TeamSheetPanel({ sportName, usual, sides, initial, onSave, onCan
             {s.playing.length} playing · {s.bench.length} substitutes · {t.squad.length - s.playing.length - s.bench.length} in the squad
           </div>
           {note && <div className="mt-1 text-xs text-amber-700 dark:text-amber-300">{note}</div>}
+          {onAddPlayer && !disabled && (
+            <button type="button" onClick={() => onAddPlayer(t.side)} data-qa={`sheet-add-player-${t.side}`}
+              className="mt-2 inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-xs font-bold text-brand-700 ring-1 ring-brand-200 transition hover:bg-brand-50 dark:text-brand-300 dark:ring-brand-500/30 dark:hover:bg-brand-500/10">
+              <UserPlus size={13} aria-hidden />Add player
+            </button>
+          )}
           {clashes.length > 0 && (
             <div className="mt-1 text-xs text-amber-700 dark:text-amber-300" data-qa="jersey-clash">
               Same jersey number on more than one player: {clashes.map((n) => `#${n}`).join(', ')}.

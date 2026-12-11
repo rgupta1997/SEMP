@@ -1,4 +1,4 @@
-import { foldCareerStats, scoreNounFor, squadCopies, statSpecFor, type OrgStats, type OrgStatsResult, type OrgStatsSport } from '@semp/shared';
+import { STAR_RECORDED_KEY, foldCareerStats, starRecorded, withTypedGames, scoreNounFor, squadCopies, statSpecFor, type OrgStats, type OrgStatsResult, type OrgStatsSport } from '@semp/shared';
 import type { Db } from '../../infra/prisma.js';
 import { NotFoundError } from '../../shared/errors.js';
 import { pickStar } from './event-stats.service.js';
@@ -48,8 +48,12 @@ export async function readOrgStats(db: Db, championshipId: string, entityId: str
       from fixtures
       where tournament_discipline_id = any(${drawIds}::uuid[]) and locked_at is not null and status not in ('bye', 'cancelled')
         and (home_team_id = any(${teamIds}::uuid[]) or away_team_id = any(${teamIds}::uuid[]))`,
-    db.$queryRaw<Array<{ fixture_id: string; rubber_key: string | null; sport_id: string; user_id: string; name: string; team_id: string; stats: unknown; outcome: string | null }>>`
-      select p.fixture_id, p.rubber_key, p.sport_id, p.user_id, u.name, p.team_id, p.stats, p.outcome
+    db.$queryRaw<Array<{
+      fixture_id: string; rubber_key: string | null; sport_id: string; user_id: string; name: string; team_id: string; stats: unknown; outcome: string | null;
+      home_team_id: string | null; home_score: number | null; away_score: number | null; status: string; tie: boolean;
+    }>>`
+      select p.fixture_id, p.rubber_key, p.sport_id, p.user_id, u.name, p.team_id, p.stats, p.outcome,
+             f.home_team_id, f.home_score, f.away_score, f.status, coalesce(f.live_state ? 'tie', false) as tie
       from player_match_stats p
       join fixtures f on f.id = p.fixture_id and f.locked_at is not null
       join users u on u.id = p.user_id
@@ -123,10 +127,10 @@ export async function readOrgStats(db: Db, championshipId: string, entityId: str
     for (const l of own) {
       if (copies.has(l)) continue;
       const e = byUser.get(l.user_id) ?? { name: l.name, bags: [] };
-      e.bags.push({ ...((l.stats ?? {}) as Record<string, number>), matches: 1, wins: l.outcome === 'won' ? 1 : 0 });
+      e.bags.push({ ...withTypedGames(s.name, l), matches: 1, wins: l.outcome === 'won' ? 1 : 0 });
       byUser.set(l.user_id, e);
     }
-    s.star = pickStar(s.name, [...byUser].map(([userId, u]) => ({ user_id: userId, name: u.name, team: null, bag: { ...foldCareerStats(spec, u.bags), matches: u.bags.length } })));
+    s.star = pickStar(s.name, [...byUser].map(([userId, u]) => ({ user_id: userId, name: u.name, team: null, bag: { ...foldCareerStats(spec, u.bags), matches: u.bags.length, [STAR_RECORDED_KEY]: starRecorded(s.name, u.bags) } })));
   }
 
   return {

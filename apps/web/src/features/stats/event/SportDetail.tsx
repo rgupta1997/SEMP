@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, BarChart3, CalendarCheck, CalendarClock, Check, Crown, Flame, Gauge, Hourglass, Info, Layers, Medal, Scale, Sigma, Swords, Trophy, Users } from 'lucide-react';
 import {
+  PROVEN_MATCHES,
   SPORT_POTT_ROWS, SPORT_POTT_WEIGHTS, rateQualifier, SPORT_STATS_BOARDS_SHOWN,
   type EventStatsOrg, type SportStats, type SportStatsDraw, type SportStatsMatch,
 } from '@semp/shared';
@@ -242,7 +243,7 @@ function Scorers({ s }: { s: SportStats }) {
       <CardHead icon={<Users size={16} />} title={`Every player with ${h.label.toLowerCase()}`} action={<span className={cn('ml-auto', MUTED)}>{plural(s.scorers.length, 'player')}</span>} />
       <div className="border-b border-slate-100 px-4 py-3 dark:border-slate-800"><SearchInput pill value={q} onChange={setQ} placeholder="Search player or team" className="w-full sm:w-72" /></div>
       <div className={cn('grid grid-cols-[minmax(0,1fr)_3.5rem_3.5rem_4rem_2.5rem] gap-x-2 px-4 py-2', HEAD_CELL)}>
-        <span>Player</span><span className="text-right">{h.short}</span><span className="text-right">M</span><span className="text-right">Per M</span><span>In</span>
+        <span>Player</span><span className="text-right">{h.short}</span><span className="text-right" title={PROVEN_MATCHES}>M</span><span className="text-right" title={PROVEN_MATCHES}>Per M</span><span>In</span>
       </div>
       <ul className="max-h-[28rem] overflow-y-auto">
         {shown.map((r) => (
@@ -390,7 +391,7 @@ function PerMatch({ s, stat }: { s: SportStats; stat: string }) {
       <CardHead icon={<Gauge size={16} />} title={`Average ${label} per match`} />
       {s.scorers.length === 0 ? playerEmpty(s, <Gauge size={22} />, 'Nobody yet', 'Fills in as scored results are locked.') : (
         <>
-          <p className={cn('px-4 pt-3', MUTED)}>Average {label} per match: each player's total divided by the matches they played, so it shows who did the most each time out. Players with {minMatches}+ matches (half the most played).</p>
+          <p className={cn('px-4 pt-3', MUTED)}>Average {label} per match: each player's total divided by the matches they played, so it shows who did the most each time out. A match only counts when the player is proven to have played it: named on the team sheet, or credited with an action of their own. Players with {minMatches}+ matches (half the most played).</p>
           {/* Out of flow, so the card takes its neighbour's height and the list scrolls inside it. */}
           <div className="relative min-h-[30rem] flex-1">
             <div className="absolute inset-0 overflow-y-auto overscroll-contain p-4">

@@ -737,9 +737,12 @@ export function makeFixturesRouter(prisma: Prisma): Router {
         })));
     }
 
+    // Organisers of this sport may add a player to either squad from the console; an official may not.
+    const sportId = tdx?.tournament_sports?.sport_id;
+    const can_add_players = !!champId && (!!req.user!.isSuperAdmin || await guards.managesSport(req.user!.id, champId, sportId));
     res.json({
       ...fixture, point_scheme: rule?.scheme ?? null, ranking_points, ranking_participation, ranking_best_only,
-      scoring_formats, event_entrants, event_disciplines,
+      scoring_formats, event_entrants, event_disciplines, can_add_players,
     });
   }));
 
