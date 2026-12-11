@@ -188,7 +188,7 @@ export function MyChampionshipsPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-slate-500 dark:text-slate-400">Everything you are playing in, hosting, or have finished.</p>
         <div className="flex flex-wrap gap-2">
-          <Link to="/host" className={PILL_TEAL}><Plus size={14} aria-hidden />Create event</Link>
+          <Link to="/championships/new" className={PILL_TEAL}><Plus size={14} aria-hidden />Create event</Link>
           <Link to="/discover" className={PILL_GHOST}><Compass size={14} aria-hidden />Find events</Link>
         </div>
       </div>

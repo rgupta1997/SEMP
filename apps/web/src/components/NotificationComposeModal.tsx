@@ -18,14 +18,15 @@ import { notificationHooks } from '../lib/notification';
 import type { PostableEvent } from '../lib/notifications';
 
 import {
-  Button,
   Field,
   Input,
   Modal,
   Spinner,
-  Textarea,
   toast,
 } from './ui';
+import { MODAL_BTN_GHOST, MODAL_BTN_PRIMARY } from '../features/organization/ModalParts';
+import { MODAL_FIELD_PILL, MODAL_TEXTAREA } from './ui';
+import { PickSelect } from './PickList';
 
 const AUDIENCE_OPTIONS: {
   value: AudienceRole;
@@ -234,7 +235,8 @@ export function NotificationComposeModal({
       ) : (
         <>
           <Field label="Championship">
-            <select
+            <PickSelect
+              aria-label="Championship"
               value={
                 eventId ||
                 (championships.length === 1
@@ -244,7 +246,6 @@ export function NotificationComposeModal({
               onChange={(e) =>
                 setEventId(e.target.value)
               }
-              className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:outline-none focus:border-brand-500 focus:ring-[3px] focus:ring-brand-500/20 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             >
               {championships.length !== 1 && (
                 <option value="">
@@ -260,7 +261,7 @@ export function NotificationComposeModal({
                   {ev.name}
                 </option>
               ))}
-            </select>
+            </PickSelect>
           </Field>
 
           <Field label="Title">
@@ -271,6 +272,7 @@ export function NotificationComposeModal({
               }
               placeholder="e.g. Schedule update"
               maxLength={200}
+              className={MODAL_FIELD_PILL}
             />
           </Field>
 
@@ -278,13 +280,14 @@ export function NotificationComposeModal({
             label="Message"
             hint="Optional details."
           >
-            <Textarea
+            <textarea
               value={body}
               onChange={(e) =>
                 setBody(e.target.value)
               }
               rows={4}
-              className="w-full"
+              aria-label="Message"
+              className={MODAL_TEXTAREA}
               placeholder="What do you want people to know?"
             />
           </Field>
@@ -367,14 +370,13 @@ export function NotificationComposeModal({
           )}
 
           <div className="mt-5 flex justify-end gap-2">
-            <Button
-              variant="ghost"
+            <button type="button" className={MODAL_BTN_GHOST}
               onClick={onClose}
             >
               Cancel
-            </Button>
+            </button>
 
-            <Button
+            <button type="button" className={MODAL_BTN_PRIMARY}
               disabled={
                 busy ||
                 sendNotification.isPending
@@ -385,7 +387,7 @@ export function NotificationComposeModal({
                 sendNotification.isPending
                 ? 'Sending…'
                 : 'Send'}
-            </Button>
+            </button>
           </div>
         </>
       )}

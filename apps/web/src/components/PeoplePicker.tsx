@@ -2,7 +2,8 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '../lib/api';
 import { useApi } from '../lib/hooks';
-import { Avatar, Badge, Button, Checkbox, Modal, SearchInput, Spinner, toast } from './ui';
+import { Avatar, Badge, Checkbox, Modal, SearchInput, Spinner, toast } from './ui';
+import { MODAL_BTN_GHOST, MODAL_BTN_PRIMARY } from '../features/organization/ModalParts';
 
 interface User { id: string; name: string; email: string; phone?: string | null }
 
@@ -113,12 +114,12 @@ export function PeoplePicker({ title, subtitle, excludeUserIds, assignedUserIds,
       )}
     >
       {roleControl}
-      <SearchInput value={search} onChange={setSearch} placeholder="Search by phone…" className="w-full" />
+      <SearchInput pill value={search} onChange={setSearch} placeholder="Search by phone…" className="w-full" />
 
       {canInvite && (
-        <div className="mt-2 flex items-center justify-between gap-3 rounded-lg bg-brand-50 px-3 py-2 dark:bg-brand-500/10">
+        <div className="mt-2 flex items-center justify-between gap-3 rounded-2xl bg-brand-50 px-3 py-2 dark:bg-brand-500/10">
           <span className="text-sm text-slate-600 dark:text-slate-300">No user with <b>{search.trim()}</b>. Invite them to join?</span>
-          <Button size="sm" disabled={busy} onClick={sendInvite}>Invite to join</Button>
+          <button type="button" className={MODAL_BTN_PRIMARY} disabled={busy} onClick={sendInvite}>Invite to join</button>
         </div>
       )}
       {invited.length > 0 && (
@@ -127,7 +128,7 @@ export function PeoplePicker({ title, subtitle, excludeUserIds, assignedUserIds,
         </p>
       )}
 
-      <div className="mt-3 max-h-72 overflow-auto rounded-xl border border-slate-200 dark:border-slate-800">
+      <div className="mt-3 max-h-72 overflow-auto rounded-2xl border border-slate-200 dark:border-slate-800">
         {isFetching && matches.length === 0 ? (
           <div className="grid h-20 place-items-center"><Spinner /></div>
         ) : matches.length === 0 ? (
@@ -150,12 +151,10 @@ export function PeoplePicker({ title, subtitle, excludeUserIds, assignedUserIds,
         })}
       </div>
 
-      <div className="mt-4 flex items-center justify-between">
-        <span className="text-sm text-slate-500 dark:text-slate-400">{selected.size} selected</span>
-        <div className="flex gap-2">
-          <Button variant="ghost" onClick={onClose}>Done</Button>
-          <Button onClick={confirm} disabled={selected.size === 0 || busy}>{busy ? 'Adding…' : `Add ${selected.size || ''}`}</Button>
-        </div>
+      <div className="mt-4 flex items-center gap-2">
+        <span className="mr-auto text-xs font-semibold text-slate-500 dark:text-slate-400">{selected.size} selected</span>
+        <button type="button" className={MODAL_BTN_GHOST} onClick={onClose}>Done</button>
+        <button type="button" className={MODAL_BTN_PRIMARY} onClick={confirm} disabled={selected.size === 0 || busy}>{busy ? 'Adding…' : `Add ${selected.size || ''}`}</button>
       </div>
     </Modal>
   );

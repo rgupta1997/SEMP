@@ -7,7 +7,7 @@ import {
 import { api } from '../lib/api';
 import { useApi, useApiMutation } from '../lib/hooks';
 import { MatchPointsFields, TiebreakerPicker } from './TiebreakerPicker';
-import { Button, Card, Checkbox, cn, Input, PILL_INPUT, PILL_PICK, Spinner, toast } from './ui';
+import { Button, Card, Checkbox, cn, confirmDialog, Input, PILL_INPUT, PILL_PICK, Spinner, toast } from './ui';
 import { PickList } from './PickList';
 import {
   PRESETS, bracketRounds, canBranch, fillPools, fromStageNode, isPooled, isPow2, listStages, nameTeams, newBranch, newGroup, newKnockout,
@@ -554,6 +554,48 @@ function KnockoutRoundNames({ node, onChange, entrants }: { node: PooledDraft; o
   );
 }
 
+// Starting values when switched on: 0, 2, 4... per round, and a clear jump for winning the pool.
+const REACH_STEP = 2;
+const defaultReach = (rounds: number) => ({ rounds: Array.from({ length: rounds }, (_, r) => r * REACH_STEP), winner: (rounds + 1) * REACH_STEP });
+
+function PoolReachPoints({ node, onChange, entrants }: { node: PooledDraft; onChange: (n: KnockoutDraft) => void; entrants: TokenEntrant[] }) {
+  const { roundCount, nameOf } = roundNaming(node, entrants);
+  const reach = node.reachPoints;
+  const setRound = (round: number, value: number) => {
+    const rounds = Array.from({ length: Math.max(roundCount, reach!.rounds.length) }, (_, r) => reach!.rounds[r] ?? 0);
+    rounds[round] = value;
+    onChange({ ...node, reachPoints: { ...reach!, rounds } });
+  };
+  return (
+    <div className="space-y-2" data-qa="pool-reach">
+      <Caption>Points for this stage</Caption>
+      <CheckRow checked={!!reach} onChange={(on) => onChange({ ...node, reachPoints: on ? defaultReach(roundCount) : null })} label="Score by the furthest round reached" />
+      {!reach ? (
+        <p className="text-xs text-slate-400 dark:text-slate-500">Off: pool matches count like any other match in the Point System.</p>
+      ) : roundCount === 0 ? (
+        <p className="text-xs text-slate-400 dark:text-slate-500">Points per round can be set once the pools have teams.</p>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            {Array.from({ length: roundCount }, (_, r) => (
+              <WizField key={r} label={`Reached ${nameOf(r)}`}>
+                <NumberInput min={0} value={reach.rounds[r] ?? 0} onChange={(n) => setRound(r, n)} ariaLabel={`Points for reaching ${nameOf(r)}`} qa={`pool-reach-${r + 1}`} />
+              </WizField>
+            ))}
+            <WizField label="Won the pool">
+              <NumberInput min={0} value={reach.winner} onChange={(n) => onChange({ ...node, reachPoints: { ...reach, winner: n } })} ariaLabel="Points for winning the pool" qa="pool-reach-winner" />
+            </WizField>
+          </div>
+          <p className="text-xs text-slate-400 dark:text-slate-500">
+            A team gets the points of the furthest round it reaches, not points per win, so a team that joins in a later round gets that round's points once it plays.
+            These replace match points for this stage; with Placings, the final stage's placing is added on top.
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Who goes through: a stage's branches, as sentences
 // ---------------------------------------------------------------------------
@@ -667,7 +709,7 @@ function StageStep({ stage, stages, index, onChange, onRename, onOpen, manualPla
   const issue = validateNode(isPooled(node) ? autoPlaceTree(node, stage.entrants) : node, stage.entrants, stage.name, false);
   const advanced = node.type === 'group'
     ? <><RankingOptions node={node} onChange={onChange} />{manualPlacement}</>
-    : isPooled(node) ? <KnockoutRoundNames node={node} onChange={onChange} entrants={stage.entrants} />
+    : isPooled(node) ? <><KnockoutRoundNames node={node} onChange={onChange} entrants={stage.entrants} /><PoolReachPoints node={node} onChange={onChange} entrants={stage.entrants} /></>
       : stage.entrants.length >= 2 ? <BracketPairings node={node} onChange={onChange} entrants={stage.entrants} /> : null;
 
   return (
@@ -704,7 +746,7 @@ function StageStep({ stage, stages, index, onChange, onRename, onOpen, manualPla
 
       {canBranch(node) && <WhoGoesThrough stage={stage} stages={stages} onChange={onChange} onOpen={onOpen} />}
 
-      {advanced && <MoreOptions summary={node.type === 'group' ? rankingSummary(node, sport, entryType) : isPooled(node) ? 'Round names' : 'First-round pairings'}>{advanced}</MoreOptions>}
+      {advanced && <MoreOptions summary={node.type === 'group' ? rankingSummary(node, sport, entryType) : isPooled(node) ? (node.reachPoints ? 'Round names, points by round reached' : 'Round names, points') : 'First-round pairings'}>{advanced}</MoreOptions>}
 
       {issue && <p className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-300" data-qa="stage-issue">To fix: {issue.replace(`${stage.name}: `, '').replace(`${stage.name}, `, '')}</p>}
     </div>
@@ -935,6 +977,37 @@ export function StageConfigWizard({ tournamentDisciplineId, onGenerated }: { tou
     () => { toast.success('Draw generated'); onGenerated(); },
   );
 
+  // Points per round reached can be saved on their own: fixtures and results stay as they are.
+  const reachOf = (n: StageNodeDraft) => JSON.stringify(listStages(n, rootEntrants).map((s) => (isPooled(s.node) ? s.node.reachPoints : null)));
+  const hasPoolStage = stages.some((s) => isPooled(s.node));
+  const pointsChanged = !!saved && reachOf(root) !== reachOf(saved);
+  const savePoints = useApiMutation(
+    (body: any) => api('PUT', `/tournament-disciplines/${tournamentDisciplineId}/stage-points`, body),
+    [`/tournament-disciplines/${tournamentDisciplineId}`],
+    () => { toast.success('Points saved. Fixtures and results are unchanged.'); setSaved(root); },
+  );
+  const [checkingPoints, setCheckingPoints] = useState(false);
+  // Played matches get the new points too, which changes the standings: ask first.
+  const saveOnlyPoints = async () => {
+    setError(null);
+    const config = { root: toStageNode(root) };
+    setCheckingPoints(true);
+    let played = 0;
+    try { played = (await api<{ played: number }>('PUT', `/tournament-disciplines/${tournamentDisciplineId}/stage-points`, { config, dry_run: true })).played; }
+    catch (e: any) { setError(e.message); return; }
+    finally { setCheckingPoints(false); }
+    if (played > 0) {
+      const ok = await confirmDialog({
+        title: 'Change points for matches already played?',
+        message: `${played} ${played === 1 ? 'match' : 'matches'} in this stage ${played === 1 ? 'is' : 'are'} already played. The new points apply to ${played === 1 ? 'it' : 'them'} too, so team totals and the standings will change for teams that have already played. You can change the points back later.`,
+        confirmLabel: 'Change points and standings',
+        tone: 'danger',
+      });
+      if (!ok) return;
+    }
+    savePoints.mutate({ config, confirm_played: played > 0 }, { onError: (e: any) => setError(e.message) });
+  };
+
   const submit = () => {
     setError(null);
     const err = validateNode(planned, rootEntrants, rootStageName(planned));
@@ -963,7 +1036,7 @@ export function StageConfigWizard({ tournamentDisciplineId, onGenerated }: { tou
         <Stepper labels={labels} current={current} onGo={(i) => (chosen || i === 0 ? go(i) : undefined)} warn={warn} />
         {saved && current > 0 && (
           <p className="rounded-lg bg-brand-50 px-3 py-2 text-xs text-slate-600 dark:bg-brand-500/10 dark:text-slate-300" data-qa="stage-config-loaded">
-            Showing your last setup. Change what you need and generate again.
+            Showing your last setup. Change what you need and generate again{hasPoolStage ? ', or change only the points per round and save them on their own' : ''}.
           </p>
         )}
 
@@ -978,6 +1051,12 @@ export function StageConfigWizard({ tournamentDisciplineId, onGenerated }: { tou
         {error && <p className="text-sm text-rose-600 dark:text-rose-400" data-qa="wizard-error">{error}</p>}
         <div className="flex items-center justify-between gap-3 border-t border-slate-100 pt-4 dark:border-slate-800">
           <Button variant="outline" onClick={() => go(current - 1)} disabled={current === 0} data-qa="wizard-back"><ArrowLeft size={14} /> Back</Button>
+          {pointsChanged && (
+            <Button variant="outline" className="ml-auto" disabled={savePoints.isPending || checkingPoints} data-qa="wizard-save-points"
+              title="Saves only the points per round reached. Fixtures and results are kept." onClick={saveOnlyPoints}>
+              {savePoints.isPending || checkingPoints ? 'Saving…' : 'Save points only'}
+            </Button>
+          )}
           {current < reviewIndex
             ? <Button onClick={() => go(current + 1)} disabled={!chosen} data-qa="wizard-next">{current === reviewIndex - 1 ? 'Review' : 'Next'} <ArrowRight size={14} /></Button>
             : <Button onClick={submit} disabled={generateAll.isPending || issues.some(Boolean)} data-qa="wizard-generate">{generateAll.isPending ? 'Generating…' : 'Generate all stages'}</Button>}

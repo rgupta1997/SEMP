@@ -3,7 +3,10 @@ import { racquetInsights, type InsightInput } from './insights.js';
 import { presetByKey } from './racquet-presets.js';
 import type { RallyEvent, RallyLog } from './rally-kernel.js';
 import type { Side } from './scoring-rules.js';
-import { deriveRacquetStats } from './stat-registry.js';
+import { deriveRacquetStats as deriveFromLog } from './stat-registry.js';
+
+// These logs carry no tap times; the fold's maths is what is under test, so their point order counts as real.
+const deriveRacquetStats = (...a: Parameters<typeof deriveFromLog>) => deriveFromLog(a[0], a[1], { orderTrusted: true, ...a[2] });
 
 const ittf = presetByKey('ittf_bo5_11')!;
 const pts = (side: Side, n: number): RallyLog => Array.from({ length: n }, () => ({ t: 'point', side }) as RallyEvent);

@@ -1,13 +1,13 @@
 import {
   KNOCKOUT_ROUND, comparePlayOrder, DEFAULT_RANKING_RULE, DEFAULT_STANDINGS_RULE, EVENT_TITLE_GROUP, TITLE_GROUP_LABEL, chessStandingsRule, formatPoints, groupRankingFor, inheritRanking,
-  isCalledDraw, isChessSport, isNoPointsDraw, isNoResult, walkoverCountsOf, isRankingFormatName, isRankingSport, readTieResolutions, SPORT_TITLES_SCOPE, eventTitleIn, groupsForTitle, sportTitlesSchema, stageConfigSchema, standingsRuleSchema, titlePlacingFor,
+  eventLocalDay, isCalledDraw, isChessSport, isNoPointsDraw, isNoResult, walkoverCountsOf, isRankingFormatName, isRankingSport, readTieResolutions, SPORT_TITLES_SCOPE, eventTitleIn, groupsForTitle, sportTitlesSchema, stageConfigSchema, standingsRuleSchema, titlePlacingFor,
   type SportTitlesConfig, type StandingsRule,
   type StandingsAggScope, type StandingsScheme, type StandingsTiebreaker,
 } from '@semp/shared';
 import type { Db, Prisma } from '../../infra/prisma.js';
-import { contingentKey, isKhoKhoFormat, khoMatchAdt, parseStoredFormat, poolTieTotalsOf, rallyPointsOf, readRallyLog, type ContingentRef } from '@semp/shared';
-import { assignStageSequence, inPlacingStage, placingStageSequences } from '../fixtures/domain/stage-tree.js';
-import { SCORED_STATUSES, accumulate, drawContext, levelOn, rankBy, runScheme, shareRanks, type EntityTally, type SchemeContext, type SchemeFixture } from './domain/schemes.js';
+import { contingentKey, numberPoolMatches, planKnockoutPool, isKhoKhoFormat, khoMatchAdt, parseStoredFormat, poolTieTotalsOf, rallyPointsOf, readRallyLog, type ContingentRef } from '@semp/shared';
+import { assignStageSequence, inPlacingStage, placingStageSequences, type AssignedStageTree } from '../fixtures/domain/stage-tree.js';
+import { SCORED_STATUSES, accumulate, drawContext, levelOn, rankBy, runScheme, shareRanks, type EntityTally, type PoolReach, type SchemeContext, type SchemeFixture } from './domain/schemes.js';
 import { convertEventTotals, type EventTotal } from './domain/event-conversion.js';
 
 // One accumulator bucket = one standings table (a scope + scope_id pair).
@@ -186,8 +186,25 @@ export function schemeInput(
   };
   return {
     fixtures: all.filter((f) => SCORED_STATUSES.includes(f.status)),
-    ctx: drawContext(all, rankingFor, readTieResolutions(formatConfig), placingStageSequences(tree)),
+    ctx: { ...drawContext(all, rankingFor, readTieResolutions(formatConfig), placingStageSequences(tree)), poolReach: poolReachOf(tree) },
   };
+}
+
+// Knockout pool stages scored by round reached: each match's round, by bracket position, as generated.
+export function poolReachOf(tree: AssignedStageTree | null): Map<number, PoolReach> {
+  const out = new Map<number, PoolReach>();
+  for (const stage of tree?.stages ?? []) {
+    const node = stage.node;
+    if (node.type !== 'knockout' || !node.pools?.length || !node.reachPoints) continue;
+    const plans = node.pools.map((p) => planKnockoutPool(p.entrants));
+    const positions = numberPoolMatches(plans);
+    const roundAt: PoolReach['roundAt'] = new Map();
+    plans.forEach((plan, i) => plan.rounds.forEach((matches, r) => matches.forEach((_, m) => {
+      roundAt.set(positions[i][r][m], { round: r, last: r === plan.rounds.length - 1 });
+    })));
+    out.set(stage.sequence, { rounds: node.reachPoints.rounds, winner: node.reachPoints.winner, roundAt });
+  }
+  return out;
 }
 
 // Count completed matches in a scope (championship / tournament / sport). Each fixture is
@@ -216,6 +233,8 @@ export async function countCompletedMatches(
 
 interface EventFixtureRow {
   live_state: unknown;
+  scheduled_at: Date | null;
+  locked_at: Date | null;
   tournament_discipline_id: string;
   tournament_disciplines: {
     discipline_id: string | null; format_id: string | null;
@@ -226,6 +245,8 @@ interface EventFixtureRow {
 
 const EVENT_FIXTURE_SELECT = {
   live_state: true,
+  scheduled_at: true,
+  locked_at: true,
   tournament_discipline_id: true,
   tournament_disciplines: {
     select: {
@@ -304,30 +325,16 @@ function eventContributions(
   return { contributions, groups };
 }
 
-// Rebuild every standings table for a championship from its completed fixtures.
-// Aggregates by CONTINGENT at three scopes (championship / tournament / sport), each
-// draw scored by its resolved rule. Idempotent: wipes and re-inserts in one
-// transaction.
-//
-// The contingent is the team's unit when it has one and its organisation otherwise.
-// In an inter-organisation championship every team's unit is null, so the key IS the
-// organisation id and this behaves exactly as it did before intra events existed -
-// which is why the whole feature needed no change to the ranking maths.
-export async function recomputeStandings(prisma: Db, championshipId: string): Promise<void> {
+const PENDING_STATUSES = new Set(['scheduled', 'live', 'postponed']);
+/** The match day a fixture counts on, in the event's time zone: scheduled, else locked. */
+const playedDay = (f: { scheduled_at: Date | null; locked_at: Date | null }) => {
+  const d = f.scheduled_at ?? f.locked_at;
+  return d ? eventLocalDay(d) : null;
+};
+
+/** Everything a standings rebuild reads, loaded once so it can be scored as of any match day. */
+async function loadStandingsInput(prisma: Db, championshipId: string) {
   const index = await loadRuleIndex(prisma, championshipId);
-  const { defaultRule } = index;
-
-  // Draws that still have an unplayed fixture - used to decide whether a discipline
-  // is concluded (the medal scheme's position points are withheld until it is).
-  const pending = await prisma.fixtures.groupBy({
-    by: ['tournament_discipline_id'],
-    where: {
-      status: { in: ['scheduled', 'live', 'postponed'] },
-      tournament_disciplines: { tournament_sports: { tournaments: { championship_id: championshipId } } },
-    },
-  });
-  const drawsWithPending = new Set(pending.map((p) => p.tournament_discipline_id));
-
   // Every draw in the championship with all its fixtures + each side's org. Unplayed
   // fixtures only feed the draw context (who is in the knockout, are the groups done).
   const draws = await prisma.tournament_disciplines.findMany({
@@ -342,13 +349,35 @@ export async function recomputeStandings(prisma: Db, championshipId: string): Pr
       fixtures: {
         select: {
           ...DRAW_FIXTURE_FIELDS,
+          scheduled_at: true, locked_at: true,
           teams_fixtures_home_team_idToteams: { select: { organization_id: true, org_unit_id: true } },
           teams_fixtures_away_team_idToteams: { select: { organization_id: true, org_unit_id: true } },
         },
       },
     },
   });
+  // Multi-competitor ranking events are scored in place, so live ones count too.
+  const eventFixtures = await prisma.fixtures.findMany({
+    where: {
+      status: { in: ['live', 'completed'] },
+      tournament_disciplines: { tournament_sports: { tournaments: { championship_id: championshipId } } },
+    },
+    select: EVENT_FIXTURE_SELECT,
+  }) as EventFixtureRow[];
+  const adjustments = await prisma.standings_adjustments.findMany({ where: { championship_id: championshipId } });
+  return { index, draws, eventFixtures, adjustments };
+}
+type StandingsInput = Awaited<ReturnType<typeof loadStandingsInput>>;
 
+// Score every table from loaded input. With `asOf` (an event-local yyyy-mm-dd), only
+// results from that day or earlier count; later fixtures are treated as still to play.
+function scoreStandings(input: StandingsInput, asOf?: string) {
+  const { index, draws } = input;
+  const after = (f: { scheduled_at: Date | null; locked_at: Date | null }) => {
+    if (!asOf) return false;
+    const day = playedDay(f);
+    return !day || day > asOf;
+  };
   const buckets = new Map<string, Bucket>();
 
   // Contingent key -> the pair it stands for. The scheme layer works in opaque keys,
@@ -378,7 +407,11 @@ export async function recomputeStandings(prisma: Db, championshipId: string): Pr
     drawScopes.set(d.id, { tournament_id: ts.tournament_id, sport_id: ts.sport_id });
     if (d.fixtures.length === 0) continue;
     const rule = ruleFromIndex(index, d.discipline_id, d.format_id ?? ts.format_id, ts.sports?.name, d.disciplines?.entry_type);
-    const all = d.fixtures.map((f) => toSchemeFixture(f, keyOf(f.teams_fixtures_home_team_idToteams), keyOf(f.teams_fixtures_away_team_idToteams)));
+    // A result after the cut-off day is a match still to play.
+    const asAt = d.fixtures.map((f) => (after(f) && !PENDING_STATUSES.has(f.status)
+      ? { ...f, status: 'scheduled', winner_team_id: null, home_score: null, away_score: null, live_state: null }
+      : f));
+    const all = asAt.map((f) => toSchemeFixture(f, keyOf(f.teams_fixtures_home_team_idToteams), keyOf(f.teams_fixtures_away_team_idToteams)));
     const { fixtures, ctx } = schemeInput(d.format_config, ts.sports?.name, rule, all);
     if (fixtures.length === 0) continue;
 
@@ -386,7 +419,7 @@ export async function recomputeStandings(prisma: Db, championshipId: string): Pr
     // remain to be played. This now gates only the (legacy) medal scheme's positions;
     // the placement scheme accrues its floors live, round by round.
     const hasCompletedFinal = fixtures.some((f) => f.round === KNOCKOUT_ROUND.final && f.winner_team_id && inPlacingStage(ctx.placingStages, f.stage_sequence));
-    const decided = hasCompletedFinal || !drawsWithPending.has(d.id);
+    const decided = hasCompletedFinal || !asAt.some((f) => PENDING_STATUSES.has(f.status));
 
     const tallies = runScheme(fixtures, rule, decided, ctx);
     if (tallies.length === 0) continue;
@@ -401,14 +434,7 @@ export async function recomputeStandings(prisma: Db, championshipId: string): Pr
   // per-org contribution (points + gold/silver/bronze) under live_state.eventStandings,
   // written by the event consoles. An event is scored in place (not "won"), so we read
   // live + completed and fold each org's contribution into the same buckets.
-  const eventFixtures = await prisma.fixtures.findMany({
-    where: {
-      status: { in: ['live', 'completed'] },
-      tournament_disciplines: { tournament_sports: { tournaments: { championship_id: championshipId } } },
-    },
-    select: EVENT_FIXTURE_SELECT,
-  });
-  const events = eventContributions(eventFixtures as EventFixtureRow[], index, keyOf);
+  const events = eventContributions(input.eventFixtures.filter((f) => !after(f)), index, keyOf);
   for (const c of events.contributions) {
     const ts = c.fixture.tournament_disciplines!.tournament_sports;
     // A converted sport keeps its medals but scores its title placings instead, its own table
@@ -425,7 +451,8 @@ export async function recomputeStandings(prisma: Db, championshipId: string): Pr
   }
 
   // ---- Organiser adjustments (deductions, forfeits, OC decisions) ----
-  for (const a of await prisma.standings_adjustments.findMany({ where: { championship_id: championshipId } })) {
+  for (const a of input.adjustments) {
+    if (asOf && eventLocalDay(a.created_at) > asOf) continue;
     const key = keyOf({ organization_id: a.organization_id, org_unit_id: a.org_unit_id });
     if (!key) continue;
     const tally: EntityTally = { entity_id: key, played: 0, won: 0, drawn: 0, lost: 0, points: a.points, gf: 0, ga: 0, wo: 0, detail: { adjustment: a.points } };
@@ -436,6 +463,35 @@ export async function recomputeStandings(prisma: Db, championshipId: string): Pr
       accumulate(ensureBucket('sport', scope.sport_id).rows, [tally]);
     }
   }
+  return { buckets, refs, events };
+}
+
+/**
+ * Championship points per contingent after each given match day (event-local yyyy-mm-dd,
+ * ascending). The last day counts everything, so it always equals the points table.
+ */
+export async function championshipPointsByDay(prisma: Db, championshipId: string, days: string[]): Promise<Array<Record<string, number>>> {
+  if (!days.length) return [];
+  const input = await loadStandingsInput(prisma, championshipId);
+  return days.map((day, i) => {
+    const rows = scoreStandings(input, i === days.length - 1 ? undefined : day).buckets.get(bucketKey('championship', null))?.rows;
+    return Object.fromEntries([...(rows?.values() ?? [])].map((r) => [r.entity_id, Math.round(r.points * 100) / 100]));
+  });
+}
+
+// Rebuild every standings table for a championship from its completed fixtures.
+// Aggregates by CONTINGENT at three scopes (championship / tournament / sport), each
+// draw scored by its resolved rule. Idempotent: wipes and re-inserts in one
+// transaction.
+//
+// The contingent is the team's unit when it has one and its organisation otherwise.
+// In an inter-organisation championship every team's unit is null, so the key IS the
+// organisation id and this behaves exactly as it did before intra events existed -
+// which is why the whole feature needed no change to the ranking maths.
+export async function recomputeStandings(prisma: Db, championshipId: string): Promise<void> {
+  const input = await loadStandingsInput(prisma, championshipId);
+  const { defaultRule } = input.index;
+  const { buckets, refs, events } = scoreStandings(input);
 
   // Rank each scope by the championship default's tiebreakers (a single, predictable
   // ordering across mixed-scheme scopes), then flatten to rows for insertion.
@@ -651,7 +707,9 @@ export async function readStandingsBreakdown(
         else result = 'lost';
         // Per-match points only exist for the per-match schemes; placement/medal points
         // are earned at the draw level (stage reached / final rank), shown via `detail`.
-        if (rule.scheme === 'league_points') points = result === 'won' ? rule.win : result === 'drawn' ? (isNoPointsDraw(f.live_state) ? 0 : rule.draw) : rule.loss;
+        // A pool stage scored by round reached has no per-match points.
+        if (rule.scheme === 'league_points' && ctx.poolReach?.has(f.stage_sequence ?? 1)) points = null;
+        else if (rule.scheme === 'league_points') points = result === 'won' ? rule.win : result === 'drawn' ? (isNoPointsDraw(f.live_state) ? 0 : rule.draw) : rule.loss;
         else if (rule.scheme === 'custom') { const cp = (f.live_state as any)?.custom_points ?? null; const v = isHome ? cp?.home : cp?.away; points = typeof v === 'number' ? v : null; }
       }
       matches.push({ round: f.round, opponent, result, score, points });

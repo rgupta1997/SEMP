@@ -4,8 +4,9 @@ import { ARCHIVED_READ_ONLY_MESSAGE } from '@semp/shared';
 import { useEvent } from './EventLayout';
 import { api } from '../../lib/api';
 import { useApi, useApiMutation, fmtDate } from '../../lib/hooks';
-import { Avatar, Button, cn, confirmDialog, Modal, toast } from '../../components/ui';
+import { Avatar, cn, confirmDialog, Modal, toast } from '../../components/ui';
 import { useUrlState } from '../../components/primitives';
+import { MODAL_LABEL, ModalFooter } from '../../features/organization/ModalParts';
 import { Contact, CrewEmpty, CrewHead, CrewPanel, IconAction } from '../../components/CrewPanel';
 import { PillButton, SportChips, SportsDecor, TeamSkeleton, ViewTabs } from '../../features/schedule/ScheduleParts';
 import { useAuth } from '../../lib/auth';
@@ -41,7 +42,7 @@ function SportScopePicker({ sports, value, onChange, allowAll }:
   const toggle = (id: string) => onChange(value.includes(id) ? value.filter((v) => v !== id) : [...value, id]);
   return (
     <div className="mb-3 space-y-2">
-      <div className="text-sm font-medium text-slate-700 dark:text-slate-200">Sports they organise</div>
+      <div className={MODAL_LABEL}>Sports they organise</div>
       <div className="flex flex-wrap gap-2">
         {allowAll && (
           <button type="button" onClick={() => onChange([])} aria-pressed={all} className={`${CHIP} ${all ? CHIP_ON : CHIP_OFF}`}>
@@ -102,16 +103,11 @@ function EditSportsModal({ eventId, row, sports, allowAll, onClose }:
       title={`Sports for ${row.users_user_championship_roles_user_idTousers?.name ?? 'organiser'}`}
       onClose={onClose}
       footer={(
-        <>
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button
-            disabled={save.isPending || (!allowAll && sportIds.length === 0)}
-            onClick={async () => {
-              try { await save.mutateAsync(undefined); toast.success('Sports updated'); onClose(); }
-              catch (e: any) { toast.error(e.message); }
-            }}
-          >Save</Button>
-        </>
+        <ModalFooter onCancel={onClose} confirmLabel="Save" busy={save.isPending} disabled={!allowAll && sportIds.length === 0}
+          onConfirm={async () => {
+            try { await save.mutateAsync(undefined); toast.success('Sports updated'); onClose(); }
+            catch (e: any) { toast.error(e.message); }
+          }} />
       )}
     >
       <SportScopePicker sports={sports} value={sportIds} onChange={setSportIds} allowAll={allowAll} />

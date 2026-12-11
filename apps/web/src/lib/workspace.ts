@@ -111,6 +111,7 @@ export const NAV: Record<ContextKind, NavItem[]> = {
     { key: 'schedule', label: 'Schedule', to: '/championships/:id/schedule' },
     { key: 'results', label: 'Results', to: '/championships/:id/results' },
     { key: 'standings', label: 'Standings', to: '/championships/:id/standings' },
+    { key: 'stats', label: 'Stats', to: '/championships/:id/stats' },
     { key: 'communications', label: 'Communications', to: '/championships/:id/communications' },
     { key: 'awards', label: 'Awards', to: '/championships/:id/awards' },
     { key: 'certificates', label: 'Certificates', to: '/championships/:id/certificates' },
@@ -139,6 +140,7 @@ export const NAV: Record<ContextKind, NavItem[]> = {
     { key: 'schedule', label: 'Schedule', to: '/championships/:id/schedule' },
     { key: 'results', label: 'Results', to: '/championships/:id/results' },
     { key: 'standings', label: 'Standings', to: '/championships/:id/standings' },
+    { key: 'stats', label: 'Stats', to: '/championships/:id/stats' },
     { key: 'communications', label: 'Communications', to: '/championships/:id/communications' },
     { key: 'awards', label: 'Awards', to: '/championships/:id/awards' },
     { key: 'certificates', label: 'Certificates', to: '/championships/:id/certificates' },
@@ -167,7 +169,7 @@ export const NAV: Record<ContextKind, NavItem[]> = {
  * viewers until somebody adds it here, which is a missing tab; the other way round
  * is an access bug.
  */
-export const EVENT_VIEW = ['overview', 'participants', 'schedule', 'results', 'standings'];
+export const EVENT_VIEW = ['overview', 'participants', 'schedule', 'results', 'standings', 'stats'];
 
 /**
  * The roles that mean something INSIDE an event.
@@ -232,7 +234,7 @@ export const ROLE_NAV: Record<string, string[] | null> = {
   //
   // The list spans two contexts, because an official stands in two - the event and
   // the match console - and a list written for one of them emptied the other.
-  official: ['overview', 'schedule', 'results', 'standings', 'matchops', 'help'],
+  official: ['overview', 'schedule', 'results', 'standings', 'stats', 'matchops', 'help'],
   // Everyone else involved in an event sees the event, and operates none of it.
   captain: EVENT_VIEW,
   participant: EVENT_VIEW,

@@ -7,7 +7,7 @@ import {
   type BattingRow, type BowlingRow, type EventSpec, type EventState, type FieldingRow,
   type FormatTemplate, type MatchOutcome, type Pairing, type RallyEvent, type RallyLog, type ScoringFormat, type Side,
 } from '@semp/shared';
-import { POWERLIFTING_LIFTS, disciplineResultType, isCalledDraw, matchJerseys, mixesSubEvents, relayCredits, subEventScopeOf, withExtraSubEvents, type ParticipantResult } from '@semp/shared';
+import { MAX_RUBBER_SIDE, ONE_CLASS_SPORTS, POWERLIFTING_LIFTS, appearancesFrom, disciplineResultType, isCalledDraw, matchJerseys, mixesSubEvents, relayCredits, subEventScopeOf, withExtraSubEvents, type ParticipantResult } from '@semp/shared';
 import { Prisma } from '@prisma/client';
 import type { Db } from '../../infra/prisma.js';
 import { writeCategoryLines, type CategoryLineInput } from './category-lines.service.js';
@@ -41,6 +41,7 @@ interface StatFixture {
   live_state: unknown;
   lock_version: number;
   scheduled_at: Date | null;
+  locked_at: Date | null;
   winner_team_id: string | null;
   home_score: number | null;
   away_score: number | null;
@@ -109,7 +110,7 @@ export async function buildPlayerStatRows(
     where: { id: fixtureId },
     select: {
       id: true, round: true, stage_sequence: true, home_team_id: true, away_team_id: true,
-      live_state: true, lock_version: true, scheduled_at: true, winner_team_id: true,
+      live_state: true, lock_version: true, scheduled_at: true, locked_at: true, winner_team_id: true,
       home_score: true, away_score: true,
       tournament_disciplines: {
         select: {
@@ -124,7 +125,8 @@ export async function buildPlayerStatRows(
 
   const sportName = fx.tournament_disciplines?.tournament_sports?.sports?.name ?? null;
   const sportId = fx.tournament_disciplines?.tournament_sports?.sport_id ?? null;
-  const occurred = fx.scheduled_at ?? new Date();
+  // An unscheduled match dates from its lock, so re-processing later never moves it to today.
+  const occurred = fx.scheduled_at ?? fx.locked_at ?? new Date();
 
   // A ranking event has no home/away side, so the two-team machinery below has
   // nothing to attach to - every resolved competitor still gets a bare
@@ -205,7 +207,15 @@ export async function buildPlayerStatRows(
         // `measured`/`podium` are unit-free counts, so unlike `mark` they stay
         // meaningful summed across categories that don't share a unit.
         stats = { mark: best.mark, measured: 1 };
-        if (best.rank != null) { stats.rank = best.rank; if (best.rank <= 3) stats.podium = 1; }
+        if (best.rank != null) stats.rank = best.rank;
+        // Every race counts towards podiums, not just the best one: 1st in one and 3rd in another is 2.
+        const counted = ONE_CLASS_SPORTS.has((sportName ?? '').trim().toLowerCase()) ? [best] : ranked;
+        const places = counted.map((r) => r.rank).filter((r): r is number => r != null && r <= 3);
+        if (places.length) stats.podium = places.length;
+        for (const [n, k] of [[1, 'firsts'], [2, 'seconds'], [3, 'thirds']] as const) {
+          const c = places.filter((r) => r === n).length;
+          if (c) stats[k] = c;
+        }
       }
       // Powerlifting lifts come from the same class as the total (partial lifts with no total still count).
       // A 0 is a failed lift, never a best.
@@ -259,6 +269,9 @@ export async function buildPlayerStatRows(
   const pairing: Pairing = canonical
     ? { A: onSide('A').slice(0, 2), B: onSide('B').slice(0, 2) }
     : { A: onSide('A'), B: onSide('B') };
+  // With no lineup, a racquet squad of three or more gives no proof of who played: the first two
+  // in the list are a guess, so nobody is credited. A side of one or two is the players themselves.
+  const knownSide = (side: Side) => !canonical || onSide(side).length <= MAX_RUBBER_SIDE;
 
   /** Which side won, as the kernel names sides. Null for a draw or no result. */
   const winnerSide = (): Side | null => {
@@ -368,6 +381,9 @@ export async function buildPlayerStatRows(
   }
 
   const outcomeFor = (side: Side) => outcomeForFixture(fx, side);
+  // Team sports: the team sheet and the log say who took the field (the same log the stats read).
+  // A side with no sheet keeps the whole squad.
+  const fielded = canonical ? null : appearancesFrom(sportName, fx.live_state, manualEventsOf(fx.live_state) ?? log);
 
   const rows: PlayerStatRow[] = [];
   for (const p of people) {
@@ -377,7 +393,7 @@ export async function buildPlayerStatRows(
     // for a team sport, "more than one mate" is true for every footballer - so this
     // has to be gated on the sport, or an arbitrary team-mate would be recorded as
     // somebody's doubles partner.
-    const partner = canonical && mates.length > 1
+    const partner = canonical && knownSide(side) && mates.length > 1
       ? (mates.find((m) => m !== p.user_id) ?? null)
       : null;
     rows.push({
@@ -393,14 +409,9 @@ export async function buildPlayerStatRows(
       // labelling eleven players "singles" was simply false.
       position: canonical ? (mates.length > 1 ? 'doubles' : 'singles') : null,
       role: 'player',
-      // A person on the roster who took no part in a RUBBER has not played - without
-      // this every squad member would collect an appearance for a match they
-      // watched, and every per-match average would be wrong.
-      //
-      // For a team sport the team sheet IS the appearance record, because the
-      // platform has no lineup or substitution data to say otherwise. Stated rather
-      // than implied: if lineups arrive later, this is the line that narrows.
-      played: mates.includes(p.user_id),
+      // Racquet: only the named pair played. Team sports: starters, subs who came on (Sub button
+      // or credited with an action) and whoever they replaced; the rest of a sheeted squad did not.
+      played: fielded ? (!fielded.hasSheet[side] || fielded.appeared.has(p.user_id)) : knownSide(side) && mates.includes(p.user_id),
       outcome: outcomeFor(side),
       stats: statOf(p.user_id),
       occurred_on: occurred,

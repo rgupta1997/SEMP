@@ -27,6 +27,8 @@ type FixtureRow = any;
 
 // A match that has happened. A squad place the person no longer holds still counts for these.
 const PLAYED_STATUSES = ['completed', 'walkover'];
+/** Results in the dashboard's Latest form row. */
+const LATEST_FORM_SIZE = 5;
 
 /** A squad place as the history rules read it. */
 interface SquadPlace { team_id: string; is_active: boolean; left_at: Date | null }
@@ -132,7 +134,7 @@ function tally(fixtures: FixtureRow[], myTeamIds: Set<string>) {
 // championships, so a fixture's championship + sport come from its own discipline
 // draw (not the team). Shape matches toMatchSummary so the same MatchRow renders it.
 const matchSelect = {
-  id: true, round: true, status: true, scheduled_at: true,
+  id: true, round: true, status: true, scheduled_at: true, locked_at: true,
   home_team_id: true, away_team_id: true, home_score: true, away_score: true, winner_team_id: true,
   teams_fixtures_home_team_idToteams: { select: { id: true, name: true, short_name: true, organizations: { select: { short_name: true, name: true } } } },
   teams_fixtures_away_team_idToteams: { select: { id: true, name: true, short_name: true, organizations: { select: { short_name: true, name: true } } } },
@@ -622,7 +624,10 @@ export function makeMeRouter(prisma: Prisma): Router {
       .sort((a, b) => (b.start_date?.getTime() ?? 0) - (a.start_date?.getTime() ?? 0));
 
     const { wins, losses, draws } = tally(fixtures, teamIds);
-    const recentRows = fixtures.slice(0, 5);
+    // Latest form is results only, newest played first: an unscheduled match dates from its lock.
+    const playedAt = (f: { scheduled_at: Date | null; locked_at: Date | null }) => (f.scheduled_at ?? f.locked_at)?.getTime() ?? 0;
+    const recentRows = fixtures.filter((f) => PLAYED_STATUSES.includes(f.status))
+      .sort((a, b) => playedAt(b) - playedAt(a)).slice(0, LATEST_FORM_SIZE);
     const [recentPens, recentJerseys] = await Promise.all([loadShootouts(recentRows), loadMyJerseys(recentRows, req.user!.id)]);
     const recent_matches = recentRows.map((f) => ({ ...summariseLean(f, teamIds, recentPens), my_jersey: recentJerseys.get(f.id) ?? null }));
 

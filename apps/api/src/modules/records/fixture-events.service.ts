@@ -1,5 +1,5 @@
 import {
-  canonicalRacquetSport, deriveRacquetStats, diffStats, isReconstructable,
+  canonicalRacquetSport, deriveRacquetStats, diffStats, isLiveScored, isReconstructable,
   parseStoredFormat, playedContests, rallyLogToRows, readFirstServer, readRallyLog, resolveFormat,
   rowsToRallyLog, statSpecFor, type Pairing, type ScoringFormat, type Side,
 } from '@semp/shared';
@@ -286,8 +286,9 @@ export async function verifyPlayerStats(db: Db, fixtureId: string): Promise<Stat
     if (pairing[side].length < 2) pairing[side].push(s.user_id);
   }
 
+  // Rows carry no tap times, so whether the point order was real is read off the scored log.
   const fresh = deriveRacquetStats(format, log, {
-    pairing, firstServer: readFirstServer(fx.live_state),
+    pairing, firstServer: readFirstServer(fx.live_state), orderTrusted: isLiveScored(readRallyLog(fx.live_state)),
   });
   for (const s of stored) {
     const line = fresh.players.find((x) => x.userId === s.user_id);

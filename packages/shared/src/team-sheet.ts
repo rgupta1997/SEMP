@@ -1,4 +1,6 @@
 import { canonicalTeamSport } from './team-presets.js';
+import type { RallyEvent } from './rally-kernel.js';
+import { statSpecFor, type EventTone } from './stat-registry.js';
 
 // ============================================================================
 // The team sheet: who of a squad PLAYS a match, who is on the BENCH, and who sits it
@@ -6,8 +8,8 @@ import { canonicalTeamSport } from './team-presets.js';
 // kicker - offer only the first two, so a 20-strong football squad is not twenty
 // names to scroll past for every goal.
 //
-// Kept in `fixtures.live_state.teamSheet`. It does not change who gets an appearance
-// at lock - that is still the whole squad (a decision, not an oversight).
+// Kept in `fixtures.live_state.teamSheet`. At lock it decides who gets an appearance
+// (see appearancesFrom); a side with no sheet falls back to its whole squad.
 // ============================================================================
 
 export interface SideSheet {
@@ -134,4 +136,31 @@ export function matchdaySquad<P extends { id: string }>(squad: P[], sheet: SideS
   if (!sheet) return squad;
   const byId = new Map(squad.map((p) => [p.id, p]));
   return [...sheet.playing, ...sheet.bench].map((id) => byId.get(id)).filter((p): p is P => !!p);
+}
+
+// Cards can be shown to someone on the bench, so they never prove a player took the field.
+const BENCH_TONES: ReadonlySet<EventTone> = new Set(['warning', 'caution', 'dismissal']);
+
+/**
+ * Who took the field, for the appearance at lock: everyone the sheet ends on as playing
+ * (a sub who came on is swapped in), everyone a substitution took off, and anyone credited
+ * with an action (a sub who scored). `hasSheet` is false for a side with no sheet, or none
+ * naming a player: that side falls back to its whole squad.
+ */
+export function appearancesFrom(sport: string | null | undefined, liveState: unknown, log: readonly RallyEvent[]): {
+  hasSheet: { A: boolean; B: boolean }; appeared: Set<string>;
+} {
+  const sheet = readTeamSheet(liveState);
+  const hasSheet = { A: !!sheet?.A.playing.length, B: !!sheet?.B.playing.length };
+  const appeared = new Set<string>([...(sheet?.A.playing ?? []), ...(sheet?.B.playing ?? [])]);
+  const toneOf = new Map((statSpecFor(sport)?.events ?? []).map((e) => [e.key, e.tone]));
+  for (const ev of log) {
+    if (ev.t === 'sub') { appeared.add(ev.onId); appeared.add(ev.offId); continue; }
+    if (ev.t !== 'point') continue;
+    const tone = ev.kind ? toneOf.get(ev.kind) : undefined;
+    if (tone && BENCH_TONES.has(tone)) continue;
+    if (ev.playerId) appeared.add(ev.playerId);
+    if (ev.secondId) appeared.add(ev.secondId);
+  }
+  return { hasSheet, appeared };
 }

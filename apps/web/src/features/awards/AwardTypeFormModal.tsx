@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react';
 import { AWARD_LEVEL, AWARD_RECIPIENT_KIND } from '@semp/shared';
-import { Button, Checkbox, cn, Field, Input, Modal, SearchInput, Textarea, Toggle, toast } from '../../components/ui';
+import { Checkbox, cn, Field, Input, MODAL_FIELD_PILL, MODAL_TEXTAREA, Modal, SearchInput, Toggle, toast } from '../../components/ui';
 import { codeFromLabel, LEVEL_LABEL, RECIPIENT_LABEL, type AwardType, type AwardTypeBody } from './types';
+import { MODAL_BTN_CHIP, MODAL_BTN_GHOST, MODAL_BTN_PRIMARY } from '../organization/ModalParts';
 
 interface Sport { id: string; name: string }
 
@@ -82,27 +83,27 @@ export function AwardTypeFormModal({ initial, sports, onClose, onSubmit }: {
         <div className="flex w-full flex-wrap items-center justify-between gap-3">
           <span className="text-xs text-slate-500 dark:text-slate-400">{problem ?? ''}</span>
           <div className="flex gap-2">
-            <Button variant="outline" onClick={onClose}>Cancel</Button>
-            <Button onClick={save} disabled={!!problem || saving}>{saving ? 'Saving…' : editing ? 'Save' : 'Create'}</Button>
+            <button type="button" className={MODAL_BTN_GHOST} onClick={onClose}>Cancel</button>
+            <button type="button" className={MODAL_BTN_PRIMARY} onClick={save} disabled={!!problem || saving}>{saving ? 'Saving…' : editing ? 'Save' : 'Create'}</button>
           </div>
         </div>
       )}
     >
       <div className="grid gap-x-4 sm:grid-cols-2">
         <Field label="Name">
-          <Input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Best Raider" maxLength={120} autoFocus />
+          <Input className={MODAL_FIELD_PILL} value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Best Raider" maxLength={120} autoFocus />
         </Field>
         <Field label="Code" hint={editing ? 'Fixed once created - reports group on it' : 'Stable key used by reports'}>
           <Input
             value={effectiveCode}
             disabled={editing}
             onChange={(e) => { setCodeTouched(true); setCode(e.target.value); }}
-            className="font-mono"
+            className={cn(MODAL_FIELD_PILL, 'font-mono')}
           />
         </Field>
       </div>
       <Field label="Description (optional)">
-        <Textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={2} maxLength={500} className="w-full" />
+        <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={2} maxLength={500} aria-label="Description" className={MODAL_TEXTAREA} />
       </Field>
 
       <div className="mb-4">
@@ -138,7 +139,7 @@ export function AwardTypeFormModal({ initial, sports, onClose, onSubmit }: {
         </div>
         <div className="mt-4 flex items-end gap-4 sm:mt-0">
           <Field label="Order" compact>
-            <Input type="number" value={sortOrder} onChange={(e) => setSortOrder(e.target.value)} className="w-24" />
+            <Input type="number" value={sortOrder} onChange={(e) => setSortOrder(e.target.value)} className={cn(MODAL_FIELD_PILL, 'w-24')} />
           </Field>
           <label className="mb-3 flex items-center gap-2 text-sm text-slate-700 dark:text-slate-200">
             <Toggle checked={active} onChange={setActive} /> Active
@@ -161,8 +162,8 @@ export function AwardTypeFormModal({ initial, sports, onClose, onSubmit }: {
           <>
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <SearchInput value={sportQuery} onChange={setSportQuery} placeholder="Find a sport…" className="w-48" />
-              <Button size="sm" variant="ghost" onClick={() => setSportIds(new Set([...sportIds, ...shownSports.map((s) => s.id)]))}>Select shown</Button>
-              <Button size="sm" variant="ghost" onClick={() => setSportIds(new Set())}>Clear</Button>
+              <button type="button" className={MODAL_BTN_CHIP} onClick={() => setSportIds(new Set([...sportIds, ...shownSports.map((s) => s.id)]))}>Select shown</button>
+              <button type="button" className={MODAL_BTN_CHIP} onClick={() => setSportIds(new Set())}>Clear</button>
             </div>
             <div className="mt-2 grid max-h-56 grid-cols-2 gap-1 overflow-y-auto sm:grid-cols-3">
               {shownSports.map((s) => (

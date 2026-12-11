@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { defaultSideSheet, duplicateJerseys, matchJerseys, matchdaySquad, readTeamSheet, sheetOrder, substitute, usualSide } from './team-sheet.js';
+import { appearancesFrom, defaultSideSheet, duplicateJerseys, matchJerseys, matchdaySquad, readTeamSheet, sheetOrder, substitute, usualSide } from './team-sheet.js';
 
 const squad = Array.from({ length: 20 }, (_, i) => ({ id: `p${i + 1}`, name: `Player ${i + 1}`, jersey: i + 1, role: 'player' }));
 
@@ -89,5 +89,45 @@ describe('match shirt numbers', () => {
     expect(duplicateJerseys({ playing: ['a', 'b'], bench: [], jerseys: { a: 5, b: 5 } })).toEqual([5]);
     // Left out of the sheet: their number cannot clash.
     expect(duplicateJerseys({ playing: ['a'], bench: [], jerseys: { a: 5, b: 5 } })).toEqual([]);
+  });
+});
+
+describe('appearancesFrom', () => {
+  const sheet = { teamSheet: { A: { playing: ['a1', 'a2'], bench: ['a3', 'a4', 'a5'] }, B: { playing: ['b1'], bench: ['b2'] } } };
+
+  it('counts the starters, and no one left on the bench', () => {
+    const r = appearancesFrom('Football', sheet, []);
+    expect(r.hasSheet).toEqual({ A: true, B: true });
+    expect([...r.appeared].sort()).toEqual(['a1', 'a2', 'b1']);
+  });
+
+  it('counts a substitute who came on through the Sub button, and the player they replaced', () => {
+    // The sheet ends with the swap applied: a3 on, a2 off.
+    const after = { teamSheet: { ...sheet.teamSheet, A: { playing: ['a1', 'a3'], bench: ['a4', 'a5', 'a2'] } } };
+    const r = appearancesFrom('Football', after, [{ t: 'sub', side: 'A', onId: 'a3', offId: 'a2' }]);
+    expect(r.appeared.has('a2')).toBe(true);
+    expect(r.appeared.has('a3')).toBe(true);
+    expect(r.appeared.has('a4')).toBe(false);
+  });
+
+  it('counts a substitute who scored or assisted', () => {
+    const r = appearancesFrom('Football', sheet, [{ t: 'point', side: 'A', kind: 'goal', playerId: 'a4', secondId: 'a5' }]);
+    expect(r.appeared.has('a4')).toBe(true);
+    expect(r.appeared.has('a5')).toBe(true);
+  });
+
+  it('does not count a card shown to someone on the bench', () => {
+    const r = appearancesFrom('Football', sheet, [
+      { t: 'point', side: 'A', kind: 'yellow', playerId: 'a4' },
+      { t: 'point', side: 'A', kind: 'red', playerId: 'a5' },
+    ]);
+    expect(r.appeared.has('a4')).toBe(false);
+    expect(r.appeared.has('a5')).toBe(false);
+  });
+
+  it('marks a side with no sheet, so the caller falls back to the whole squad', () => {
+    expect(appearancesFrom('Football', {}, []).hasSheet).toEqual({ A: false, B: false });
+    expect(appearancesFrom('Football', { teamSheet: { A: { playing: ['a1'], bench: [] }, B: { playing: [], bench: [] } } }, []).hasSheet)
+      .toEqual({ A: true, B: false });
   });
 });

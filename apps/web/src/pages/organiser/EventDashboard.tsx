@@ -273,17 +273,24 @@ function SetupCard({ state, open, onToggle: toggle }: { state: ReturnType<typeof
                         : isNext ? 'bg-brand-600 text-white' : 'border border-dashed border-slate-300 text-slate-400 dark:border-slate-600')}>
                       {s.done ? <Check size={13} strokeWidth={2.5} aria-hidden /> : i + 1}
                     </span>
-                    <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-black uppercase tracking-wide',
-                      s.done ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
-                        : isNext ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400')}>
-                      {s.done ? 'Done' : isNext ? 'Next up' : 'To do'}
+                    <span className="flex min-w-0 items-center gap-2">
+                      {/* Phones: the action sits up here, saving a line per card. */}
+                      <span className={cn('inline-flex items-center gap-1 truncate text-xs font-bold sm:hidden',
+                        s.done ? 'text-emerald-700 dark:text-emerald-300' : 'text-brand-600 dark:text-brand-300')}>
+                        {s.done ? 'Review' : s.cta.label}<ArrowRight size={13} className="shrink-0" aria-hidden />
+                      </span>
+                      <span className={cn('shrink-0 rounded-full px-2 py-0.5 text-[10px] font-black uppercase tracking-wide',
+                        s.done ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300'
+                          : isNext ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400')}>
+                        {s.done ? 'Done' : isNext ? 'Next up' : 'To do'}
+                      </span>
                     </span>
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block text-sm font-black text-slate-900 dark:text-slate-100">{s.title}</span>
                     <span className="mt-0.5 block text-xs leading-snug text-slate-500 dark:text-slate-400">{s.description}</span>
                   </span>
-                  <span className={cn('inline-flex items-center gap-1 text-xs font-bold',
+                  <span className={cn('inline-flex items-center gap-1 text-xs font-bold max-sm:hidden',
                     s.done ? 'text-emerald-700 dark:text-emerald-300' : 'text-brand-600 dark:text-brand-300')}>
                     {s.done ? 'Review' : s.cta.label}
                     <ArrowRight size={13} className="transition-transform group-hover:translate-x-0.5" aria-hidden />

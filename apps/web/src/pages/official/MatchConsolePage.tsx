@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, Plus, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ArrowLeft, Hourglass, Plus, Trash2, Users, type LucideIcon } from 'lucide-react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../../lib/api';
 import { useApi, useApiMutation, fmtDateTime } from '../../lib/hooks';
+import { MODAL_BTN_CHIP, MODAL_BTN_GHOST } from '../../components/ui';
 import { Button, Card, CardBody, CardHeader, EmptyState, Field, Input, Modal, Select, Spinner, StatusBadge, Textarea, BackButton, cn, confirmDialog, toast } from '../../components/ui';
 import { awayTeam, championshipIdOf, disciplineLabel, eventInfo, eventLabel, homeTeam, orgLabel, orgTitle, isPowerliftingFixture, isSwimmingFixture, sideCodes, sportIdOf, sportName as sportNameOf, teamLabel, teamShort, venueLabel } from './fixtureHelpers';
 import {
@@ -30,6 +31,7 @@ import { ChessResult, EndingChips, chessGamesIn, chessSummary, hydrateChess, typ
 import { CricketDeck } from '../../features/scoring/CricketDeck';
 import { TeamDeck } from '../../features/scoring/TeamDeck';
 import { TeamSheetPanel } from '../../features/scoring/TeamSheetPanel';
+import { AddEventPlayerModal } from '../../components/AddEventPlayerModal';
 import { ManualStatsPanel, attributionError, manualStatSpec, manualTimeline, seedManualEvents, type ManualEvent } from '../../features/scoring/ManualStatsPanel';
 import { matchdaySquad, readTeamSheet, substitute, usualSide, type SheetPerson, type SideSheet, type TeamSheet } from '@semp/shared';
 import { AUTOSAVE_MS, useLiveSave, useSaveStatus, useUnloadGuard, useDraftAutosave } from '../../features/scoring/useLiveSave';
@@ -195,8 +197,10 @@ export function MatchConsolePage() {
         // One line, so the console keeps the screen. Everything the fuller header
         // says is a tap away on the way back out.
         <div className="mb-2 flex shrink-0 items-center gap-2 text-xs">
-          <button type="button" onClick={done}
-            className="font-semibold text-brand-600 hover:underline">← {backLabel}</button>
+          <button type="button" onClick={done} aria-label={`Back to ${backLabel.toLowerCase()}`}
+            className={cn(MODAL_BTN_CHIP, 'shrink-0 bg-white pl-2 text-[13px] text-brand-700 dark:bg-slate-900 dark:text-brand-300')}>
+            <ArrowLeft size={15} aria-hidden />{backLabel}
+          </button>
           <span className="min-w-0 flex-1 truncate text-slate-500 dark:text-slate-400">
             {disciplineLabel(fixture)}{fixture.round ? ` · ${fixture.round}` : ''}
           </span>
@@ -233,33 +237,13 @@ export function MatchConsolePage() {
       )}
 
       {notStarted ? (
-        <Card className="border-amber-200 bg-amber-50/60 dark:border-amber-500/30 dark:bg-amber-500/10">
-          <CardBody className="space-y-3 py-8 text-center">
-            <div className="text-4xl" aria-hidden>⏳</div>
-            <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">This match can’t be recorded yet</h2>
-            <p className="mx-auto max-w-md text-sm text-slate-600 dark:text-slate-300">
-              <b>{eventLabel(fixture)}</b> is {NOT_STARTED_STATUS[champStatus] ?? 'not under way yet'}. A match can only be scored once its championship has started.
-            </p>
-            <p className="mx-auto max-w-md text-sm text-slate-500 dark:text-slate-400">
-              The organiser needs to move the championship to <b>Ongoing</b> (from the championship’s Settings). Once it’s started, reopen this match to record the result.
-            </p>
-            <div className="pt-1"><Button variant="outline" onClick={done}>Back to {backLabel.toLowerCase()}</Button></div>
-          </CardBody>
-        </Card>
+        <BlockedState icon={Hourglass} title="This match can’t be recorded yet" backLabel={backLabel} onBack={done}
+          message={<><b>{eventLabel(fixture)}</b> is {NOT_STARTED_STATUS[champStatus] ?? 'not under way yet'}. A match can only be scored once its championship has started.</>}
+          steps={[<>The organiser moves the championship to <b>Ongoing</b> from its Settings.</>, 'Reopen this match and record the result.']} />
       ) : missingTeams ? (
-        <Card className="border-amber-200 bg-amber-50/60 dark:border-amber-500/30 dark:bg-amber-500/10">
-          <CardBody className="space-y-3 py-8 text-center">
-            <div className="text-4xl" aria-hidden>🆚</div>
-            <h2 className="text-lg font-bold text-slate-900 dark:text-slate-100">Both teams aren’t set yet</h2>
-            <p className="mx-auto max-w-md text-sm text-slate-600 dark:text-slate-300">
-              This match still has a <b>TBD</b> slot - it can’t go live or be scored until both teams are assigned.
-            </p>
-            <p className="mx-auto max-w-md text-sm text-slate-500 dark:text-slate-400">
-              The organiser sets the teams from the championship’s <b>Schedule → Fixtures</b> tab (edit the fixture). Once both sides are in, reopen this match to score it.
-            </p>
-            <div className="pt-1"><Button variant="outline" onClick={done}>Back to {backLabel.toLowerCase()}</Button></div>
-          </CardBody>
-        </Card>
+        <BlockedState icon={Users} title="Both teams aren’t set yet" backLabel={backLabel} onBack={done}
+          message={<>This match still has a <b>TBD</b> slot. It can’t go live or be scored until both teams are assigned.</>}
+          steps={[<>The organiser sets both teams from <b>Schedule → Fixtures</b> (edit the fixture).</>, 'Reopen this match and score it.']} />
       ) : fixture.status === 'walkover' ? (
         // Nothing was played, so there is nothing to score: show the result, not a console.
         <WalkoverResultCard fixture={fixture} onBack={done} backLabel={backLabel} />
@@ -934,6 +918,15 @@ function rosterPeople(team: any): { id: string; name: string; team: string }[] {
     .filter((p: { id?: string }) => !!p.id);
 }
 
+/** The Add player window for one side of this match; reloads the squads when done. */
+function SheetAddPlayer({ fixture, fixtureId, side, onClose }: { fixture: any; fixtureId: string; side: 'A' | 'B'; onClose: () => void }) {
+  const team = side === 'A' ? homeTeam(fixture) : awayTeam(fixture);
+  const eventId = championshipIdOf(fixture);
+  if (!team?.id || !eventId) return null;
+  return <AddEventPlayerModal eventId={eventId} team={{ team_id: team.id, team_name: teamLabel(team) }}
+    refresh={[`/fixtures/${fixtureId}/scoring`]} onClose={onClose} />;
+}
+
 /** A squad as the team sheet reads it - with role and the player's PROFILE shirt number. */
 function sheetSquad(team: any): SheetPerson[] {
   return (team?.team_members ?? [])
@@ -1484,6 +1477,7 @@ function CricketConsole({ fixture, fixtureId, live, invalidate, onDone, onOpenAd
   // The team sheet, kept here and sent with every save (see TeamConsole).
   const [sheet, setSheet] = useState<TeamSheet | null>(() => readTeamSheet(live?.live_state));
   const [editingSheet, setEditingSheet] = useState(false);
+  const [addingSide, setAddingSide] = useState<'A' | 'B' | null>(null);
   const seeded = useRef(false);
   // Every Undo on this match, saved beside the log.
   const [undoTrail, setUndoTrail] = useState<UndoEntry<CricketEvent>[]>(() => readUndoTrail<CricketEvent>(live?.live_state?.undoTrail));
@@ -1579,10 +1573,14 @@ function CricketConsole({ fixture, fixtureId, live, invalidate, onDone, onOpenAd
     );
   };
 
-  const needsSheet = !sheet && log.length === 0 && !locked && hasSquads;
+  // Organisers can fill an empty squad from here, so the sheet still comes first for them.
+  const canAddPlayers = !!fixture.can_add_players && !locked;
+  const needsSheet = !sheet && log.length === 0 && !locked && (hasSquads || canAddPlayers);
   if (needsSheet || editingSheet) {
     return (
+      <>
       <TeamSheetPanel
+        onAddPlayer={canAddPlayers ? setAddingSide : undefined}
         sportName={sport ?? 'Cricket'}
         usual={usual}
         sides={[
@@ -1594,6 +1592,8 @@ function CricketConsole({ fixture, fixtureId, live, invalidate, onDone, onOpenAd
         onCancel={editingSheet ? () => setEditingSheet(false) : undefined}
         disabled={busy}
       />
+      {addingSide && <SheetAddPlayer fixture={fixture} fixtureId={fixtureId} side={addingSide} onClose={() => setAddingSide(null)} />}
+      </>
     );
   }
 
@@ -1605,7 +1605,7 @@ function CricketConsole({ fixture, fixtureId, live, invalidate, onDone, onOpenAd
 
   return (
     <>
-    {!locked && hasSquads && (
+    {!locked && (hasSquads || canAddPlayers) && (
       <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
         <span>
           {sheet
@@ -1866,6 +1866,7 @@ function TeamConsole({ fixture, fixtureId, live, invalidate, onDone }:
   // whole live state and the fetched copy can be a step behind.
   const [sheet, setSheet] = useState<TeamSheet | null>(() => readTeamSheet(live?.live_state));
   const [editingSheet, setEditingSheet] = useState(false);
+  const [addingSide, setAddingSide] = useState<'A' | 'B' | null>(null);
   // Every Undo on this match, saved beside the log; a ref so every save (autosave too) carries the latest.
   const [undoTrail, setUndoTrail] = useState<UndoEntry<RallyEvent>[]>(() => readUndoTrail<RallyEvent>(live?.live_state?.undoTrail));
   const undoTrailRef = useRef(undoTrail);
@@ -2012,10 +2013,14 @@ function TeamConsole({ fixture, fixtureId, live, invalidate, onDone }:
 
   const hasSquads = squads.A.length + squads.B.length > 0;
   // Before the first event of a team sport, the sheet comes first - pre-filled, to change or confirm.
-  const needsSheet = !!usual && !sheet && log.length === 0 && !locked && hasSquads;
+  // Organisers can fill an empty squad from here, so the sheet still comes first for them.
+  const canAddPlayers = !!fixture.can_add_players && !locked;
+  const needsSheet = !!usual && !sheet && log.length === 0 && !locked && (hasSquads || canAddPlayers);
   if (usual && (needsSheet || editingSheet)) {
     return (
+      <>
       <TeamSheetPanel
+        onAddPlayer={canAddPlayers ? setAddingSide : undefined}
         sportName={sport ?? 'This sport'}
         usual={usual}
         sides={[
@@ -2027,10 +2032,12 @@ function TeamConsole({ fixture, fixtureId, live, invalidate, onDone }:
         onCancel={editingSheet ? () => setEditingSheet(false) : undefined}
         disabled={busy}
       />
+      {addingSide && <SheetAddPlayer fixture={fixture} fixtureId={fixtureId} side={addingSide} onClose={() => setAddingSide(null)} />}
+      </>
     );
   }
 
-  const sheetBar = usual && !locked && hasSquads && (
+  const sheetBar = usual && !locked && (hasSquads || canAddPlayers) && (
     <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
       <span>
         {sheet
@@ -4882,5 +4889,44 @@ function CricketManualResult({ fixture, fixtureId, live, invalidate, onDone }:
         </div>
       </CardBody>
     </Card>
+  );
+}
+
+/** Why a match can't be scored yet: amber-topped card, icon tile, the reason, the next steps, a way back.
+ *  Phones: fills the screen below the header, content centred, Back pinned to the bottom. */
+function BlockedState({ icon: Icon, title, message, steps, backLabel, onBack }: {
+  icon: LucideIcon; title: string; message: ReactNode; steps: ReactNode[]; backLabel: string; onBack: () => void;
+}) {
+  return (
+    <section className="relative flex min-h-[calc(100dvh-7.5rem)] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm sm:min-h-0 dark:border-slate-800 dark:bg-slate-900">
+      <span aria-hidden className="absolute inset-x-0 top-0 h-1 bg-amber-400" />
+      <div className="flex flex-1 flex-col items-center justify-center px-5 pt-8 text-center sm:px-8 sm:py-8">
+        <span className="grid h-16 w-16 place-items-center rounded-2xl bg-amber-50 text-amber-600 ring-1 ring-amber-200 sm:h-14 sm:w-14 dark:bg-amber-500/10 dark:text-amber-300 dark:ring-amber-500/30" aria-hidden>
+          <Icon size={28} />
+        </span>
+        <h2 className="mt-4 text-lg font-black leading-snug text-slate-900 dark:text-slate-100">{title}</h2>
+        <p className="mt-1.5 max-w-md text-sm leading-relaxed text-slate-600 dark:text-slate-300">{message}</p>
+        <div className="mt-5 w-full max-w-md rounded-2xl bg-slate-50 p-4 text-left dark:bg-slate-800/50">
+          <div className="text-[10px] font-black uppercase tracking-[0.14em] text-slate-400">What happens next</div>
+          <ol className="mt-2 space-y-2">
+            {steps.map((st, i) => (
+              <li key={i} className="flex items-start gap-2.5 text-[13px] leading-snug text-slate-600 sm:text-sm dark:text-slate-300">
+                <span className="mt-px grid h-5 w-5 shrink-0 place-items-center rounded-full bg-brand-600 text-[11px] font-black text-white">{i + 1}</span>
+                <span className="min-w-0">{st}</span>
+              </li>
+            ))}
+          </ol>
+        </div>
+        <button type="button" onClick={onBack} className={cn(MODAL_BTN_GHOST, 'mt-5 justify-center max-sm:hidden')}>
+          <ArrowLeft size={14} aria-hidden />Back to {backLabel.toLowerCase()}
+        </button>
+      </div>
+      {/* Phones: the way back sits at the bottom, where a thumb reaches it. */}
+      <div className="border-t border-slate-100 p-4 sm:hidden dark:border-slate-800">
+        <button type="button" onClick={onBack} className={cn(MODAL_BTN_GHOST, 'h-11 w-full justify-center text-sm')}>
+          <ArrowLeft size={15} aria-hidden />Back to {backLabel.toLowerCase()}
+        </button>
+      </div>
+    </section>
   );
 }

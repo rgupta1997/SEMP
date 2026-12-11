@@ -7,7 +7,9 @@ import {
 } from '@semp/shared';
 import { api } from '../../lib/api';
 import { useApi } from '../../lib/hooks';
-import { Button, Field, Input, Modal, Select, Spinner, cn, confirmDialog, toast } from '../../components/ui';
+import { Field, Input, Modal, Spinner, cn, confirmDialog, toast } from '../../components/ui';
+import { MODAL_BTN_CHIP, MODAL_BTN_GHOST, MODAL_BTN_PRIMARY } from '../organization/ModalParts';
+import { PickSelect } from '../../components/PickList';
 
 // ============================================================================
 // Choosing the format, BEFORE the draw is generated.
@@ -305,25 +307,24 @@ export function FormatPicker(p: FormatPickerProps) {
       footer={
         <div className="flex flex-wrap items-center gap-2">
           {view !== 'confirm' && (
-            <Button variant="subtle"
+            <button type="button" className={MODAL_BTN_GHOST}
               onClick={() => { if (view === 'build') setDraft(null); setView(view === 'build' ? 'shelf' : 'confirm'); }}>
               Back
-            </Button>
+            </button>
           )}
           {view === 'build' ? (
-            <Button className="ml-auto" disabled={saving || !draft?.name.trim()} onClick={saveDraft}>
+            <button type="button" className={cn(MODAL_BTN_PRIMARY, 'ml-auto')} disabled={saving || !draft?.name.trim()} onClick={saveDraft}>
               {saving ? 'Saving…' : draft?.fromId ? 'Save changes' : 'Save format'}
-            </Button>
+            </button>
           ) : (
-            <Button
-              className="ml-auto"
+            <button type="button" className={cn(MODAL_BTN_PRIMARY, 'ml-auto')}
               disabled={saving || isLoading || !effective}
               onClick={applyAndGenerate}
             >
               {saving ? 'Working…'
                 : editing ? 'Save format'
                 : (p.generateLabel ?? `Generate${p.fixtureCount ? ` ${p.fixtureCount} fixtures` : ''}`)}
-            </Button>
+            </button>
           )}
         </div>
       }
@@ -352,15 +353,15 @@ export function FormatPicker(p: FormatPickerProps) {
           </div>
 
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" onClick={() => setView('shelf')}>Change format</Button>
-            <Button size="sm" variant="outline" disabled={!effective}
+            <button type="button" className={MODAL_BTN_CHIP} onClick={() => setView('shelf')}>Change format</button>
+            <button type="button" className={MODAL_BTN_CHIP} disabled={!effective}
               onClick={() => effective && build({ id: effectiveId, format: effective }, !isOurs(effectiveId))}>
               {isOurs(effectiveId) ? 'Edit rules' : 'Vary these rules'}
-            </Button>
+            </button>
             {p.isKnockout && (
-              <Button size="sm" variant="outline" onClick={() => setView('rounds')}>
+              <button type="button" className={MODAL_BTN_CHIP} onClick={() => setView('rounds')}>
                 Different format by round
-              </Button>
+              </button>
             )}
           </div>
 
@@ -417,10 +418,10 @@ export function FormatPicker(p: FormatPickerProps) {
                     </button>
                     {/* Editing your OWN format changes it; varying a shared one starts
                         a new format, because a platform preset belongs to everybody. */}
-                    <Button size="sm" variant="ghost" className="shrink-0"
+                    <button type="button" className={cn(MODAL_BTN_CHIP, 'shrink-0')}
                       onClick={() => build({ id: o.id, format: o.format }, !own)}>
                       {own ? 'Edit rules' : 'Vary'}
-                    </Button>
+                    </button>
                   </li>
                 );
               })}
@@ -428,11 +429,11 @@ export function FormatPicker(p: FormatPickerProps) {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" variant="outline"
+            <button type="button" className={MODAL_BTN_CHIP}
               disabled={!effective}
               onClick={() => effective && build({ id: effectiveId, format: effective }, true)}>
               Build my own rules
-            </Button>
+            </button>
             <span className="text-[11px] text-slate-400 dark:text-slate-500">
               Starts from the selected format. Saved formats are reusable across every
               championship your institution hosts.
@@ -567,9 +568,9 @@ function KnobField({ spec, knobs, onSet }: {
   if (spec.type === 'enum') {
     return (
       <Field label={spec.label} hint={spec.hint}>
-        <Select value={String(value)} onChange={(e) => onSet(spec.key, e.target.value)}>
+        <PickSelect value={String(value)} onChange={(e) => onSet(spec.key, e.target.value)}>
           {(spec.options ?? []).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-        </Select>
+        </PickSelect>
       </Field>
     );
   }
@@ -710,7 +711,7 @@ function RoundFormatTable({ rounds, entrants, options, drawFormatId, drawFormat,
                     </div>
                   </td>
                   <td className="px-3 py-2">
-                    <Select
+                    <PickSelect
                       className="!py-1 text-xs"
                       value={currentValue(r)}
                       onChange={(e) => set(r, e.target.value)}
@@ -722,7 +723,7 @@ function RoundFormatTable({ rounds, entrants, options, drawFormatId, drawFormat,
                           {o.label}
                         </option>
                       ))}
-                    </Select>
+                    </PickSelect>
                   </td>
                 </tr>
               );
@@ -738,7 +739,7 @@ function RoundFormatTable({ rounds, entrants, options, drawFormatId, drawFormat,
           Quick set
         </span>
         {rounds.some((r) => r.round === KNOCKOUT_ROUND.final) && (
-          <Button size="sm" variant="subtle"
+          <button type="button" className={MODAL_BTN_CHIP}
             onClick={() => {
               // The longest format on the shelf is what "the final plays longer"
               // means, and picking it here saves hunting through the list.
@@ -750,12 +751,12 @@ function RoundFormatTable({ rounds, entrants, options, drawFormatId, drawFormat,
               set(fin, valueOf(longest));
             }}>
             Final plays the longest format
-          </Button>
+          </button>
         )}
         {overrides > 0 && (
-          <Button size="sm" variant="ghost" onClick={() => onChange([])}>
+          <button type="button" className={MODAL_BTN_CHIP} onClick={() => onChange([])}>
             Clear {overrides} override{overrides === 1 ? '' : 's'}
-          </Button>
+          </button>
         )}
       </div>
     </div>

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, Search } from 'lucide-react';
-import { cn } from './ui';
+import { Children, isValidElement, type ChangeEvent } from 'react';
+import { PILL_PICK, cn } from './ui';
 
 export interface PickOption {
   value: string; label: string;
@@ -23,9 +24,10 @@ const SEARCH_FROM = 8;
  * The list is portalled to <body>: cards clip overflow and the page-enter animation
  * leaves a transform, either of which would cut off or misplace it.
  */
-export function PickList({ value, onChange, options, placeholder = 'Choose…', searchPlaceholder = 'Search', ariaLabel, className }: {
+export function PickList({ value, onChange, options, placeholder = 'Choose…', searchPlaceholder = 'Search', ariaLabel, className, disabled, title }: {
   value: string; onChange: (v: string) => void; options: PickOption[];
   placeholder?: string; searchPlaceholder?: string; ariaLabel?: string; className?: string;
+  disabled?: boolean; title?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState('');
@@ -96,10 +98,10 @@ export function PickList({ value, onChange, options, placeholder = 'Choose…', 
 
   return (
     <>
-      <button ref={btn} type="button" aria-haspopup="listbox" aria-expanded={open} aria-label={ariaLabel}
+      <button ref={btn} type="button" aria-haspopup="listbox" aria-expanded={open} aria-label={ariaLabel} disabled={disabled} title={title}
         onClick={() => (open ? close() : setOpen(true))}
         onKeyDown={(e) => { if (!open && (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setOpen(true); } }}
-        className={cn('flex h-10 w-full min-w-0 items-center gap-2 rounded-lg border bg-white px-3 text-left text-sm shadow-sm transition focus:outline-none focus-visible:border-brand-500 focus-visible:ring-[3px] focus-visible:ring-brand-500/20 dark:bg-slate-800',
+        className={cn('flex h-10 w-full min-w-0 items-center gap-2 rounded-lg border bg-white px-3 text-left text-sm shadow-sm transition disabled:cursor-not-allowed disabled:bg-slate-50 disabled:opacity-60 dark:disabled:bg-slate-800/50 focus:outline-none focus-visible:border-brand-500 focus-visible:ring-[3px] focus-visible:ring-brand-500/20 dark:bg-slate-800',
           open ? 'border-brand-500 ring-[3px] ring-brand-500/20' : 'border-slate-200 hover:border-brand-300 dark:border-slate-700 dark:hover:border-brand-500/50', className)}>
         {selected?.icon && <span className="grid shrink-0 place-items-center" aria-hidden>{selected.icon}</span>}
         <span className={cn('min-w-0 flex-1 truncate', selected ? 'font-medium text-slate-800 dark:text-slate-100' : 'text-slate-400')}>
@@ -145,5 +147,41 @@ export function PickList({ value, onChange, options, placeholder = 'Choose…', 
         document.body,
       )}
     </>
+  );
+}
+
+/** Plain text of an <option>'s children. */
+function textOf(node: ReactNode): string {
+  if (node == null || typeof node === 'boolean') return '';
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(textOf).join('');
+  if (isValidElement<{ children?: ReactNode }>(node)) return textOf(node.props.children);
+  return '';
+}
+
+/** Every <option> under the children, through fragments and arrays. */
+function optionsOf(children: ReactNode): PickOption[] {
+  const out: PickOption[] = [];
+  Children.toArray(children).forEach((c) => {
+    if (!isValidElement<{ value?: string | number; children?: ReactNode; disabled?: boolean }>(c)) return;
+    if (c.type === 'option') out.push({ value: String(c.props.value ?? textOf(c.props.children)), label: textOf(c.props.children), disabled: !!c.props.disabled });
+    else out.push(...optionsOf(c.props.children));
+  });
+  return out;
+}
+
+/**
+ * Drop-in for a native <select>: same <option> children and onChange(e) handler,
+ * drawn as the pill PickList so every modal's dropdowns look the same.
+ */
+export function PickSelect({ value, onChange, children, disabled, title, className, 'aria-label': ariaLabel, placeholder }: {
+  value: string | number; onChange: (e: ChangeEvent<HTMLSelectElement>) => void; children: ReactNode;
+  disabled?: boolean; title?: string; className?: string; 'aria-label'?: string; placeholder?: string;
+}) {
+  const options = optionsOf(children);
+  return (
+    <PickList value={String(value ?? '')} options={options} disabled={disabled} title={title} ariaLabel={ariaLabel} placeholder={placeholder ?? options[0]?.label}
+      className={cn(PILL_PICK, className)}
+      onChange={(v) => onChange({ target: { value: v }, currentTarget: { value: v } } as unknown as ChangeEvent<HTMLSelectElement>)} />
   );
 }

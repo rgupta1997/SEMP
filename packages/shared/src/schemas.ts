@@ -7,6 +7,7 @@ import {
   STAGE_DEFAULT_TIEBREAKERS, STANDINGS_RULE_SCOPE, STANDINGS_TIEBREAKER, TEAM_MEMBER_ROLE,
   TEAM_STATUS, TOURNAMENT_DISCIPLINE_STATUS, TOURNAMENT_STATUS,
 } from './enums.js';
+import { JERSEY_NUMBER_MAX, JERSEY_NUMBER_MIN } from './team-sheet.js';
 import { disciplineFormatConfigSchema } from './scoring.js';
 import { stageConfigSchema } from './stage-config.js';
 import { formatOverridesSchema } from './format-overrides.js';
@@ -703,6 +704,16 @@ export const addTeamMemberSchema = z.object({
   role: z.enum(TEAM_MEMBER_ROLE).default('player'),
   jersey_number: z.number().int().optional(),
 });
+/** An organiser adding a player to an entered team on the day, past the roster lock. */
+export const addEventPlayerSchema = z.object({
+  user_id: uuid,
+  role: z.enum(TEAM_MEMBER_ROLE).default('player'),
+  jersey_number: z.number().int().min(JERSEY_NUMBER_MIN).max(JERSEY_NUMBER_MAX).optional(),
+});
+/** Shortest name fragment the organiser's player search accepts. */
+export const PLAYER_SEARCH_MIN_NAME = 3;
+/** Most people one player search returns. */
+export const PLAYER_SEARCH_LIMIT = 10;
 export const joinTeamSchema = z.object({
   role: z.enum(TEAM_MEMBER_ROLE).default('player'),
   jersey_number: z.number().int().optional(),

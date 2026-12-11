@@ -21,6 +21,7 @@ import { EventSetupPage } from './pages/organiser/EventSetupPage';
 import { SchedulePage } from './pages/organiser/SchedulePage';
 import { ResultsPage } from './pages/organiser/ResultsPage';
 import { StandingsPage } from './pages/organiser/StandingsPage';
+import { EventStatsPage } from './pages/organiser/EventStatsPage';
 import { EventSettingsPage } from './pages/organiser/EventSettingsPage';
 import { EventCommunicationsPage } from './pages/organiser/EventCommunicationsPage';
 import { EventAwardsPage } from './pages/organiser/EventAwardsPage';
@@ -67,7 +68,6 @@ import { ParticipantMatchPage } from './pages/participant/ParticipantMatchPage';
 import { ParticipantAchievementsPage } from './pages/participant/ParticipantAchievementsPage';
 import { DiscoverPage } from './pages/DiscoverPage';
 import { MyChampionshipsPage } from './pages/MyChampionshipsPage';
-import { HostPage } from './pages/HostPage';
 
 import { DesignShowcase } from './pages/DesignShowcase';
 import { NotificationsPage } from './pages/NotificationsPage';
@@ -139,7 +139,8 @@ function AuthenticatedRoutes() {
         {/* Discover + Championships + Host */}
         <Route path="/discover" element={<DiscoverPage />} />
         <Route path="/championships" element={<MyChampionshipsPage />} />
-        <Route path="/host" element={<HostPage />} />
+        {/* The old host list duplicated My events; straight to the creation wizard instead. */}
+        <Route path="/host" element={<Navigate to="/championships/new" replace />} />
         <Route path="/championships/new" element={<CreateEventWizard />} />
         <Route path="/championships/:eventId" element={<EventLayout />}>
           <Route index element={<EventDashboard />} />
@@ -149,6 +150,7 @@ function AuthenticatedRoutes() {
           <Route path="schedule" element={<SchedulePage />} />
           <Route path="results" element={<ResultsPage />} />
           <Route path="standings" element={<StandingsPage />} />
+          <Route path="stats" element={<EventStatsPage />} />
           <Route path="communications" element={<EventCommunicationsPage />} />
           <Route path="awards" element={<EventAwardsPage />} />
           <Route path="certificates" element={<EventCertificatesPage />} />

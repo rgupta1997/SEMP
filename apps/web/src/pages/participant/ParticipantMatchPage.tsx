@@ -173,7 +173,7 @@ export function ParticipantMatchPage() {
           <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 sm:gap-6">
             <HeroSide team={f.my_team} win={won} />
             <div className="text-center">
-              <div className={cn('flex items-center gap-2 text-4xl font-black tabular-nums sm:text-5xl', live && 'text-rose-300')}>
+              <div className={cn('flex items-center justify-center gap-2 text-4xl font-black tabular-nums sm:text-5xl', live && 'text-rose-300')}>
                 <span>{f.my_score != null ? formatPoints(f.my_score) : '-'}</span>
                 <span className="text-white/25">:</span>
                 <span>{f.opp_score != null ? formatPoints(f.opp_score) : '-'}</span>
@@ -201,7 +201,8 @@ export function ParticipantMatchPage() {
         <Fact icon={Layers} label="Season" value={f.tournament} />
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-2">
+      {/* items-start: each card is as tall as its own content, not its neighbour. */}
+      <div className="grid items-start gap-5 lg:grid-cols-2">
         {/* You in this match, then the squad you played with. */}
         <section className={CARD}>
           <div className={CARD_HEAD}><CardTitle icon={Users} title="Your squad" sub={f.my_team.name} /></div>

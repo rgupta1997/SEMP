@@ -48,6 +48,18 @@ describe('knockout pools in the wizard', () => {
     expect(draft.branches.map((b: any) => [b.label, b.childStage.type, b.childStage.branches.length])).toEqual([['League', 'group', 0]]);
   });
 
+  it('keeps points per round reached through a save and reload, and leaves them off when unset', async () => {
+    const { toStageNode } = await import('./stageWizardModel');
+    const { stageConfigSchema } = await import('@semp/shared');
+    const reachPoints = { rounds: [0, 2], winner: 10 };
+    const draft = fromStageNode({ ...SAVED_POOLS, reachPoints }, 'Football') as any;
+    expect(draft.reachPoints).toEqual(reachPoints);
+    const saved = toStageNode(draft);
+    expect(saved.reachPoints).toEqual(reachPoints);
+    expect(stageConfigSchema.safeParse({ root: saved }).success).toBe(true);
+    expect(toStageNode(fromStageNode(SAVED_POOLS, 'Football') as any).reachPoints).toBeUndefined();
+  });
+
   it('a plain saved knockout stays one bracket', () => {
     expect((fromStageNode({ type: 'knockout', seeding: 'auto' }) as any).pools).toBeNull();
   });

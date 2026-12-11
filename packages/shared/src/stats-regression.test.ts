@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ALL_STAT_SPECS, deriveRacquetStats, foldCareerStats, headlineMetricsFor, metricsFor,
+  ALL_STAT_SPECS, deriveRacquetStats as deriveFromLog, foldCareerStats, headlineMetricsFor, metricsFor,
   statSpecFor,
   type SportStatSpec, type StatBag,
 } from './stat-registry.js';
@@ -8,6 +8,9 @@ import { RACQUET_PRESETS, presetByKey } from './racquet-presets.js';
 import { TEAM_PRESETS } from './team-presets.js';
 import type { ScoringFormat, Side } from './scoring-rules.js';
 import type { RallyEvent, RallyLog } from './rally-kernel.js';
+
+// These logs carry no tap times; the fold's maths is what is under test, so their point order counts as real.
+const deriveRacquetStats = (...a: Parameters<typeof deriveFromLog>) => deriveFromLog(a[0], a[1], { orderTrusted: true, ...a[2] });
 
 // ============================================================================
 // PLAYER STATISTICS REGRESSION SUITE - everything that is not cricket.

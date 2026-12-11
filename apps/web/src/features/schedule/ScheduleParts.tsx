@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CalendarClock, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock, MapPin, Radio, UserRound } from 'lucide-react';
-import { formatPoints, isGroupBye, KNOCKOUT_ROUND, knockoutRoundSize, teamPresetsFor } from '@semp/shared';
+import { WALKOVER_SHORT, formatPoints, isGroupBye, KNOCKOUT_ROUND, knockoutRoundSize, teamPresetsFor } from '@semp/shared';
 import { cn } from '../../components/ui';
 
 // The Schedule page's presentation pieces: event pulse, live strip, sport chips, match cards.
@@ -29,7 +29,7 @@ export function endsOnClock(f: any, sport?: string | null): boolean {
 
 /** A finished match's pill: "Full time" / "FT" for clock sports, "Completed" / "Done" otherwise. */
 export function doneLabel(f: any, sport?: string | null, short = false): string {
-  if (f?.status === 'walkover') return short ? 'W/O' : 'Walkover';
+  if (f?.status === 'walkover') return short ? WALKOVER_SHORT : 'Walkover';
   if (endsOnClock(f, sport)) return short ? 'FT' : 'Full time';
   return short ? 'Done' : 'Completed';
 }
@@ -293,18 +293,22 @@ export function ViewTabs<T extends string>({ value, onChange, options, size = 'm
 }
 
 /** A rounded action button in the chips' style; `primary` for the one thing to do next. */
-export function PillButton({ icon: Icon, children, onClick, disabled, title, tone = 'default' }: {
+export function PillButton({ icon: Icon, children, onClick, disabled, title, tone = 'default', compactOnPhone }: {
   icon?: typeof Radio; children: ReactNode; onClick: () => void; disabled?: boolean; title?: string;
   tone?: 'default' | 'primary';
+  /** Phones show just the icon (the label stays for screen readers). */
+  compactOnPhone?: boolean;
 }) {
   return (
     // Disabled stays hoverable (no pointer-events-none), so its title explains why.
     <button type="button" onClick={onClick} disabled={disabled} title={title}
-      className={cn('inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[13px] font-semibold shadow-sm transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none',
+      aria-label={compactOnPhone && typeof children === 'string' ? children : undefined}
+      className={cn('relative inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 text-[13px] font-semibold shadow-sm transition', compactOnPhone && 'max-sm:h-8 max-sm:w-8 max-sm:justify-center max-sm:px-0',
+        ' focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 disabled:cursor-not-allowed disabled:opacity-45 disabled:shadow-none',
         tone === 'primary'
           ? 'border-brand-600 bg-brand-600 text-white hover:bg-brand-700 dark:border-brand-500 dark:bg-brand-500'
           : 'border-slate-200 bg-white text-slate-700 hover:border-brand-300 hover:text-brand-700 disabled:hover:border-slate-200 disabled:hover:text-slate-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-brand-500/50 dark:hover:text-brand-300')}>
-      {Icon && <Icon size={14} aria-hidden />}{children}
+      {Icon && <Icon size={14} aria-hidden />}{compactOnPhone ? <span className="max-sm:sr-only">{children}</span> : children}
     </button>
   );
 }
@@ -313,7 +317,7 @@ export function PillButton({ icon: Icon, children, onClick, disabled, title, ton
 export interface TeamSide { key: string; label: string; full: string; logo: string | null; ids: Set<string>; matches: number; live: number }
 
 /** Institutes as round badges, scores-app style; tap one to see only its matches. */
-export function TeamChips({ sides, value, onChange }: { sides: TeamSide[]; value: string; onChange: (key: string) => void }) {
+export function TeamChips({ sides, value, onChange, allLabel = 'All teams' }: { sides: TeamSide[]; value: string; onChange: (key: string) => void; allLabel?: string }) {
   if (sides.length < 2) return null;
   // `label` sits under the badge: the code when a logo fills it, else the match count.
   const chip = (key: string, label: string, title: string, badge: ReactNode, live = 0) => {
@@ -333,7 +337,7 @@ export function TeamChips({ sides, value, onChange }: { sides: TeamSide[]; value
   };
   return (
     <nav aria-label="Filter by team" className="-mx-1 flex snap-x gap-2 overflow-x-auto px-1 pb-1 pt-1 [scrollbar-width:thin]">
-      {chip('', 'All teams', 'All teams',
+      {chip('', allLabel, allLabel,
         <span className="grid h-12 w-12 place-items-center rounded-full bg-slate-100 text-xs font-black text-slate-600 dark:bg-slate-800 dark:text-slate-300">ALL</span>)}
       {sides.map((s) => chip(s.key, s.logo ? s.label : `${s.matches} match${s.matches === 1 ? '' : 'es'}`, `${s.full} · ${s.matches} match${s.matches === 1 ? '' : 'es'}`,
         s.logo
@@ -369,12 +373,13 @@ export function SportChips({ sports, value, onChange, allLabel = 'All sports', a
     const toggle = () => onChange(!id ? [] : active ? value.filter((v) => v !== id) : [...value, id]);
     return (
       <button key={id || 'all'} type="button" aria-pressed={active} onClick={toggle} title={label}
-        className={cn('flex shrink-0 items-center gap-2 rounded-full border px-3 py-1.5 text-sm font-semibold shadow-sm transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400',
+        className={cn('relative flex shrink-0 items-center gap-2 rounded-full border px-3 py-1.5 text-sm font-semibold shadow-sm transition focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400',
           active
             ? 'border-brand-600 bg-brand-600 text-white dark:border-brand-500 dark:bg-brand-500'
             : 'border-slate-200 bg-white text-slate-700 hover:border-brand-300 hover:text-brand-700 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-brand-500/50 dark:hover:text-brand-300')}>
         <span className="text-base leading-none" aria-hidden>{icon}</span>
-        {/* Phones: a sport is its icon; the name stays for screen readers and the tooltip. */}
+        {/* Phones: a sport is its icon; the name stays for screen readers and the tooltip.
+            `relative` on the chip keeps that hidden name inside the scrolling row, not the page. */}
         <span className={cn(id && 'max-sm:sr-only')}>{label}</span>
         {live > 0
           ? <span className={cn('flex items-center gap-1 rounded-full px-1.5 text-[11px] font-bold', active ? 'bg-white/20 text-white' : 'bg-rose-50 text-rose-600 dark:bg-rose-500/15 dark:text-rose-300')}><LiveDot className="h-1.5 w-1.5" />{live}</span>

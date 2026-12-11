@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { ArrowRight, CalendarDays, ChevronLeft, Info, MapPin, Medal, Timer, Users, type LucideIcon, ListOrdered } from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useApi, fmtDateRange } from '../../lib/hooks';
@@ -6,6 +6,7 @@ import { titleCase } from '../../lib/format';
 import { usePageTitle } from '../../lib/pageTitle';
 import { eventStatusLook } from '../../lib/eventStatus';
 import { EmptyState, cn } from '../../components/ui';
+import { useUrlState } from '../../components/primitives';
 import { ViewTabs } from '../../features/schedule/ScheduleParts';
 import { ChampionshipFixtures } from '../../components/participant/ChampionshipFixtures';
 import { ChampionshipParticipants } from '../../components/participant/ChampionshipParticipants';
@@ -100,7 +101,8 @@ export function ParticipantEventPage() {
   // Route is /profile/championships/:championshipId - must match the param name,
   // otherwise this is undefined and the fetch 404s ("Championship not available").
   const { championshipId } = useParams();
-  const [tab, setTab] = useState('overview');
+  // In the URL, so a refresh or a shared link keeps the tab.
+  const [tab, setTab] = useUrlState<string>('tab', 'overview');
   const iconOf = useSportIcon();
   const { data, isLoading, error } = useApi<EventDetail>(`/me/championships/${championshipId}`);
   usePageTitle(data?.championship.name ?? 'Event');

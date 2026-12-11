@@ -19,13 +19,14 @@ import { generateAllStages } from './domain/stage-orchestrator.js';
 import { resolveStageAdvancement } from './domain/stage-resolver.js';
 import { guardEventSignOff, isEventWrite } from './domain/event-signoff.js';
 import { clashesByFixture, findClashes } from './domain/clashes.js';
-import { recomputeStandingsForFixtureAtomic, resolveRuleForDraw, resolveSchemeForDraw } from '../standings/standings.service.js';
+import { recomputeStandingsAtomic, recomputeStandingsForFixtureAtomic, resolveRuleForDraw, resolveSchemeForDraw } from '../standings/standings.service.js';
+import { withReachPointsFrom } from './domain/stage-tree.js';
 import { notify } from '@semp/notifications/server/notify.js';
 import { Rules } from '@semp/notifications/core/rules.js';
 import { matchAudience, notifyMatch } from './match-audience.js';
 import { newlyAwarded, notifyNewAwards, notifyOfficialAssignment, type AwardInput } from './fixtures.notifications.js';
 import { advanceWinner, propagateByes } from './bracket.js';
-import { AWARD_LEVEL, MANUAL_SLOTS_KEY, ROLE_CODES, roleWhereByCode, formatIdsForDraw, type AwardLevel } from '@semp/shared';
+import { AWARD_LEVEL, MANUAL_SLOTS_KEY, ROLE_CODES, saveStagePointsSchema, stageConfigSchema, roleWhereByCode, formatIdsForDraw, type AwardLevel } from '@semp/shared';
 import {
   disciplineResultType, eventTemplateFor, isWholeSportName, offeredToGender, subEventScopeOf,
   type DisciplineGender, type ExtraSubEvent, type FormatTemplate,
@@ -331,6 +332,35 @@ export function makeFixturesRouter(prisma: Prisma): Router {
       });
       await notifyFixturesGenerated(rows);
       res.status(201).json(rows);
+    }));
+
+  // "Save points only": a generated draw's knockout pool points change without regenerating,
+  // so a draw with results keeps its fixtures. Standings are recomputed with the new points.
+  router.put('/tournament-disciplines/:id/stage-points',
+    drawOrganiser,
+    validateBody(saveStagePointsSchema),
+    asyncHandler(async (req, res) => {
+      const td = await prisma.tournament_disciplines.findUnique({ where: { id: req.params.id }, select: { id: true, format_config: true } });
+      if (!td) throw new NotFoundError('Tournament discipline');
+      const current = stageConfigSchema.safeParse(td.format_config);
+      if (!current.success) throw new BusinessRuleError('This draw has no stage setup yet. Generate it first.');
+      const next = withReachPointsFrom((td.format_config as { root: any }).root, req.body.config.root);
+      if ('issue' in next) throw new BusinessRuleError(next.issue);
+      if (!stageConfigSchema.safeParse({ ...(td.format_config as object), root: next.root }).success) throw new BusinessRuleError('These points could not be saved for this draw.');
+      // Matches already played in the changed stages: their points change too, so the organiser must agree.
+      const played = next.stages.length ? await prisma.fixtures.count({
+        where: { tournament_discipline_id: td.id, stage_sequence: { in: next.stages }, status: { in: ['completed', 'walkover'] } },
+      }) : 0;
+      if (req.body.dry_run) { res.json({ changed: next.changed, played }); return; }
+      if (played > 0 && !req.body.confirm_played) {
+        throw new BusinessRuleError(`${played} match${played === 1 ? ' is' : 'es are'} already played in this stage. The new points apply to them too and change the standings; confirm to go ahead.`);
+      }
+      if (next.changed > 0) {
+        await prisma.tournament_disciplines.update({ where: { id: td.id }, data: { format_config: { ...(td.format_config as object), root: next.root } as object } });
+        const cid = await championshipOfDiscipline(prisma, td.id);
+        if (cid) await recomputeStandingsAtomic(prisma, cid);
+      }
+      res.json({ changed: next.changed, played });
     }));
 
   // Generate EVERY stage of a stage-config tree (group + knockout wizard) up front -
@@ -707,9 +737,12 @@ export function makeFixturesRouter(prisma: Prisma): Router {
         })));
     }
 
+    // Organisers of this sport may add a player to either squad from the console; an official may not.
+    const sportId = tdx?.tournament_sports?.sport_id;
+    const can_add_players = !!champId && (!!req.user!.isSuperAdmin || await guards.managesSport(req.user!.id, champId, sportId));
     res.json({
       ...fixture, point_scheme: rule?.scheme ?? null, ranking_points, ranking_participation, ranking_best_only,
-      scoring_formats, event_entrants, event_disciplines,
+      scoring_formats, event_entrants, event_disciplines, can_add_players,
     });
   }));
 

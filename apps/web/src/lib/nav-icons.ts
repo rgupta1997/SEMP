@@ -1,5 +1,5 @@
 import {
-  Award, BarChart3, Building2, CalendarDays, Compass, FileBadge, LayoutGrid, Layers,
+  Activity, Award, BarChart3, Building2, CalendarDays, Compass, FileBadge, LayoutGrid, Layers,
   ListChecks, type LucideIcon, Medal, Settings, Shield, Trophy, Users, Zap,
 } from 'lucide-react';
 
@@ -40,6 +40,7 @@ export const NAV_ICONS: Record<string, LucideIcon> = {
   schedule: CalendarDays,
   results: ListChecks,
   standings: BarChart3,
+  stats: Activity,
   communications: Layers,
   settings: Settings,
   matchops: ListChecks,

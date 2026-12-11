@@ -3,9 +3,12 @@ import {
   diffStats, isReconstructable, rallyLogToRows, rowsToRallyLog, shootoutOf,
 } from './rally-rows.js';
 import { presetByKey } from './racquet-presets.js';
-import { deriveRacquetStats } from './stat-registry.js';
+import { deriveRacquetStats as deriveFromLog } from './stat-registry.js';
 import { foldRally, type RallyEvent, type RallyLog } from './rally-kernel.js';
 import type { Side } from './scoring-rules.js';
+
+// These logs carry no tap times; the fold's maths is what is under test, so their point order counts as real.
+const deriveRacquetStats = (...a: Parameters<typeof deriveFromLog>) => deriveFromLog(a[0], a[1], { orderTrusted: true, ...a[2] });
 
 const fmt = (k: string) => presetByKey(k)!;
 const points = (side: Side, n: number): RallyLog =>

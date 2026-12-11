@@ -1,14 +1,17 @@
 import type { ReactNode } from 'react';
-import { cn } from '../../components/ui';
+import { MODAL_BTN_GHOST, MODAL_BTN_PRIMARY, cn } from '../../components/ui';
 
 // Shared pieces for org workspace modals, so every dialog reads the same way:
 // a tinted preview card on top, uppercase field labels, pill inputs, radio choice
-// cards for one-of-a-few picks, and a pill footer.
+// cards for one-of-a-few picks, and a pill footer. Used by event workspace modals too.
 
 export const MODAL_LABEL = 'mb-1 block text-[10px] font-black uppercase tracking-[0.12em] text-slate-400';
 /** Pill text inputs to sit beside PickList pills. */
 export const MODAL_FIELD = '!h-10 !rounded-full !px-4';
 export const MODAL_HINT = 'mt-1.5 px-1 text-[12px] text-slate-500 dark:text-slate-400';
+
+// Footer and body buttons live in components/ui (confirmDialog uses them too); re-exported here.
+export { MODAL_BTN_GHOST, MODAL_BTN_PRIMARY, MODAL_BTN_DANGER, MODAL_BTN_DELETE, MODAL_BTN_CHIP, MODAL_BTN_ICON, MODAL_TEXTAREA } from '../../components/ui';
 
 /** The "what you are editing" card at the top of a modal. */
 // `lightBadge`: a white tile, for a badge that is already coloured (e.g. the brand mark).
@@ -21,6 +24,19 @@ export function ModalPreview({ badge, title, sub, lightBadge }: { badge: ReactNo
         {sub && <div className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">{sub}</div>}
       </div>
     </div>
+  );
+}
+
+/** A titled box grouping related fields inside a modal. */
+export function ModalBox({ title, icon, children }: { title: string; icon?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="rounded-2xl border border-slate-200 p-3.5 dark:border-slate-800">
+      <h3 className="mb-3 flex items-center gap-2 text-[11px] font-black uppercase tracking-[0.12em] text-slate-500 dark:text-slate-400">
+        {icon && <span className="grid h-6 w-6 place-items-center rounded-lg bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-300" aria-hidden>{icon}</span>}
+        {title}
+      </h3>
+      <div className="space-y-3">{children}</div>
+    </section>
   );
 }
 
@@ -62,10 +78,8 @@ export function ModalFooter({ onCancel, onConfirm, confirmLabel, disabled, busy,
   return (
     <div className="flex w-full flex-wrap items-center gap-2">
       <span className="min-w-0 flex-1 text-xs font-semibold text-slate-500 dark:text-slate-400">{note}</span>
-      <button type="button" onClick={onCancel} disabled={busy}
-        className="inline-flex h-9 items-center rounded-full px-4 text-[13px] font-bold text-slate-600 ring-1 ring-slate-200 transition hover:bg-slate-50 disabled:opacity-50 dark:text-slate-300 dark:ring-slate-700 dark:hover:bg-slate-800">Cancel</button>
-      <button type="button" onClick={onConfirm} disabled={disabled || busy}
-        className="inline-flex h-9 items-center gap-1.5 rounded-full bg-brand-600 px-4 text-[13px] font-bold text-white shadow-sm shadow-brand-900/20 transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50">
+      <button type="button" onClick={onCancel} disabled={busy} className={MODAL_BTN_GHOST}>Cancel</button>
+      <button type="button" onClick={onConfirm} disabled={disabled || busy} className={MODAL_BTN_PRIMARY}>
         {icon}{busy ? busyLabel : confirmLabel}
       </button>
     </div>

@@ -45,7 +45,28 @@ export interface KnockoutStage {
   roundNames?: string[];
   /** What each pool sends on: rank 1 = pool winner, rank 2 = loser of the pool's last match. Pools only. */
   branches?: Branch[];
+  /** Pools only: score this stage by the furthest round reached instead of per match won. */
+  reachPoints?: PoolReachPoints;
 }
+
+/**
+ * Points for reaching each pool round. rounds[r] = reached round r + 1 (round names line up
+ * the same way); `winner` = won the pool. Only the furthest round counts, not each win.
+ */
+export interface PoolReachPoints { rounds: number[]; winner: number }
+
+/** Upper bound on one reach value, matching the placing points' range. */
+export const POOL_REACH_POINTS_MAX = 1000;
+const reachValue = z.number().int().min(0).max(POOL_REACH_POINTS_MAX);
+export const poolReachPointsSchema = z.object({ rounds: z.array(reachValue).max(32), winner: reachValue });
+/** "Save points only": the wizard's tree; only each pool stage's reachPoints is read from it. */
+export const saveStagePointsSchema = z.object({
+  config: z.object({ root: z.record(z.unknown()) }),
+  /** Only report what would change (matches already played), save nothing. */
+  dry_run: z.boolean().optional(),
+  /** The organiser agreed that played matches get the new points too. */
+  confirm_played: z.boolean().optional(),
+});
 
 export interface KnockoutPool {
   label?: string;
@@ -110,9 +131,10 @@ const knockoutStageSchema: z.ZodType<KnockoutStage, z.ZodTypeDef, unknown> = z.l
   pools: z.array(knockoutPoolSchema).min(1).optional(),
   roundNames: z.array(z.string()).optional(),
   branches: z.array(branchSchema).optional(),
+  reachPoints: poolReachPointsSchema.optional(),
 }).refine((k) => !!k.pools || k.seeding !== 'manual' || !!(k.manualPairs && k.manualPairs.length > 0), {
   message: 'manualPairs is required when seeding is manual',
-}));
+}).refine((k) => !k.reachPoints || !!k.pools, { message: 'Points per round reached are for knockout pools only' }));
 
 // Recursive schemas (StageNode <-> Branch <-> GroupStage) need z.lazy - the arrow
 // functions aren't evaluated until parse() runs, by which point every const below

@@ -169,12 +169,11 @@ export function EventSetupPage() {
       <SetupStrip steps={steps} active={tab} onPick={setTab} />
       <div>
         <div className="min-w-0 space-y-4">
-          <div className="flex items-start gap-3">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-300"><Icon size={18} aria-hidden /></span>
-            <div className="min-w-0">
-              <h3 className="text-lg font-black text-slate-900 dark:text-slate-100">{current.label}</h3>
-              <p className="text-sm text-slate-500 dark:text-slate-400">{STEP_INTRO[tab]}</p>
-            </div>
+          {/* Icon + title on one line; on phones the intro runs full width underneath. */}
+          <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1.5">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-brand-50 text-brand-600 ring-1 ring-brand-100 sm:row-span-2 dark:bg-brand-500/15 dark:text-brand-300 dark:ring-brand-500/25"><Icon size={18} aria-hidden /></span>
+            <h3 className="text-lg font-black leading-tight text-slate-900 sm:self-end dark:text-slate-100">{current.label}</h3>
+            <p className="col-span-2 text-sm text-slate-500 sm:col-span-1 sm:col-start-2 sm:self-start dark:text-slate-400">{STEP_INTRO[tab]}</p>
           </div>
           {content}
         </div>

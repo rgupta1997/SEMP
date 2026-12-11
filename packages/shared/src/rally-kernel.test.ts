@@ -7,7 +7,10 @@ import { defaultFormatFor, presetByKey, presetsFor, RACQUET_PRESETS } from './ra
 import { formatForPairing, resolveServer, serveCall } from './serve-resolvers.js';
 import { earlyEndNoteOf, earlyEndOf } from './rally-rows.js';
 import { scoringFormatSchema, type ScoringFormat, type Side } from './scoring-rules.js';
-import { deriveRacquetStats, foldCareerStats, statSpecFor } from './stat-registry.js';
+import { deriveRacquetStats as deriveFromLog, foldCareerStats, statSpecFor } from './stat-registry.js';
+
+// These logs carry no tap times; the fold's maths is what is under test, so their point order counts as real.
+const deriveRacquetStats = (...a: Parameters<typeof deriveFromLog>) => deriveFromLog(a[0], a[1], { orderTrusted: true, ...a[2] });
 
 const fmtOf = (key: string): ScoringFormat => {
   const f = presetByKey(key);

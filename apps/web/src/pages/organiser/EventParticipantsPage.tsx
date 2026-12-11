@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react';
 import { TEAM_MEMBER_ROLE } from '@semp/shared';
-import { ChevronDown, ChevronsDownUp, ChevronsUpDown, Users } from 'lucide-react';
+import { ChevronDown, ChevronsDownUp, ChevronsUpDown, UserPlus, Users } from 'lucide-react';
 import { useEvent } from './EventLayout';
 import { useApi, useTableControls } from '../../lib/hooks';
 import { titleCase } from '../../lib/format';
 import { Avatar, EmptyState, PILL_PICK, PillPagination, SearchInput, cn } from '../../components/ui';
 import { useUrlState } from '../../components/primitives';
 import { PickList } from '../../components/PickList';
+import { AddEventPlayerModal } from '../../components/AddEventPlayerModal';
 import { ParticipantsSkeleton, PillButton, SportChips, SportsDecor, TeamAvatar } from '../../features/schedule/ScheduleParts';
 
 // Organizations → teams → players, as returned by GET /championships/:id/participants.
@@ -102,8 +103,11 @@ function RollCallHero({ players, orgCount, squads, ready, empty, faces, pills, s
 }
 
 export function EventParticipantsPage() {
-  const { eventId } = useEvent();
-  const { data, isLoading } = useApi<ParticipantsResponse>(`/championships/${eventId}/participants`);
+  const { eventId, canManageSport } = useEvent();
+  const participantsPath = `/championships/${eventId}/participants`;
+  const { data, isLoading } = useApi<ParticipantsResponse>(participantsPath);
+  // The squad an organiser is adding a player to, on the day.
+  const [adding, setAdding] = useState<TeamGroup | null>(null);
   const orgs = useMemo(() => data?.organizations ?? [], [data]);
   const [search, setSearch] = useState('');
   const [orgId, setOrgId] = useUrlState<string>('org', '');
@@ -228,17 +232,20 @@ export function EventParticipantsPage() {
         <div className="space-y-3">
           {t.view.map((org) => (
             <OrgCard key={org.orgId} org={org} open={narrowed || openOrgs.has(org.orgId)} onToggle={() => flip(setOpenOrgs, org.orgId)}
-              openTeams={openTeams} onToggleTeam={(id) => flip(setOpenTeams, id)} />
+              openTeams={openTeams} onToggleTeam={(id) => flip(setOpenTeams, id)}
+              onAdd={setAdding} canAdd={(team) => canManageSport(team.sport?.id)} />
           ))}
           <PillPagination page={t.page} pageCount={t.pageCount} total={t.total} pageSize={t.pageSize} onPage={t.setPage} noun="organisation" />
         </div>
       )}
+      {adding && <AddEventPlayerModal eventId={eventId} team={adding} refresh={[participantsPath]} onClose={() => setAdding(null)} />}
     </div>
   );
 }
 
-function OrgCard({ org, open, onToggle, openTeams, onToggleTeam }: {
+function OrgCard({ org, open, onToggle, openTeams, onToggleTeam, onAdd, canAdd }: {
   org: OrgGroup; open: boolean; onToggle: () => void; openTeams: Set<string>; onToggleTeam: (id: string) => void;
+  onAdd: (team: TeamGroup) => void; canAdd: (team: TeamGroup) => boolean;
 }) {
   const name = orgName(org);
   const icons = [...new Set(org.teams.map((t) => t.sport?.icon || '🏅'))];
@@ -273,7 +280,8 @@ function OrgCard({ org, open, onToggle, openTeams, onToggleTeam }: {
       ) : (
         <ul>
           {org.teams.map((team) => (
-            <SquadRow key={team.team_id} team={team} open={openTeams.has(team.team_id)} onToggle={() => onToggleTeam(team.team_id)} />
+            <SquadRow key={team.team_id} team={team} open={openTeams.has(team.team_id)} onToggle={() => onToggleTeam(team.team_id)}
+              onAdd={canAdd(team) ? () => onAdd(team) : undefined} />
           ))}
         </ul>
       ))}
@@ -281,7 +289,7 @@ function OrgCard({ org, open, onToggle, openTeams, onToggleTeam }: {
   );
 }
 
-function SquadRow({ team, open, onToggle }: { team: TeamGroup; open: boolean; onToggle: () => void }) {
+function SquadRow({ team, open, onToggle, onAdd }: { team: TeamGroup; open: boolean; onToggle: () => void; onAdd?: () => void }) {
   const players = [...team.players].sort((a, b) => roleRank(a.role) - roleRank(b.role) || a.name.localeCompare(b.name));
   return (
     <li className="border-t border-slate-100 first:border-t-0 dark:border-slate-800">
@@ -304,6 +312,11 @@ function SquadRow({ team, open, onToggle }: { team: TeamGroup; open: boolean; on
           {players.map((p) => <PlayerCard key={p.id} p={p} />)}
         </ul>
       ))}
+      {open && onAdd && (
+        <div className="px-4 pb-3 sm:pl-16">
+          <PillButton icon={UserPlus} onClick={onAdd}>Add player</PillButton>
+        </div>
+      )}
     </li>
   );
 }

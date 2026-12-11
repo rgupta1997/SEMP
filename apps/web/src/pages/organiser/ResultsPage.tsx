@@ -11,8 +11,9 @@ import { useAuth } from '../../lib/auth';
 import { api } from '../../lib/api';
 import { useApi } from '../../lib/hooks';
 import {
-  Button, Card, EmptyState, Modal, Segmented, Select, Spinner, Textarea, cn, confirmDialog, toast,
+  Button, Card, EmptyState, Modal, Segmented, Select, Spinner, cn, confirmDialog, toast,
 } from '../../components/ui';
+import { MODAL_BTN_DANGER, MODAL_BTN_GHOST, MODAL_TEXTAREA } from '../../components/ui';
 import { GroupTables, TallyTieBadge } from '../../components/GroupTables';
 import { EventTallyTable, TitleTallyCard, hasTally as sportHasTally, titleTallyPath, type TitleTallyResponse } from '../../components/TitleTally';
 import { useUrlState, usePreserveScroll } from '../../components/primitives';
@@ -202,10 +203,10 @@ function UnlockModal({ label, busy, onClose, onConfirm }: {
       banner={<span className="text-lg font-bold text-white">Unlock this result?</span>}
       footer={(
         <div className="flex justify-end gap-2">
-          <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button variant="danger" disabled={busy || tooShort} onClick={() => onConfirm(reason.trim())}>
+          <button type="button" className={MODAL_BTN_GHOST} onClick={onClose}>Cancel</button>
+          <button type="button" className={MODAL_BTN_DANGER} disabled={busy || tooShort} onClick={() => onConfirm(reason.trim())}>
             {busy ? 'Unlocking…' : 'Unlock'}
-          </Button>
+          </button>
         </div>
       )}
     >
@@ -213,11 +214,13 @@ function UnlockModal({ label, busy, onClose, onConfirm }: {
         {label} is official. Unlocking takes it back to submitted, recomputes the standings, and
         supersedes the records and certificates it produced. Your reason is recorded against the result.
       </p>
-      <Textarea
+      <textarea
         autoFocus
         rows={3}
         value={reason}
         onChange={(e) => setReason(e.target.value)}
+        aria-label="Reason"
+        className={MODAL_TEXTAREA}
         placeholder="e.g. Away score was entered against the wrong side"
       />
       {tooShort && <p className="mt-2 text-xs text-slate-400">Give at least a few words - this goes on the record.</p>}

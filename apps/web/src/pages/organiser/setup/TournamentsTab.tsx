@@ -3,7 +3,8 @@ import { CalendarRange, ChevronRight, Pencil, Plus, Trash2 } from 'lucide-react'
 import { PillButton } from '../../../features/schedule/ScheduleParts';
 import { api } from '../../../lib/api';
 import { useApi, useApiMutation } from '../../../lib/hooks';
-import { Button, Card, confirmDialog, EmptyState, Field, Input, Modal, Textarea } from '../../../components/ui';
+import { cn, confirmDialog, EmptyState, Input, Modal } from '../../../components/ui';
+import { MODAL_BTN_DELETE, MODAL_BTN_GHOST, MODAL_BTN_PRIMARY, MODAL_FIELD, MODAL_LABEL, MODAL_TEXTAREA } from '../../../features/organization/ModalParts';
 
 // View + edit + delete a single season. Opens from a card ("clip"). A season is
 // always live once created - there is no draft/publish lifecycle.
@@ -48,12 +49,14 @@ function TournamentModal({ tournament, path, onClose }: { tournament: any; path:
     >
       {editing ? (
         <>
-          <Field label="Name"><Input value={name} onChange={(e) => setName(e.target.value)} /></Field>
-          <Field label="Description"><Textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
+          <div className="mb-4 space-y-3">
+            <label className="block"><span className={MODAL_LABEL}>Name</span><Input className={MODAL_FIELD} value={name} onChange={(e) => setName(e.target.value)} /></label>
+            <label className="block"><span className={MODAL_LABEL}>Description</span><textarea rows={2} className={MODAL_TEXTAREA} value={description} onChange={(e) => setDescription(e.target.value)} /></label>
+          </div>
           {error && <p className="mb-2 text-sm text-rose-600 dark:text-rose-400">{error}</p>}
           <div className="flex justify-end gap-2">
-            <Button variant="ghost" onClick={() => setEditing(false)}>Cancel</Button>
-            <Button disabled={!name.trim() || update.isPending} onClick={save}>{update.isPending ? 'Saving…' : 'Save changes'}</Button>
+            <button type="button" className={MODAL_BTN_GHOST} onClick={() => setEditing(false)}>Cancel</button>
+            <button type="button" className={MODAL_BTN_PRIMARY} disabled={!name.trim() || update.isPending} onClick={save}>{update.isPending ? 'Saving…' : 'Save changes'}</button>
           </div>
         </>
       ) : (
@@ -61,20 +64,14 @@ function TournamentModal({ tournament, path, onClose }: { tournament: any; path:
           <p className="text-sm text-slate-600 dark:text-slate-300">{tournament.description || 'No description.'}</p>
           <p className="mt-3 text-xs text-slate-400 dark:text-slate-500">Configure its sports & disciplines in the “Sports &amp; disciplines” tab.</p>
           {error && <p className="mt-2 text-sm text-rose-600 dark:text-rose-400">{error}</p>}
-          <div className="mt-5 flex items-center justify-between">
-            <Button variant="ghost" className="text-rose-600 dark:text-rose-400"
+          <div className="mt-5 flex items-center gap-2">
+            <button type="button" className={cn(MODAL_BTN_DELETE, 'mr-auto')}
               onClick={async () => { if (await confirmDialog({ title: 'Delete season', confirmLabel: 'Delete', message: `Delete “${tournament.name}”? This cannot be undone.` })) remove.mutate(undefined, { onError: (e: any) => setError(e.message) }); }}
-              disabled={remove.isPending}
-              aria-label="Delete season"
-              title={remove.isPending ? 'Deleting…' : 'Delete season'}>
-              <Trash2 size={16} />
-            </Button>
-            <div className="flex gap-2">
-              <Button variant="ghost" onClick={onClose}>Close</Button>
-              <Button onClick={() => setEditing(true)} aria-label="Edit season" title="Edit season">
-                <Pencil size={16} />
-              </Button>
-            </div>
+              disabled={remove.isPending} aria-label="Delete season" title={remove.isPending ? 'Deleting…' : 'Delete season'}>
+              <Trash2 size={15} aria-hidden />
+            </button>
+            <button type="button" className={MODAL_BTN_GHOST} onClick={onClose}>Close</button>
+            <button type="button" className={MODAL_BTN_PRIMARY} onClick={() => setEditing(true)}><Pencil size={14} aria-hidden />Edit</button>
           </div>
         </>
       )}
@@ -130,15 +127,17 @@ export function TournamentsTab({ eventId, onCreated }: { eventId: string; onCrea
           onClose={() => setOpen(false)}
           banner={<span className="text-lg font-bold text-white">New season</span>}
         >
-          <Field label="Name"><Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Season 1" /></Field>
-          <Field label="Description"><Textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} /></Field>
+          <div className="mb-4 space-y-3">
+            <label className="block"><span className={MODAL_LABEL}>Name</span><Input className={MODAL_FIELD} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Season 1" /></label>
+            <label className="block"><span className={MODAL_LABEL}>Description</span><textarea rows={2} className={MODAL_TEXTAREA} value={description} onChange={(e) => setDescription(e.target.value)} /></label>
+          </div>
           {error && <p className="mb-2 text-sm text-rose-600 dark:text-rose-400">{error}</p>}
           <div className="flex justify-end gap-2">
-            <Button variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
-            <Button disabled={!name || create.isPending}
+            <button type="button" className={MODAL_BTN_GHOST} onClick={() => setOpen(false)}>Cancel</button>
+            <button type="button" className={MODAL_BTN_PRIMARY} disabled={!name || create.isPending}
               onClick={() => { setError(null); create.mutate({ championship_id: eventId, name, description: description || undefined, status: 'active' }, { onError: (e: any) => setError(e.message) }); }}>
               {create.isPending ? 'Saving…' : 'Create & continue →'}
-            </Button>
+            </button>
           </div>
         </Modal>
       )}

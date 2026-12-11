@@ -59,7 +59,7 @@ describe('buildPlayerStatRows · ranking events', () => {
     };
     const rows = await buildPlayerStatRows(db, 'fx1', participants);
     // Sole entrant in her own category: best mark, and rank 1 by default (a podium finish).
-    expect(rows[0].stats).toEqual({ mark: 60.1, rank: 1, measured: 1, podium: 1 });
+    expect(rows[0].stats).toEqual({ mark: 60.1, rank: 1, measured: 1, podium: 1, firsts: 1 });
   });
 
   it('picks the heavier lift for a weight-based sport, and the best of several marks when more than one exists', async () => {
@@ -82,7 +82,8 @@ describe('buildPlayerStatRows · ranking events', () => {
       unmatched: [],
     };
     const rows = await buildPlayerStatRows(db, 'fx1', participants);
-    expect(rows[0].stats).toEqual({ mark: 130, rank: 1, measured: 1, podium: 1 });
+    // One class per meet in powerlifting: the stray second class is not a second podium.
+    expect(rows[0].stats).toEqual({ mark: 130, rank: 1, measured: 1, podium: 1, firsts: 1 });
   });
 
   it("ranks each competitor within their own category, not the whole field", async () => {
@@ -111,9 +112,9 @@ describe('buildPlayerStatRows · ranking events', () => {
     };
     const rows = await buildPlayerStatRows(db, 'fx1', participants);
     const by = (uid: string) => rows.find((r) => r.user_id === uid)!.stats;
-    expect(by('a')).toEqual({ mark: 120, rank: 1, measured: 1, podium: 1 });
-    expect(by('b')).toEqual({ mark: 110, rank: 2, measured: 1, podium: 1 });
-    expect(by('c')).toEqual({ mark: 999, rank: 1, measured: 1, podium: 1 });
+    expect(by('a')).toEqual({ mark: 120, rank: 1, measured: 1, podium: 1, firsts: 1 });
+    expect(by('b')).toEqual({ mark: 110, rank: 2, measured: 1, podium: 1, seconds: 1 });
+    expect(by('c')).toEqual({ mark: 999, rank: 1, measured: 1, podium: 1, firsts: 1 });
   });
 
   it("picks the entry with the BETTER RANK to represent a whole-sport appearance, not the bigger/smaller raw number across incompatible units", async () => {
@@ -142,7 +143,8 @@ describe('buildPlayerStatRows · ranking events', () => {
     const rows = await buildPlayerStatRows(db, 'fx1', participants);
     // Sole entrant in the 100m (rank 1) beats 2nd-of-2 in the long jump (rank 2) -
     // the sprint mark is what should represent this appearance, not the jump.
-    expect(rows[0].stats).toEqual({ mark: 12.0, rank: 1, measured: 1, podium: 1 });
+    // Both events count as podiums (1st in the 100m, 2nd of 2 in the long jump); the sprint stays the best mark.
+    expect(rows[0].stats).toEqual({ mark: 12.0, rank: 1, measured: 1, podium: 2, firsts: 1, seconds: 1 });
   });
 
   it('does not count a 4th-place finish as a podium', async () => {
@@ -218,9 +220,9 @@ describe('buildPlayerStatRows · ranking events', () => {
     };
     const rows = await buildPlayerStatRows(db, 'fx1', participants);
     const by = (uid: string) => rows.find((r) => r.user_id === uid)!.stats;
-    expect(by('a')).toEqual({ mark: 430, rank: 1, measured: 1, podium: 1, squat: 150, bench: 100, deadlift: 180 });
+    expect(by('a')).toEqual({ mark: 430, rank: 1, measured: 1, podium: 1, firsts: 1, squat: 150, bench: 100, deadlift: 180 });
     expect(by('b')).toEqual({ squat: 140 });
-    expect(by('c')).toEqual({ mark: 300, rank: 2, measured: 1, podium: 1, squat: 130, deadlift: 170 });
+    expect(by('c')).toEqual({ mark: 300, rank: 2, measured: 1, podium: 1, seconds: 1, squat: 130, deadlift: 170 });
   });
 
   it('writes nothing when nobody could be resolved to an account', async () => {
@@ -289,6 +291,12 @@ describe('buildPlayerStatRows · who actually played', () => {
     expect(rows.filter((r) => !r.played).map((r) => r.user_id).sort()).toEqual(['a1', 'a3', 'b1']);
   });
 
+  it('no lineup: nobody in a squad of three plays (the first two would be a guess), a side of two does', async () => {
+    const rows = await buildPlayerStatRows(fixture({ noResult: false }), 'fx1', squad);
+    expect(rows.filter((r) => r.played).map((r) => r.user_id).sort()).toEqual(['b1', 'b2']);
+    expect(rows.filter((r) => r.team_id === 'tA').every((r) => !r.played && r.partner_user_id === null)).toBe(true);
+  });
+
   const SWIM_SPEC = {
     subEvents: [
       { key: 'm25f', label: "Men's 25m Freestyle" },
@@ -319,7 +327,24 @@ describe('buildPlayerStatRows · who actually played', () => {
     const rows = await buildPlayerStatRows(db, 'fx1', {
       resolved: [{ user_id: 'u1', team_id: 't1', organization_id: 'o1', competitor_id: 'c1', name: 'A' }], unmatched: [],
     });
-    expect(rows[0].stats).toEqual({ mark: 60.5, measured: 1, rank: 1, podium: 1 });
+    expect(rows[0].stats).toEqual({ mark: 60.5, measured: 1, rank: 1, podium: 1, firsts: 1 });
+  });
+
+  it('counts every race in a meet towards podiums: 1st individually and 3rd in the relay is 2', async () => {
+    const db = swimFixture({
+      participants: [
+        { id: 'c1', name: 'A', orgId: 'o1', marks: { m25f: 29 } },
+        { id: 'c2', name: 'B', orgId: 'o2', marks: { m25f: 30 } },
+        { id: 'relay:o1', name: 'O1 relay', orgId: 'o1', marks: { relay4: 64 } },
+        { id: 'relay:o2', name: 'O2 relay', orgId: 'o2', marks: { relay4: 60 } },
+        { id: 'relay:o3', name: 'O3 relay', orgId: 'o3', marks: { relay4: 62 } },
+      ],
+      relayMembers: { relay4: { 'relay:o1': ['c1'] } },
+    });
+    const rows = await buildPlayerStatRows(db, 'fx1', {
+      resolved: [{ user_id: 'u1', team_id: 't1', organization_id: 'o1', competitor_id: 'c1', name: 'A' }], unmatched: [],
+    });
+    expect(rows[0].stats).toEqual({ mark: 29, measured: 1, rank: 1, podium: 2, firsts: 1, thirds: 1 });
   });
 
   it('never ranks a disqualified swimmer, even with a time typed beside the DQ', async () => {
@@ -392,5 +417,43 @@ describe('buildPlayerStatRows · stats typed with a final score', () => {
       rally: [{ t: 'point', side: 'A', pts: 1, kind: 'goal', playerId: 'a2' }],
     }), 'fx1', squad);
     expect(stat(rows, 'a2').goals).toBe(1);
+  });
+});
+
+describe('buildPlayerStatRows · team sheet appearances', () => {
+  const person = (id: string, team: string) => ({ user_id: id, team_id: team, organization_id: `o${team}`, competitor_id: null, name: id });
+  const squad: FixtureParticipants = {
+    resolved: [person('a1', 'tA'), person('a2', 'tA'), person('a3', 'tA'), person('a4', 'tA'), person('a5', 'tA'), person('b1', 'tB'), person('b2', 'tB')],
+    unmatched: [],
+  };
+  const football = (live_state: unknown) => fakeDb({
+    id: 'fx1', round: 'Match 1', stage_sequence: null, home_team_id: 'tA', away_team_id: 'tB',
+    live_state, lock_version: 1, scheduled_at: new Date('2026-11-19'),
+    winner_team_id: 'tA', home_score: 1, away_score: 0,
+    tournament_disciplines: {
+      disciplines: { name: 'Open', entry_type: 'team' },
+      tournament_sports: { sport_id: 'sp-fb', sports: { name: 'Football' } },
+    },
+  });
+  const playedIds = (rows: Awaited<ReturnType<typeof buildPlayerStatRows>>) => rows.filter((r) => r.played).map((r) => r.user_id).sort();
+
+  it('plays the starters, subs who came on or scored, and who they replaced; not the unused bench', async () => {
+    const rows = await buildPlayerStatRows(football({
+      // After the swap: a3 came on for a2 through the Sub button. a4 scored from the bench.
+      teamSheet: { A: { playing: ['a1', 'a3'], bench: ['a4', 'a5', 'a2'] }, B: { playing: ['b1'], bench: ['b2'] } },
+      rally: [
+        { t: 'sub', side: 'A', onId: 'a3', offId: 'a2' },
+        { t: 'point', side: 'A', pts: 1, kind: 'goal', playerId: 'a4' },
+        { t: 'point', side: 'A', pts: 0, kind: 'yellow', playerId: 'a5' },
+      ],
+    }), 'fx1', squad);
+    expect(playedIds(rows)).toEqual(['a1', 'a2', 'a3', 'a4', 'b1']);
+    // The unused sub keeps a line, with no appearance.
+    expect(rows.find((r) => r.user_id === 'a5')).toMatchObject({ played: false });
+  });
+
+  it('falls back to the whole squad for a side with no sheet', async () => {
+    const rows = await buildPlayerStatRows(football({ rally: [] }), 'fx1', squad);
+    expect(playedIds(rows)).toEqual(['a1', 'a2', 'a3', 'a4', 'a5', 'b1', 'b2']);
   });
 });

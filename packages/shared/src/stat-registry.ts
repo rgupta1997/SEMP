@@ -1,4 +1,5 @@
 import type { EventTypeSpec } from './scoring.js';
+import { isCricketSport } from './cricket-rules.js';
 import { POWERLIFTING_LIFTS, type LiftKey } from './event-scoring.js';
 import type { ScoringFormat, Side } from './scoring-rules.js';
 import {
@@ -58,6 +59,10 @@ export interface StatMetric {
   percent?: boolean;
   /** Stored only to compute a rate; not shown as a tile of its own. */
   hidden?: boolean;
+  /** The side's result, copied onto every player on it: never an individual record. */
+  side?: boolean;
+  /** How often something happened (a denominator), not something the player achieved. */
+  tally?: boolean;
 }
 
 /**
@@ -175,29 +180,29 @@ const RACQUET_CORE: StatMetric[] = [
   rally('draws', 'Draws', 'D'),
   rate('win_pct', 'Win %', 'Win%', ['wins', 'matches'], true),
 
-  rally('points_won', 'Points won', 'Pts', { headline: true }),
-  rally('points_lost', 'Points lost', 'PtsL', { higherIsBetter: false }),
+  rally('points_won', 'Points won', 'Pts', { headline: true, side: true }),
+  rally('points_lost', 'Points lost', 'PtsL', { higherIsBetter: false, side: true }),
   rally('point_diff', 'Point difference', '+/-', { source: 'derived', formula: { op: 'diff', of: ['points_won', 'points_lost'] } }),
 
   // Yours in doubles: rallies YOU served, and rallies YOU had to return the serve in.
-  rally('service_points_played', 'Points on your serve', 'SvP'),
-  rally('service_points_won', 'Won on your serve', 'SvW'),
+  rally('service_points_played', 'Serve points', 'SvP', { tally: true }),
+  rally('service_points_won', 'Serve points won', 'SvW'),
   rate('service_win_pct', 'Serve win %', 'Sv%', ['service_points_won', 'service_points_played'], true),
 
-  rally('return_points_played', 'Points receiving', 'RtP'),
-  rally('return_points_won', 'Won receiving', 'RtW'),
+  rally('return_points_played', 'Receive points', 'RtP', { tally: true }),
+  rally('return_points_won', 'Receive points won', 'RtW'),
   rate('return_win_pct', 'Receive win %', 'Rt%', ['return_points_won', 'return_points_played']),
 
   // Doubles only: the pair's totals, beside the personal ones above.
-  rally('pair_service_points_played', 'Points your pair served', 'PSv'),
-  rally('pair_service_points_won', 'Won when your pair served', 'PSvW'),
-  rate('pair_service_win_pct', 'Pair serve win %', 'PSv%', ['pair_service_points_won', 'pair_service_points_played']),
-  rally('pair_return_points_played', 'Points your pair received', 'PRt'),
-  rally('pair_return_points_won', 'Won when your pair received', 'PRtW'),
-  rate('pair_return_win_pct', 'Pair receive win %', 'PRt%', ['pair_return_points_won', 'pair_return_points_played']),
+  rally('pair_service_points_played', 'Doubles serve points', 'PSv', { side: true }),
+  rally('pair_service_points_won', 'Doubles serve points won', 'PSvW', { side: true }),
+  rate('pair_service_win_pct', 'Doubles serve win %', 'PSv%', ['pair_service_points_won', 'pair_service_points_played']),
+  rally('pair_return_points_played', 'Doubles receive points', 'PRt', { side: true }),
+  rally('pair_return_points_won', 'Doubles receive points won', 'PRtW', { side: true }),
+  rate('pair_return_win_pct', 'Doubles receive win %', 'PRt%', ['pair_return_points_won', 'pair_return_points_played']),
 
   // Side-out scoring (traditional pickleball, English squash): only the server scores.
-  rally('side_outs_won', 'Side-outs won', 'SO'),
+  rally('side_outs_won', 'Side-outs won', 'SO', { side: true }),
   // The opponents' service turns you faced: side-out % is how many of them you ended.
   rally('service_turns_faced', 'Service turns faced', 'STF', { hidden: true }),
   rate('side_out_pct', 'Side-out %', 'SO%', ['side_outs_won', 'service_turns_faced']),
@@ -207,21 +212,21 @@ const RACQUET_CORE: StatMetric[] = [
     { source: 'derived', formula: { op: 'per', of: ['service_turn_points', 'service_turns'] } }),
 
   // Table tennis expedite system - present only for matches it came into.
-  rally('expedite_matches', 'Expedite matches', 'ExM'),
-  rally('expedite_wins', 'Expedite wins', 'ExW'),
+  rally('expedite_matches', 'Expedite matches', 'ExM', { side: true }),
+  rally('expedite_wins', 'Expedite wins', 'ExW', { side: true }),
   rally('expedite_points_played', 'Expedite points', 'ExP', { hidden: true }),
   rally('expedite_points_won', 'Expedite points won', 'ExPW', { hidden: true }),
   rate('expedite_point_win_pct', 'Expedite point win %', 'Ex%', ['expedite_points_won', 'expedite_points_played']),
-  rally('expedite_return_wins', 'Won by 13 returns', '13W'),
+  rally('expedite_return_wins', 'Won by 13 returns', '13W', { side: true }),
   // Against the SERVER personally: their opponent survived 13 returns on their serve.
   rally('expedite_return_losses', 'Lost to 13 returns', '13L', { higherIsBetter: false }),
 
-  rally('games_won', 'Games won', 'GW'),
-  rally('games_lost', 'Games lost', 'GL', { higherIsBetter: false }),
-  rally('deciders_won', 'Deciders won', 'DecW', { headline: true }),
-  rally('deciders_lost', 'Deciders lost', 'DecL', { higherIsBetter: false }),
-  rally('deuce_points_won', 'Deuce points won', 'DcW'),
-  rally('deuce_points_played', 'Deuce points', 'DcP'),
+  rally('games_won', 'Games won', 'GW', { side: true }),
+  rally('games_lost', 'Games lost', 'GL', { higherIsBetter: false, side: true }),
+  rally('deciders_won', 'Deciders won', 'DecW', { headline: true, side: true }),
+  rally('deciders_lost', 'Deciders lost', 'DecL', { higherIsBetter: false, side: true }),
+  rally('deuce_points_won', 'Deuce points won', 'DcW', { side: true }),
+  rally('deuce_points_played', 'Deuce points', 'DcP', { side: true }),
   rate('deuce_win_pct', 'Deuce win %', 'Dc%', ['deuce_points_won', 'deuce_points_played']),
 
   // Pressure: a rally that would win the game (or match) for one side.
@@ -235,16 +240,16 @@ const RACQUET_CORE: StatMetric[] = [
   rally('match_points_won', 'Match points converted', 'MPW', { hidden: true }),
   rate('match_point_conversion_pct', 'Match point conversion %', 'MP%', ['match_points_won', 'match_points_played']),
   rally('match_points_faced', 'Match points faced', 'MPF', { hidden: true }),
-  rally('match_points_saved', 'Match points saved', 'MPS'),
+  rally('match_points_saved', 'Match points saved', 'MPS', { side: true }),
   // Won a game after trailing by COMEBACK_GAME_DEFICIT or more in it.
-  rally('comeback_games', 'Games won from behind', 'GFB'),
+  rally('comeback_games', 'Games won from behind', 'GFB', { side: true }),
 
-  rally('longest_streak', 'Longest point streak', 'Strk', { aggregate: 'max', headline: true }),
-  rally('comeback_wins', 'Comeback wins', 'CB', { headline: true }),
-  rally('whitewashes', 'Straight-games wins', 'SGW'),
-  rally('lets', 'Lets', 'Let', { higherIsBetter: false }),
-  rally('retirements', 'Retirements', 'RET', { higherIsBetter: false }),
-  rally('walkovers_received', 'Walkovers received', 'W/O'),
+  rally('longest_streak', 'Longest point streak', 'Strk', { aggregate: 'max', headline: true, side: true }),
+  rally('comeback_wins', 'Comeback wins', 'CB', { headline: true, side: true }),
+  rally('whitewashes', 'Straight-games wins', 'SGW', { side: true }),
+  rally('lets', 'Lets', 'Let', { higherIsBetter: false, side: true }),
+  rally('retirements', 'Retirements', 'RET', { higherIsBetter: false, side: true }),
+  rally('walkovers_received', 'Walkovers received', 'W/O', { side: true }),
 
   // AN ACE IS A REAL THING IN ALL FIVE RACQUET SPORTS, not only tennis.
   //
@@ -274,28 +279,28 @@ const TENNIS_EXTRA: StatMetric[] = [
   rally('service_games_won', 'Service games held', 'Held', { hidden: true }),
   rate('service_games_held_pct', 'Service games held %', 'Hold%', ['service_games_won', 'service_games_played'], true),
   rally('return_games_played', 'Return games', 'RtG', { hidden: true }),
-  rally('return_games_won', 'Breaks of serve', 'Brk'),
+  rally('return_games_won', 'Breaks of serve', 'Brk', { side: true }),
   rate('return_games_won_pct', 'Return games won %', 'Brk%', ['return_games_won', 'return_games_played']),
-  rally('break_points_won', 'Break points won', 'BPW', { headline: true }),
-  rally('break_points_played', 'Break points', 'BP'),
-  rally('break_points_saved', 'Break points saved', 'BPS'),
+  rally('break_points_won', 'Break points won', 'BPW', { headline: true, side: true }),
+  rally('break_points_played', 'Break points', 'BP', { side: true }),
+  rally('break_points_saved', 'Break points saved', 'BPS', { side: true }),
   rate('break_point_pct', 'Break point conversion', 'BP%', ['break_points_won', 'break_points_played']),
   // Break points against you on your own serve - what "saved %" is measured against.
   rally('break_points_faced', 'Break points faced', 'BPF', { hidden: true }),
   rate('break_point_save_pct', 'Break points saved %', 'BPS%', ['break_points_saved', 'break_points_faced']),
-  rally('tiebreaks_won', 'Tie-breaks won', 'TBW'),
-  rally('tiebreaks_lost', 'Tie-breaks lost', 'TBL', { higherIsBetter: false }),
+  rally('tiebreaks_won', 'Tie-breaks won', 'TBW', { side: true }),
+  rally('tiebreaks_lost', 'Tie-breaks lost', 'TBL', { higherIsBetter: false, side: true }),
   share('tiebreak_win_pct', 'Tie-break win %', 'TB%', ['tiebreaks_won', 'tiebreaks_lost']),
-  rally('sets_won', 'Sets won', 'SW'),
-  rally('sets_lost', 'Sets lost', 'SL', { higherIsBetter: false }),
+  rally('sets_won', 'Sets won', 'SW', { side: true }),
+  rally('sets_lost', 'Sets lost', 'SL', { higherIsBetter: false, side: true }),
   share('set_win_pct', 'Set win %', 'Set%', ['sets_won', 'sets_lost'], true),
   share('game_win_pct', 'Games won %', 'G%', ['games_won', 'games_lost']),
   // The deciding set (one set all, or two all).
   share('decider_win_pct', 'Deciding-set win %', 'Dec%', ['deciders_won', 'deciders_lost']),
   rally('love_holds', 'Love holds', 'LH'),
   // "To love", not "6-0": a short set (Fast4) is won 4-0.
-  rally('bagels', 'Bagels (sets won to love)', 'Bgl'),
-  rally('won_from_set_down', 'Won from a set down', 'WSD'),
+  rally('bagels', 'Bagels (sets won to love)', 'Bgl', { side: true }),
+  rally('won_from_set_down', 'Won from a set down', 'WSD', { side: true }),
 ];
 
 /** Racquet metrics that never apply to tennis - side-out scoring and the TT expedite. */
@@ -306,7 +311,7 @@ const NOT_TENNIS = [
 
 /** A "pickle": a game won with the opponents still on 0 - pickleball's own word for it. */
 const PICKLEBALL_EXTRA: StatMetric[] = [
-  rally('pickles', 'Pickles (games won to 0)', 'Pkl'),
+  rally('pickles', 'Pickles (games won to 0)', 'Pkl', { side: true }),
 ];
 
 /** Explicit taps a keen official can add on top of the free derived set. */
@@ -620,10 +625,10 @@ const NET_EVENTS: StatEventSpec[] = [
 
 // Team figures, credited to the whole team sheet (netLineStats) - volleyball and throwball.
 const NET_TEAM_METRICS: StatMetric[] = [
-  rally('points_won', 'Points won', 'Pts', { headline: true }),
-  rally('points_lost', 'Points lost', 'PL', { higherIsBetter: false, hidden: true }),
-  rally('sets_won', 'Sets won', 'SW'),
-  rally('sets_lost', 'Sets lost', 'SL', { higherIsBetter: false }),
+  rally('points_won', 'Points won', 'Pts', { headline: true, side: true }),
+  rally('points_lost', 'Points lost', 'PL', { higherIsBetter: false, hidden: true, side: true }),
+  rally('sets_won', 'Sets won', 'SW', { side: true }),
+  rally('sets_lost', 'Sets lost', 'SL', { higherIsBetter: false, side: true }),
   share('set_win_pct', 'Set win %', 'Set%', ['sets_won', 'sets_lost'], true),
   share('point_win_pct', 'Point win %', 'Pt%', ['points_won', 'points_lost']),
 ];
@@ -672,26 +677,26 @@ const THROW_METRICS: StatMetric[] = [
 // Carrom. Boards are real boards (carromLineStats); a 25-point game is `carrom_games`.
 const BOARD_METRICS: StatMetric[] = [
   ...UNIVERSAL,
-  rally('boards_won', 'Boards won', 'BW', { headline: true }),
-  rally('boards_lost', 'Boards lost', 'BL', { higherIsBetter: false }),
+  rally('boards_won', 'Boards won', 'BW', { headline: true, side: true }),
+  rally('boards_lost', 'Boards lost', 'BL', { higherIsBetter: false, side: true }),
   share('board_win_pct', 'Board win %', 'B%', ['boards_won', 'boards_lost'], true),
-  rally('carrom_games', 'Games', 'G'),
-  rally('carrom_games_won', 'Games won', 'GW'),
-  rally('carrom_games_lost', 'Games lost', 'GL', { higherIsBetter: false }),
+  rally('carrom_games', 'Games', 'G', { side: true }),
+  rally('carrom_games_won', 'Games won', 'GW', { side: true }),
+  rally('carrom_games_lost', 'Games lost', 'GL', { higherIsBetter: false, side: true }),
   rate('game_win_pct', 'Game win %', 'G%', ['carrom_games_won', 'carrom_games'], true),
-  rally('carrom_points_for', 'Points scored', 'Pts'),
-  rally('carrom_points_against', 'Points conceded', 'PA', { higherIsBetter: false }),
-  rally('best_board', 'Best board', 'Best', { aggregate: 'max' }),
+  rally('carrom_points_for', 'Points scored', 'Pts', { side: true }),
+  rally('carrom_points_against', 'Points conceded', 'PA', { higherIsBetter: false, side: true }),
+  rally('best_board', 'Best board', 'Best', { aggregate: 'max', side: true }),
   // Covered, not merely pocketed: a queen only counts once it is covered.
-  count('queens', 'Queens covered', 'Q', { fromEvents: ['queen'], headline: true }),
-  rally('slams', 'Slams', 'Slam'),
-  rally('carrom_fouls', 'Fouls (dues)', 'F', { higherIsBetter: false }),
+  count('queens', 'Queens covered', 'Q', { fromEvents: ['queen'], headline: true, side: true }),
+  rally('slams', 'Slams', 'Slam', { side: true }),
+  rally('carrom_fouls', 'Fouls (dues)', 'F', { higherIsBetter: false, side: true }),
   // ICF: whoever breaks plays white, so "on the break" IS "with white".
   rally('boards_broken', 'Boards with white (broke)', 'Wh', { hidden: true }),
   rally('board_wins_on_break', 'Boards won with white', 'WhW', { hidden: true }),
   rate('break_win_pct', 'Win % with white (on the break)', 'Wh%', ['board_wins_on_break', 'boards_broken']),
   rally('carrom_deciders', 'Deciding games', 'Dec', { hidden: true }),
-  rally('carrom_deciders_won', 'Deciding games won', 'DecW'),
+  rally('carrom_deciders_won', 'Deciding games won', 'DecW', { side: true }),
   rate('carrom_decider_pct', 'Deciding game win %', 'Dec%', ['carrom_deciders_won', 'carrom_deciders']),
   // Only the old +1 deck recorded this, one tap per coin; the board console does not.
   count('coins', 'Coins pocketed', 'C', { fromEvents: ['coin'], hidden: true }),
@@ -816,7 +821,14 @@ const PLACEMENT_METRICS: StatMetric[] = [
     source: 'entry', sourceKey: 'podium', aggregate: 'sum', headline: true },
   { key: 'measured_appearances', label: 'Measured appearances', short: 'Meas.',
     source: 'entry', sourceKey: 'measured', aggregate: 'sum' },
+  // Places per race, so podiums can be ordered like a medal table (more 1st places, then 2nd).
+  { key: 'first_places', label: '1st places', short: '1st', source: 'entry', sourceKey: 'firsts', aggregate: 'sum' },
+  { key: 'second_places', label: '2nd places', short: '2nd', source: 'entry', sourceKey: 'seconds', aggregate: 'sum' },
+  { key: 'third_places', label: '3rd places', short: '3rd', source: 'entry', sourceKey: 'thirds', aggregate: 'sum' },
 ];
+
+/** Ranking sports where an athlete enters one class per meet: a second class's mark is an artifact, so it never counts as another podium. */
+export const ONE_CLASS_SPORTS: ReadonlySet<string> = new Set(['powerlifting']);
 
 const measured = (sport: string, bestAgg: 'min' | 'max', markNoun: string, unit?: string): SportStatSpec => ({
   sport, family: 'measured', events: [],
@@ -865,6 +877,62 @@ export function metricsFor(sport?: string | null): StatMetric[] {
   return statSpecFor(sport)?.metrics ?? [];
 }
 
+// Team sports copy a side's result onto the whole sheet; rubber sports onto only the one or two who played it.
+const SQUAD_SIDE_FAMILIES: ReadonlySet<StatFamily> = new Set(['net', 'invasion', 'raid', 'cricket']);
+
+/** Can this stat rank players? Not a team score copied onto every player (throwball points won), which would tie the squad. */
+export function isIndividualMetric(sport: string | null | undefined, m: StatMetric): boolean {
+  const family = statSpecFor(sport)?.family;
+  return !m.side || !family || !SQUAD_SIDE_FAMILIES.has(family);
+}
+/** Team sport whose lines come from a team sheet; a side with no sheet gets the whole squad as a fallback. */
+export function isSquadSport(sport: string | null | undefined): boolean {
+  const family = statSpecFor(sport)?.family;
+  // Cricket has no stat spec (scored apart) but uses the same team sheet.
+  return (!!family && SQUAD_SIDE_FAMILIES.has(family)) || isCricketSport(sport);
+}
+/** Was the player credited with an action of their own (a goal, a raid point, a card)? Proof they took part even with no team sheet. */
+export function hasOwnAction(sport: string | null | undefined, stats: unknown): boolean {
+  const bag = (stats ?? {}) as Record<string, unknown>;
+  return metricsFor(sport).some((m) => m.source === 'event' && !m.side && Number(bag[m.sourceKey ?? m.key]) > 0);
+}
+/** Did this line prove the player took part? A squad line with no team sheet only does through an own action. */
+export function provenPlayed(sport: string | null | undefined, l: { sheeted: boolean; stats: unknown }): boolean {
+  return l.sheeted || !isSquadSport(sport) || hasOwnAction(sport, l.stats);
+}
+
+// Rubber sports credit each rubber to the one or two who played it. With no lineup, the team's
+// result is copied onto the whole squad: those lines are nobody's own, so they rank no one.
+const RUBBER_FAMILIES: ReadonlySet<StatFamily> = new Set(['racquet', 'board']);
+/** Most people on one side of a rubber or racquet match (doubles). */
+export const MAX_RUBBER_SIDE = 2;
+
+/**
+ * Lines whose result is the player's own: one or two people on that side of the match (or rubber),
+ * outside team sports. A team's win shared by a whole sheet is not one player's result.
+ */
+export function ownResults<L extends { fixture_id: string; team_id: string | null; rubber_key: string | null }>(sport: string | null | undefined, lines: readonly L[]): Set<L> {
+  if (isSquadSport(sport)) return new Set();
+  const unit = (l: L) => `${l.fixture_id}|${l.team_id ?? ''}|${l.rubber_key ?? ''}`;
+  const n = new Map<string, number>();
+  for (const l of lines) n.set(unit(l), (n.get(unit(l)) ?? 0) + 1);
+  return new Set(lines.filter((l) => (n.get(unit(l)) ?? 0) <= MAX_RUBBER_SIDE));
+}
+
+/**
+ * The stat lines a tie with no lineup copied onto a squad: a match where some side has more than
+ * two lines with no rubber is a team tie, so every rubberless line in it (both sides) is a copy.
+ */
+export function squadCopies<L extends { fixture_id: string; team_id: string | null; rubber_key: string | null }>(sport: string | null | undefined, lines: readonly L[]): Set<L> {
+  const family = statSpecFor(sport)?.family;
+  if (!family || !RUBBER_FAMILIES.has(family)) return new Set();
+  const side = (l: L) => `${l.fixture_id}|${l.team_id ?? ''}`;
+  const n = new Map<string, number>();
+  for (const l of lines) if (!l.rubber_key) n.set(side(l), (n.get(side(l)) ?? 0) + 1);
+  const ties = new Set(lines.filter((l) => !l.rubber_key && (n.get(side(l)) ?? 0) > MAX_RUBBER_SIDE).map((l) => l.fixture_id));
+  return new Set(lines.filter((l) => !l.rubber_key && ties.has(l.fixture_id)));
+}
+
 export function headlineMetricsFor(sport?: string | null): StatMetric[] {
   return metricsFor(sport).filter((m) => m.headline);
 }
@@ -896,7 +964,35 @@ interface DeriveOpts {
   pairing?: Pairing;
   nomination?: ServeNomination;
   firstServer?: Side;
+  /** Was the point order real? Defaults to reading the tap times (isLiveScored); pass it when the log has lost them. */
+  orderTrusted?: boolean;
 }
+
+/** Points scored live come at least this far apart (median); a score keyed in after the match comes about 1s apart. */
+export const LIVE_TAP_MEDIAN_GAP_MS = 5_000;
+/** Fewer timed taps than this prove nothing about how a match was scored. */
+export const LIVE_MIN_TIMED_TAPS = 10;
+
+/** Was this log tapped point by point as the match was played, rather than keyed in afterwards? */
+export function isLiveScored(log: RallyLog): boolean {
+  const at = log.filter((e) => e.t === 'point').map((e) => Date.parse((e as { at?: string }).at ?? '')).filter((x) => !Number.isNaN(x));
+  if (at.length < LIVE_MIN_TIMED_TAPS) return false;
+  const gaps = at.slice(1).map((x, i) => x - at[i]).sort((a, b) => a - b);
+  return gaps[Math.floor(gaps.length / 2)] >= LIVE_TAP_MEDIAN_GAP_MS;
+}
+
+/**
+ * Racquet figures that hold however the points inside a game were ordered. The kernel fills one game at a
+ * time, so game-level facts are real either way; streaks, deuce, pressure points and anything about the
+ * server need the real point order and are dropped when it isn't proven.
+ */
+export const ORDER_FREE_RACQUET_KEYS: ReadonlySet<string> = new Set([
+  'matches', 'wins', 'losses', 'draws', 'retirements', 'walkovers_received',
+  'points_won', 'points_lost', 'games_won', 'games_lost', 'sets_won', 'sets_lost',
+  'deciders_won', 'deciders_lost', 'tiebreaks_won', 'tiebreaks_lost',
+  'whitewashes', 'bagels', 'pickles', 'comeback_wins', 'won_from_set_down',
+]);
+const orderFree = (bag: StatBag): StatBag => Object.fromEntries(Object.entries(bag).filter(([k]) => ORDER_FREE_RACQUET_KEYS.has(k)));
 
 /**
  * Fold a rally log into per-side and per-player statistics.
@@ -1204,7 +1300,9 @@ export function deriveRacquetStats(
     }
   }
 
-  return { sides, players: attribute(sides, perPerson, opts.pairing) };
+  const players = attribute(sides, perPerson, opts.pairing);
+  if (opts.orderTrusted ?? isLiveScored(log)) return { sides, players };
+  return { sides: { A: orderFree(sides.A), B: orderFree(sides.B) }, players: players.map((p) => ({ ...p, stats: orderFree(p.stats) })) };
 }
 
 /** Tallies kept per SERVER in doubles (each is also bumped on the person who served). */
