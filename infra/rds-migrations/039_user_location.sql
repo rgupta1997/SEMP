@@ -1,7 +1,8 @@
 -- A player's home city and state - the RDS twin of
 -- supabase/migrations/20261201000000_user_location.sql.
 --
--- STATUS: NOT APPLIED. Written 2026-12-01. Apply after 035_discipline_gender_result_type.sql.
+-- STATUS: APPLIED to RDS 2026-12-11 (snapshot semp-prod-pre-uat-deploy-20261211). Numbered 039
+-- because 036-038 were taken by the SaaS plans / Razorpay twins.
 --
 -- State holds a name from INDIAN_STATES (packages/shared/src/profile.ts), validated
 -- by the app. Idempotent.
