@@ -5,7 +5,7 @@ import {
   type EventStatsBoard, type SportStats, type SportStatsBest, type SportStatsDraw, type SportStatsMatch,
   type SportStatsMilestone, type SportStatsPott, type SportStatsRound, type SportStatsScorer, type SportStatsTotal, type SportStatsUpcoming,
   type EventStatsRecord, type StatMetric,
-  NO_MATCH_BESTS_FAMILIES,
+  NO_MATCH_BESTS_FAMILIES, DEFAULT_LEAGUE_LABEL, POOL_FINAL_ROUND, stageConfigSchema, type KnockoutStage,
 } from '@semp/shared';
 import type { Db } from '../../infra/prisma.js';
 import { NotFoundError } from '../../shared/errors.js';
@@ -16,6 +16,7 @@ interface SportStatsTeam extends EventStatsRecord {
   team_id: string; label: string; draw: string; scored: number; conceded: number; clean_sheets: number; status: SportTeamStatus;
 }
 import { SIDE_SHEETED, TEAM_LABEL, WINS_BOARD_FAMILIES } from './event-stats.service.js';
+import { assignStageSequence } from '../fixtures/domain/stage-tree.js';
 
 // One sport in depth for the Stats page. Same rule as the overview: only LOCKED
 // fixtures count, so every figure here is official and grows as results land.
@@ -23,6 +24,42 @@ import { SIDE_SHEETED, TEAM_LABEL, WINS_BOARD_FAMILIES } from './event-stats.ser
 const PLAYED = new Set(['completed', 'walkover']);
 const SKIP = new Set<string>(SPORT_STATS_SKIP_KEYS);
 const GROUP_STAGE = 'Group stage';
+/** Rounds of a stage with 2+ pools read as "Pool Round 1", so they never merge with the main knockout. */
+const POOL_PREFIX = 'Pool';
+/** Where a pool's last match sits in its stage, ahead of any numbered round. */
+const POOL_LAST_ROUND = 900;
+
+/** Each draw's knockout pool stages, by stage_sequence. */
+export function poolStagesOf(formatConfig: unknown): Map<number, KnockoutStage> {
+  const parsed = stageConfigSchema.safeParse(formatConfig);
+  if (!parsed.success) return new Map();
+  return new Map(assignStageSequence(parsed.data.root).stages
+    .filter((st) => st.node.type === 'knockout' && !!st.node.pools?.length)
+    .map((st) => [st.sequence, st.node as KnockoutStage]));
+}
+
+/** League stages after the first, by stage_sequence, named for their branch ("League", "Super league"). */
+export function laterLeaguesOf(formatConfig: unknown): Map<number, string> {
+  const parsed = stageConfigSchema.safeParse(formatConfig);
+  if (!parsed.success) return new Map();
+  return new Map(assignStageSequence(parsed.data.root).stages
+    .filter((st) => st.node.type === 'group' && st.parentSequence != null)
+    .map((st) => [st.sequence, st.producingBranch?.label?.trim() || DEFAULT_LEAGUE_LABEL]));
+}
+
+/** A pool round's place within its stage: custom names by position, then "Round n", then bracket rounds. */
+function poolRoundOrder(node: KnockoutStage, round: string | null): number {
+  const own = node.roundNames?.findIndex((n) => n.trim() === round) ?? -1;
+  if (own >= 0) return own + 1;
+  const n = Number(round?.match(/^Round (\d+)$/)?.[1]);
+  if (n) return n;
+  if (round === POOL_FINAL_ROUND) return POOL_LAST_ROUND;
+  return POOL_LAST_ROUND - (knockoutRoundSize(round) || 0);
+}
+
+/** A pool round's label on its own: "Pool final" stays as is, others get the prefix. */
+export const poolRoundLabel = (round: string | null) =>
+  !round ? POOL_PREFIX : round.toLowerCase().startsWith(POOL_PREFIX.toLowerCase()) ? round : `${POOL_PREFIX} ${round}`;
 
 interface Fx {
   id: string; draw_id: string; status: string; round: string | null; stage_sequence: number; scheduled_at: Date | null; locked_at: Date | null;
@@ -81,8 +118,8 @@ function stageRank(f: Fx): number {
 }
 
 export async function readSportStats(db: Db, championshipId: string, sportId: string): Promise<SportStats> {
-  const draws = await db.$queryRaw<Array<{ id: string; name: string; sport: string; icon: string | null; entry_type: string | null }>>`
-    select td.id, coalesce(d.name, s.name) as name, s.name as sport, s.icon, coalesce(td.entry_type, d.entry_type) as entry_type
+  const draws = await db.$queryRaw<Array<{ id: string; name: string; sport: string; icon: string | null; entry_type: string | null; format_config: unknown }>>`
+    select td.id, coalesce(d.name, s.name) as name, s.name as sport, s.icon, coalesce(td.entry_type, d.entry_type) as entry_type, td.format_config
     from tournament_disciplines td
     join tournament_sports ts on ts.id = td.tournament_sport_id
     join tournaments t on t.id = ts.tournament_id
@@ -94,6 +131,17 @@ export async function readSportStats(db: Db, championshipId: string, sportId: st
   const sport = draws[0].sport;
   const drawIds = draws.map((d) => d.id);
   const drawName = new Map(draws.map((d) => [d.id, d.name]));
+  const poolStages = new Map(draws.map((d) => [d.id, poolStagesOf(d.format_config)]));
+  const poolNode = (f: Fx) => poolStages.get(f.draw_id)?.get(f.stage_sequence);
+  const laterLeagues = new Map(draws.map((d) => [d.id, laterLeaguesOf(d.format_config)]));
+  // A stage's label and play order: league, pool rounds, main knockout rounds.
+  // A single-pool stage is one bracket, often the main knockout under custom names, so it keeps them as they are.
+  const stageOf = (f: Fx) => {
+    const node = poolNode(f);
+    if (node) return (node.pools?.length ?? 0) > 1 ? poolRoundLabel(f.round) : f.round ?? GROUP_STAGE;
+    return isKnockoutRound(f.round) ? f.round! : laterLeagues.get(f.draw_id)?.get(f.stage_sequence) ?? GROUP_STAGE;
+  };
+  const orderOf = (f: Fx) => { const node = poolNode(f); return node ? f.stage_sequence * 1000 + poolRoundOrder(node, f.round) : stageRank(f); };
 
   const [fixtures, entries, lines, awardRows, grounds] = await Promise.all([
     db.$queryRaw<Fx[]>`
@@ -196,13 +244,13 @@ export async function readSportStats(db: Db, championshipId: string, sportId: st
   const drawRows: SportStatsDraw[] = draws.map((d) => {
     const mine = matches.filter((f) => f.draw_id === d.id);
     const done = mine.filter((f) => f.locked_at);
-    const furthest = top(done, stageRank);
+    const furthest = top(done, orderOf);
     const final = done.filter((f) => f.round === KNOCKOUT_ROUND.final).sort((a, b) => b.stage_sequence - a.stage_sequence)[0];
     const third = done.find((f) => f.round === THIRD_PLACE_ROUND);
     const loser = (f: Fx) => (f.winner_team_id === f.home_team_id ? f.away_team_id : f.home_team_id);
     return {
       draw_id: d.id, name: d.name, total: mine.length, locked: done.length,
-      stage: furthest ? (isKnockoutRound(furthest.round) ? furthest.round : GROUP_STAGE) : null,
+      stage: furthest ? stageOf(furthest) : null,
       complete: mine.length > 0 && done.length === mine.length,
       final: final ? ref(final) : null,
       champion: final?.winner_team_id ? name(final.winner_team_id) : null,
@@ -284,12 +332,11 @@ export async function readSportStats(db: Db, championshipId: string, sportId: st
   pott.forEach((p, i) => { p.rank = i > 0 && byKey(pott[i - 1], p) === 0 ? pott[i - 1].rank : i + 1; });
 
   // ---- by round, top matches, still to play ----------------------------------------
-  const stageOf = (f: Fx) => (isKnockoutRound(f.round) ? f.round! : GROUP_STAGE);
   const scoredIds = new Set(scored.map((f) => f.id));
   const rounds = new Map<string, { stage: string; matches: number; scored: number; rank: number; n: number }>();
   for (const f of locked) {
     const st = stageOf(f);
-    const r = rounds.get(st) ?? { stage: st, matches: 0, scored: 0, rank: stageRank(f), n: 0 };
+    const r = rounds.get(st) ?? { stage: st, matches: 0, scored: 0, rank: orderOf(f), n: 0 };
     r.matches += 1;
     if (scoredIds.has(f.id)) { r.scored += sum(f); r.n += 1; }
     rounds.set(st, r);

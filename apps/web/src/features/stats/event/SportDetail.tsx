@@ -9,7 +9,7 @@ import { EmptyState, SearchInput, Skeleton, cn } from '../../../components/ui';
 import { useApi } from '../../../lib/hooks';
 import { TeamAvatar } from '../../schedule/ScheduleParts';
 import { RankBadge } from '../../../components/RankBadge';
-import { Columns, Visual } from './report';
+import { COLUMNS_IN_VIEW, Columns, Visual } from './report';
 import { Board, CARD, CardHead, Figure, HEAD_CELL, LINK_CHIP, MUTED, Meter, StarName, ValueBars, cap, num, plural, sharedRanks } from './parts';
 
 // One sport in depth: facts, the Player of the Tournament race, top scorers, records,
@@ -425,7 +425,7 @@ function WinsByEntrant({ orgs, sportId, sportName, entrants }: { orgs: EventStat
           {rows[1] ? `, ahead of ${rows[1].o.short || rows[1].o.name} with ${rows[1].r.won}` : ''}.
         </span>
       ) : undefined}>
-      <Columns labelAll unit="wins" height={180} empty="Shows once this sport has official results."
+      <Columns labelAll unit="wins" height={180} maxCols={COLUMNS_IN_VIEW} empty="Shows once this sport has official results."
         bins={rows.map(({ o, r }) => ({
           label: o.short || o.name, value: r.won,
           tip: `${o.name}: won ${r.won} of ${plural(r.played, 'match', 'matches')}${r.drawn ? `, drew ${r.drawn}` : ''}, lost ${r.lost}`,

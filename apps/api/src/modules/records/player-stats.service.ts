@@ -41,6 +41,7 @@ interface StatFixture {
   live_state: unknown;
   lock_version: number;
   scheduled_at: Date | null;
+  locked_at: Date | null;
   winner_team_id: string | null;
   home_score: number | null;
   away_score: number | null;
@@ -109,7 +110,7 @@ export async function buildPlayerStatRows(
     where: { id: fixtureId },
     select: {
       id: true, round: true, stage_sequence: true, home_team_id: true, away_team_id: true,
-      live_state: true, lock_version: true, scheduled_at: true, winner_team_id: true,
+      live_state: true, lock_version: true, scheduled_at: true, locked_at: true, winner_team_id: true,
       home_score: true, away_score: true,
       tournament_disciplines: {
         select: {
@@ -124,7 +125,8 @@ export async function buildPlayerStatRows(
 
   const sportName = fx.tournament_disciplines?.tournament_sports?.sports?.name ?? null;
   const sportId = fx.tournament_disciplines?.tournament_sports?.sport_id ?? null;
-  const occurred = fx.scheduled_at ?? new Date();
+  // An unscheduled match dates from its lock, so re-processing later never moves it to today.
+  const occurred = fx.scheduled_at ?? fx.locked_at ?? new Date();
 
   // A ranking event has no home/away side, so the two-team machinery below has
   // nothing to attach to - every resolved competitor still gets a bare

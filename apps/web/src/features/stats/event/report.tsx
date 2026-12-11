@@ -565,6 +565,8 @@ export interface ColumnBin { label: string; value: number; tip?: string }
 /** Vertical columns over ordered bins (a histogram when `touching`). The peak is solid and labelled; others show on hover. */
 /** Columns a chart fits before it keeps that width per column and scrolls sideways instead of squeezing. */
 export const COLUMNS_IN_VIEW = 12;
+/** Narrowest a scrolling column gets, so a short name like KTU28 stays readable on a phone. */
+const MIN_COLUMN_PX = 48;
 
 export function Columns({ bins, height = 150, unit = '', touching = false, labelAll = false, fill = false, empty = 'Nothing to show yet', maxCols, xTitle, yTitle }: {
   bins: ColumnBin[]; height?: number; unit?: string; touching?: boolean;
@@ -606,7 +608,7 @@ export function Columns({ bins, height = 150, unit = '', touching = false, label
         <span className={cn('invisible mt-1 text-[10.5px]', scrolls && 'pb-2')}>0</span>
       </div>
       <div className={cn('flex min-w-0 flex-1 flex-col', scrolls && 'overflow-x-auto overscroll-x-contain pb-2')}>
-        <div className={cn('flex flex-col', fill && 'flex-1')} style={scrolls ? { minWidth: `${(bins.length / maxCols!) * 100}%` } : undefined}>
+        <div className={cn('flex flex-col', fill && 'flex-1')} style={scrolls ? { minWidth: `max(${(bins.length / maxCols!) * 100}%, ${bins.length * MIN_COLUMN_PX}px)` } : undefined}>
           <div className={cn('relative', fill && 'flex-1')} style={plotH}>
             {ticks.map((t) => (
               <div key={t} className={cn('absolute inset-x-0 border-t', t === 0 ? 'border-slate-300 dark:border-slate-600' : 'border-slate-100 dark:border-slate-800')} style={{ bottom: `${(t / top) * 100}%` }} />

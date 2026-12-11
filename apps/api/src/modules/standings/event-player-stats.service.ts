@@ -15,13 +15,14 @@ const HIGHLIGHTS = 3;
 const SKIP_RATES = new Set(['win_pct']);
 
 interface Line { fixture_id: string; sport_id: string; user_id: string; team_id: string | null; outcome: string | null; stats: unknown; sheeted: boolean }
-interface Fx { id: string; draw_id: string; round: string | null; scheduled_at: Date | null; home_team_id: string | null; away_team_id: string | null; winner_team_id: string | null; home_score: number | null; away_score: number | null }
+interface Fx { id: string; draw_id: string; round: string | null; scheduled_at: Date | null; locked_at: Date; home_team_id: string | null; away_team_id: string | null; winner_team_id: string | null; home_score: number | null; away_score: number | null }
 type Bag = Record<string, number>;
 type O = 'W' | 'D' | 'L';
 const bagOf = (l: Line): Bag => ({ ...((l.stats ?? {}) as Bag), matches: 1, wins: l.outcome === 'won' ? 1 : 0 });
 const r1 = (v: number) => Math.round(v * 10) / 10;
 const dateOf = (f: Fx) => f.scheduled_at?.toISOString().slice(0, 10) ?? null;
-const byDate = (a: Fx, b: Fx) => (a.scheduled_at?.getTime() ?? 0) - (b.scheduled_at?.getTime() ?? 0);
+// When it was played: its slot, else when it was locked. An unscheduled match is not the oldest.
+const byDate = (a: Fx, b: Fx) => (a.scheduled_at ?? a.locked_at).getTime() - (b.scheduled_at ?? b.locked_at).getTime() || a.locked_at.getTime() - b.locked_at.getTime();
 
 /** Keys whose value is the same on every line of a side in every match: the side's, not a person's. */
 function sideCopiedKeys(lines: Line[]): Set<string> {
@@ -89,7 +90,7 @@ export async function readPlayerStats(db: Db, championshipId: string, userId: st
         and p.superseded_at is null and p.played`,
     // Every locked match of the player's sides; the player's own are the ones with a line.
     db.$queryRaw<Fx[]>`
-      select f.id, f.tournament_discipline_id as draw_id, f.round, f.scheduled_at, f.home_team_id, f.away_team_id, f.winner_team_id, f.home_score, f.away_score
+      select f.id, f.tournament_discipline_id as draw_id, f.round, f.scheduled_at, f.locked_at, f.home_team_id, f.away_team_id, f.winner_team_id, f.home_score, f.away_score
       from fixtures f
       where f.tournament_discipline_id = any(${drawIds}::uuid[]) and f.locked_at is not null
         and (f.home_team_id = any(${teamIds}::uuid[]) or f.away_team_id = any(${teamIds}::uuid[]))`,

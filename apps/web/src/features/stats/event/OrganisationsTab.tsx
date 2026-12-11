@@ -21,6 +21,8 @@ import { COLUMNS_IN_VIEW, Columns, colouredCount, HBars, Kpi, KpiRow, Legend, Li
 
 // Organisation level: every contingent compared, leaders, head to head, and one in depth.
 
+/** The radar needs this many spokes for its shape to mean anything. */
+const RADAR_MIN_SPORTS = 3;
 type Medals = { gold: number; silver: number; bronze: number };
 const NO_MEDALS: Medals = { gold: 0, silver: 0, bronze: 0 };
 const TOP_PLAYERS = 8;
@@ -705,8 +707,10 @@ function StrengthProfile({ org, stats, sports }: { org: EventStatsOrg; stats: Ev
           {' '}Weakest: <b className="font-semibold text-slate-700 dark:text-slate-200">{worst.s.name}</b> ({Math.round(worst.mine)}% vs {Math.round(worst.avg)}%).
         </span>
       ) : undefined}>
-      {!sports ? <Skeleton className="h-72" /> : played.length < 3 ? (
-        <p className="py-6 text-center text-xs text-slate-400">Shows once this side has official results in three or more sports.</p>
+      {!sports ? <Skeleton className="h-72" /> : played.length < RADAR_MIN_SPORTS ? (
+        <EmptyState bare compact icon={<Radar size={22} />}
+          title={played.length ? `Played ${played.map((s) => s.name).join(' and ')} so far` : 'No official results yet'}
+          description={`This compares how often ${name} wins in each sport, so it needs results in ${RADAR_MIN_SPORTS} or more sports. ${played.length ? `${plural(RADAR_MIN_SPORTS - played.length, 'more sport')} to go; the record above covers it until then.` : 'It fills in as matches are locked.'}`} />
       ) : (
         <>
           <ul className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">

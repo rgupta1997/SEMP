@@ -68,6 +68,8 @@ export const TYPED_SCORE_IN_GAMES = new Set(['badminton', 'table tennis', 'squas
 export interface TypedScoreLine {
   team_id: string | null; rubber_key: string | null; stats: unknown;
   home_team_id: string | null; home_score: number | null; away_score: number | null; status: string; tie: boolean;
+  /** A team draw's typed score may count rubbers, so it proves no games. */
+  team_entry: boolean;
 }
 /** A line's stats, plus games from the typed final score when the match kept no rally log. */
 export function withTypedGames(sport: string, l: TypedScoreLine): Record<string, number> {
@@ -75,7 +77,7 @@ export function withTypedGames(sport: string, l: TypedScoreLine): Record<string,
   if (typeof stats.games_won === 'number' || !TYPED_SCORE_IN_GAMES.has(sport.trim().toLowerCase())) return stats;
   if (l.status === 'walkover') return { ...stats, games_won: 0, games_lost: 0 };
   // A tie's score counts rubbers, and a rubber without a log has no games to show.
-  if (l.tie || l.rubber_key || l.home_score == null || l.away_score == null || !l.team_id) return stats;
+  if (l.tie || l.team_entry || l.rubber_key || l.home_score == null || l.away_score == null || !l.team_id) return stats;
   const home = l.team_id === l.home_team_id;
   return { ...stats, games_won: home ? l.home_score : l.away_score, games_lost: home ? l.away_score : l.home_score };
 }

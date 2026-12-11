@@ -23,7 +23,7 @@ interface FixtureRow {
 }
 interface LineRow {
   fixture_id: string; team_id: string | null; rubber_key: string | null; sheeted: boolean; sport_id: string; user_id: string; name: string; team: string | null; outcome: string | null; stats: unknown;
-  home_team_id: string | null; home_score: number | null; away_score: number | null; status: string; tie: boolean;
+  home_team_id: string | null; home_score: number | null; away_score: number | null; status: string; tie: boolean; team_entry: boolean;
 }
 interface EntryRow { team_id: string; organization_id: string; org_unit_id: string | null; sport_id: string; name: string; short: string | null; label: string }
 interface MemberRow { team_id: string; user_id: string; name: string }
@@ -145,6 +145,7 @@ export async function readEventStats(db: Db, championshipId: string): Promise<Ev
     drawIds.length ? db.$queryRaw<LineRow[]>`
       select p.fixture_id, p.team_id, p.rubber_key, p.sport_id, p.user_id, u.name, ${TEAM_LABEL} as team, p.outcome, p.stats,
              f.home_team_id, f.home_score, f.away_score, f.status, coalesce(f.live_state ? 'tie', false) as tie,
+             coalesce((select coalesce(td.entry_type, d.entry_type) = 'team' from tournament_disciplines td left join disciplines d on d.id = td.discipline_id where td.id = f.tournament_discipline_id), false) as team_entry,
              ${SIDE_SHEETED} as sheeted
       from player_match_stats p
       join fixtures f on f.id = p.fixture_id and f.locked_at is not null

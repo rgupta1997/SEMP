@@ -99,11 +99,12 @@ describe('pickStar', () => {
   });
 
   it('credits games from a typed score, never from a tie or tennis sets', () => {
-    const line = { team_id: 'h', rubber_key: null, stats: {}, home_team_id: 'h', home_score: 3, away_score: 1, status: 'completed', tie: false };
+    const line = { team_id: 'h', rubber_key: null, stats: {}, home_team_id: 'h', home_score: 3, away_score: 1, status: 'completed', tie: false, team_entry: false };
     expect(withTypedGames('Table Tennis', line)).toMatchObject({ games_won: 3, games_lost: 1 });
     expect(withTypedGames('Table Tennis', { ...line, team_id: 'a' })).toMatchObject({ games_won: 1, games_lost: 3 });
     expect(withTypedGames('Squash', { ...line, tie: true })).toEqual({});
     expect(withTypedGames('Tennis', line)).toEqual({});
+    expect(withTypedGames('Table Tennis', { ...line, team_entry: true })).toEqual({});
     expect(withTypedGames('Badminton', { ...line, stats: { games_won: 2, games_lost: 0 } })).toEqual({ games_won: 2, games_lost: 0 });
     expect(starRecorded('Squash', [withTypedGames('Squash', line), {}])).toBe(1);
   });

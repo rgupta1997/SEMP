@@ -50,10 +50,11 @@ export async function readOrgStats(db: Db, championshipId: string, entityId: str
         and (home_team_id = any(${teamIds}::uuid[]) or away_team_id = any(${teamIds}::uuid[]))`,
     db.$queryRaw<Array<{
       fixture_id: string; rubber_key: string | null; sport_id: string; user_id: string; name: string; team_id: string; stats: unknown; outcome: string | null;
-      home_team_id: string | null; home_score: number | null; away_score: number | null; status: string; tie: boolean;
+      home_team_id: string | null; home_score: number | null; away_score: number | null; status: string; tie: boolean; team_entry: boolean;
     }>>`
       select p.fixture_id, p.rubber_key, p.sport_id, p.user_id, u.name, p.team_id, p.stats, p.outcome,
-             f.home_team_id, f.home_score, f.away_score, f.status, coalesce(f.live_state ? 'tie', false) as tie
+             f.home_team_id, f.home_score, f.away_score, f.status, coalesce(f.live_state ? 'tie', false) as tie,
+             coalesce((select coalesce(td.entry_type, d.entry_type) = 'team' from tournament_disciplines td left join disciplines d on d.id = td.discipline_id where td.id = f.tournament_discipline_id), false) as team_entry
       from player_match_stats p
       join fixtures f on f.id = p.fixture_id and f.locked_at is not null
       join users u on u.id = p.user_id
@@ -72,7 +73,9 @@ export async function readOrgStats(db: Db, championshipId: string, entityId: str
   ]);
 
   // ---- results, newest first ---------------------------------------------------
-  const chrono = [...fixtures].sort((a, b) => (a.scheduled_at?.getTime() ?? 0) - (b.scheduled_at?.getTime() ?? 0) || a.locked_at.getTime() - b.locked_at.getTime());
+  // When it was played: its slot, else when it was locked. An unscheduled match is not the oldest.
+  const playedAt = (f: { scheduled_at: Date | null; locked_at: Date }) => (f.scheduled_at ?? f.locked_at).getTime();
+  const chrono = [...fixtures].sort((a, b) => playedAt(a) - playedAt(b) || a.locked_at.getTime() - b.locked_at.getTime());
   const results: OrgStatsResult[] = chrono.map((f) => {
     const home = ownTeams.has(f.home_team_id ?? '');
     const own = home ? f.home_team_id! : f.away_team_id!;
