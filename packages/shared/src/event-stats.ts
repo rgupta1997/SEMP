@@ -423,7 +423,11 @@ export interface SportStatsRound { stage: string; matches: number; scored: numbe
 export interface SportStatsUpcoming { fixture_id: string; draw: string; round: string | null; home: string; away: string; at: string | null; ground: string | null; live: boolean; score: string | null }
 /** in: their side is still alive; won: it won the draw's final; out: knocked out, or the draw is over. */
 export type ScorerStanding = 'in' | 'won' | 'out';
-export interface SportStatsScorer { user_id: string; name: string; team: string | null; value: number; matches: number; per_match: number; standing: ScorerStanding }
+export interface SportStatsScorer {
+  user_id: string; name: string; team: string | null; value: number; matches: number; per_match: number; standing: ScorerStanding;
+  /** Kept for app tabs still open on the old build, which read it; new screens use `standing`. */
+  still_in: boolean;
+}
 export interface SportStatsPott {
   user_id: string; name: string; team: string | null;
   stat: number; knockout: number; milestones: number; awards: number; still_in: boolean; index: number;

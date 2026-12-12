@@ -91,13 +91,13 @@ export function splitBySide(
     const id = who.map((w) => w.user_id).join('|');
     const value = Math.max(...side.map((x) => x.bag[key] ?? 0));
     const standing = standingOf(who[0].team_id);
-    const e = list.get(id) ?? { user_id: id, name: who.map((w) => w.name).join(' & '), team: who[0].team, value: 0, matches: 0, per_match: 0, standing };
+    const e = list.get(id) ?? { user_id: id, name: who.map((w) => w.name).join(' & '), team: who[0].team, value: 0, matches: 0, per_match: 0, standing, still_in: false };
     e.value += value; e.matches += 1;
     if (standing === 'won' || (standing === 'in' && e.standing === 'out')) e.standing = standing;
     list.set(id, e);
   }
   const done = (m: Map<string, SportStatsScorer>) => [...m.values()].filter((e) => e.value > 0)
-    .map((e) => ({ ...e, per_match: Math.round((e.value / e.matches) * 100) / 100 })).sort(order);
+    .map((e) => ({ ...e, per_match: Math.round((e.value / e.matches) * 100) / 100, still_in: e.standing !== 'out' })).sort(order);
   const doubles = done(acc.doubles);
   // Doubles with nothing to rank (results typed, no points) need no tabs.
   return doubles.length ? { singles: done(acc.singles), doubles } : null;
@@ -388,7 +388,7 @@ export async function readSportStats(db: Db, championshipId: string, sportId: st
     const stillIn = own.some((x) => alive(x.l.team_id));
     const contests = new Set(own.filter((x) => provenPlayed(sport, x.l)).map((x) => contestOf(x.l))).size;
     const standing = own.some((x) => x.l.team_id && statusOfTeam.get(x.l.team_id) === 'champion') ? 'won' : stillIn ? 'in' : 'out';
-    if (head && stat > 0 && contests > 0) scorers.push({ user_id: p.user_id, name: p.name, team: p.team, value: stat, matches: contests, per_match: Math.round((stat / contests) * 100) / 100, standing });
+    if (head && stat > 0 && contests > 0) scorers.push({ user_id: p.user_id, name: p.name, team: p.team, value: stat, matches: contests, per_match: Math.round((stat / contests) * 100) / 100, standing, still_in: standing !== 'out' });
     const knockout = head ? own.filter((x) => { const f = fixtureById.get(x.l.fixture_id); return !!f && isKnockout(f); }).reduce((n, x) => n + (x.bag[hk] ?? 0), 0) : 0;
     const ms = milestones.filter((m) => m.user_id === p.user_id).length;
     const awards = awardsOf.get(p.user_id) ?? 0;
