@@ -15,6 +15,7 @@ import { KitStripes, MatchDayList, MatchMeta, MatchTag, Scoreline } from '../../
 import { useSportIcon } from '../../features/personal/SportFilter';
 import { PERSONAL_NAVY, PILL_GHOST, TEAL_TILE } from '../../features/personal/styles';
 import type { MatchSummary } from '../../components/participant/types';
+import { useEventSections } from '../../lib/eventSections';
 
 interface EventDetail {
   championship: {
@@ -105,6 +106,7 @@ export function ParticipantEventPage() {
   const [tab, setTab] = useUrlState<string>('tab', 'overview');
   const iconOf = useSportIcon();
   const { data, isLoading, error } = useApi<EventDetail>(`/me/championships/${championshipId}`);
+  const sections = useEventSections(championshipId);
   usePageTitle(data?.championship.name ?? 'Event');
 
   if (isLoading) return <PageSkeleton />;
@@ -125,7 +127,7 @@ export function ParticipantEventPage() {
       { value: 'participants', label: 'Participants' },
       { value: 'schedule', label: 'Schedule' },
       { value: 'results', label: 'Results' },
-      { value: 'standings', label: 'Standings' },
+      ...(sections.visible('standings') ? [{ value: 'standings', label: 'Standings' }] : []),
     ];
   const shown = tabs.some((t) => t.value === tab) ? tab : 'overview';
 

@@ -11,6 +11,8 @@ import { SharePublicLink } from '../../components/SharePublicLink';
 import { useOrganiserOnboarding } from '../../lib/onboarding';
 import { LiveDot, SportsDecor, countPhases } from '../../features/schedule/ScheduleParts';
 import { eventStatusLook } from '../../lib/eventStatus';
+import { useEventSections } from '../../lib/eventSections';
+import { SectionVisibility } from '../../features/event-setup/SectionVisibility';
 
 const CARD = 'overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900';
 const CARD_HEAD = 'flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3 dark:border-slate-800';
@@ -54,6 +56,7 @@ function Figure({ to, label, value, sub, loading, alert }: { to: string; label: 
 
 export function EventDashboard() {
   const { championship, eventId, canManage, organises, back, whereWhen, allWhere, lifecycle } = useEvent();
+  const sections = useEventSections(eventId);
   const base = `/championships/${eventId}`;
   const { data: tournaments = [], isLoading: tournamentsLoading } = useApi<any[]>(`/tournaments?championship_id=${eventId}`);
   const { data: teams = [], isLoading: teamsLoading } = useApi<any[]>(`/teams?championship_id=${eventId}`);
@@ -75,10 +78,10 @@ export function EventDashboard() {
     <JumpTo base={base} wide={!jumpAside} links={([
       [CalendarClock, 'Schedule', 'schedule', true],
       [ListChecks, 'Results', 'results', true],
-      [BarChart3, 'Standings', 'standings', true],
+      [BarChart3, 'Standings', 'standings', sections.visible('standings')],
       [Users, 'Participants', 'participants', organises],
       [UserCog, 'Organising team', 'organisers', canManage],
-      [Megaphone, 'Communications', 'communications', canManage],
+      [Megaphone, 'Communications', 'communications', canManage && sections.visible('communications')],
     ] as Array<[LucideIcon, string, string, boolean]>).filter(([, , , ok]) => ok)} />
   );
 
@@ -133,7 +136,8 @@ export function EventDashboard() {
 
           {/* Scoreboard: how big the event is, how far along, and what is waiting. */}
           <div className="mt-5 overflow-hidden rounded-xl bg-slate-950/40 ring-1 ring-white/15 backdrop-blur-sm">
-            <div className="-ml-px -mt-px grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6">
+            {/* Five tiles without Pending approvals: the last one spans the row on phones, and wider screens fit five across. */}
+            <div className={cn('-ml-px -mt-px grid grid-cols-2', canManage ? 'sm:grid-cols-3 xl:grid-cols-6' : 'sm:grid-cols-5 [&>*:last-child]:col-span-2 sm:[&>*:last-child]:col-span-1')}>
               <Figure to={`${base}/setup?tab=sports`} loading={drawsLoading || tournamentsLoading} label="Sports" value={sportsCount}
                 sub={`${n(draws.length, 'discipline')} · ${n(tournaments.length, 'season')}`} />
               <Figure to={`${base}/participants`} loading={teamsLoading} label="Squads" value={teams.length} sub={`${approved} ${entrants} approved`} />
@@ -152,6 +156,7 @@ export function EventDashboard() {
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="min-w-0 space-y-5">
+          <SectionVisibility eventId={eventId} />
           {showSetup && <SetupCard state={onboarding} open={setupOpen} onToggle={toggleSetup} />}
           <MatchesCard base={base} phases={phases} total={total} organises={organises} loading={fixturesLoading} />
           {!jumpAside && jump}

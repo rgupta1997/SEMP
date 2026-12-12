@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Award, CalendarDays, Percent, Shuffle, Sparkles, TrendingUp, Trophy, Users } from 'lucide-react';
 import {
   EVENT_STATS_MIN_COHORT, STATS_LEADER_CARD_ROWS, rateQualifier,
@@ -33,7 +33,6 @@ const rubbersAndMatches = (rubbers: number, total: number) =>
 const wonOf = (won: number, total: number, rubbers: number) =>
   `${won} of ${total} ${rubbers === total ? 'rubbers' : rubbers === 0 ? (total === 1 ? 'match' : 'matches') : 'rubbers & matches'}`;
 /** The card's note, then the tie line: one short footer. */
-const note = (...parts: (string | null)[]) => parts.filter(Boolean).join(' · ');
 
 function AwardsCard({ stats }: { stats: EventStats }) {
   const a = stats.awards;
@@ -328,21 +327,47 @@ function PlayerList({ stats, entrants }: { stats: EventStats; entrants: string }
   );
 }
 
+interface Leaders { rows: BarRow[]; level: BarRow[]; with: string }
+
+// The top rows; anyone level with the last one opens inside the card, which keeps its height and scrolls.
+function LeaderCard({ icon, title, note: text, lead, ...bars }: {
+  icon: React.ReactNode; title: string; note: string; lead: Leaders;
+} & Omit<React.ComponentProps<typeof HBars>, 'rows' | 'maxRows'>) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState<number>();
+  const n = lead.level.length;
+  const toggle = () => {
+    if (!open) setHeight(box.current?.offsetHeight);
+    setOpen((v) => !v);
+  };
+  return (
+    <Visual icon={icon} title={title} footer={<>
+      {text}
+      {n > 0 && <> · <button type="button" onClick={toggle} aria-expanded={open} className="font-semibold text-brand-700 hover:underline dark:text-brand-300">
+        {open ? `Hide the ${n} level with ${lead.with}` : `Show ${plural(n, 'more player')} level with ${lead.with}`}
+      </button></>}
+    </>}>
+      <div ref={box} className={cn(open && 'overflow-y-auto overscroll-contain pr-1')} style={open ? { height } : undefined}>
+        <HBars {...bars} rows={open ? [...lead.rows, ...lead.level] : lead.rows} />
+      </div>
+    </Visual>
+  );
+}
+
 function Overview({ stats, entrants }: { stats: EventStats; entrants: string }) {
   const players = stats.players;
   const active = players.filter((p) => p.matches > 0);
   // Top rows, plus how many more players are level with the last one shown, so a tie is never settled by name.
   const leaders = (score: (p: EventStatsPlayer) => number | null, fmt: (v: number) => string, sub: (p: EventStatsPlayer) => string | null,
-    then: (p: EventStatsPlayer) => number = () => 0): { rows: BarRow[]; level: string | null } => {
+    then: (p: EventStatsPlayer) => number = () => 0): Leaders => {
     const all = players.map((p) => ({ p, v: score(p) })).filter((x): x is { p: EventStatsPlayer; v: number } => x.v != null && x.v > 0)
       .sort((a, b) => b.v - a.v || then(b.p) - then(a.p) || a.p.name.localeCompare(b.p.name));
     const shown = all.slice(0, STATS_LEADER_CARD_ROWS);
     const last = shown[shown.length - 1];
-    const more = last ? all.slice(STATS_LEADER_CARD_ROWS).filter((x) => x.v === last.v && then(x.p) === then(last.p)).length : 0;
-    return {
-      rows: shown.map(({ p, v }) => ({ id: p.user_id, label: p.name, sub: sub(p), value: v, display: fmt(v) })),
-      level: more ? `${plural(more, 'more player')} level with ${last.p.name.split(' ')[0]}` : null,
-    };
+    const level = last ? all.slice(STATS_LEADER_CARD_ROWS).filter((x) => x.v === last.v && then(x.p) === then(last.p)) : [];
+    const row = ({ p, v }: { p: EventStatsPlayer; v: number }): BarRow => ({ id: p.user_id, label: p.name, sub: sub(p), value: v, display: fmt(v) });
+    return { rows: shown.map(row), level: level.map(row), with: last ? last.p.name.split(' ')[0] : '' };
   };
   const teamOf = (p: EventStatsPlayer) => p.team ?? null;
   const minRate = rateQualifier(players.map((p) => p.own_matches));
@@ -377,18 +402,10 @@ function Overview({ stats, entrants }: { stats: EventStats; entrants: string }) 
 
       <ReportSection title="Leaderboards" desc="Top players on official results, across every sport">
         <div className="grid gap-4 sm:grid-cols-2">
-          <Visual icon={<CalendarDays size={16} />} title="Most matches" footer={note('Official matches the scorecard names them in', matchLead.level)}>
-            <HBars labelWidth="11rem" labelAlign="left" unit="matches" rows={matchLead.rows} />
-          </Visual>
-          <Visual icon={<Trophy size={16} />} title="Most wins" footer={note(OWN_RESULTS_NOTE, winLead.level)}>
-            <HBars labelWidth="11rem" labelAlign="left" unit="wins" empty="No individual results yet" rows={winLead.rows} />
-          </Visual>
-          <Visual icon={<Percent size={16} />} title="Best win rate" footer={note(`Same results as Most wins, ${minRate}+ played`, rateLead.level)}>
-            <HBars labelWidth="11rem" labelAlign="left" empty="No individual results yet" rows={rateLead.rows} />
-          </Visual>
-          <Visual icon={<Shuffle size={16} />} title="Most sports" footer={note('Sports they played at least one match in', sportLead.level)}>
-            <HBars labelWidth="11rem" labelAlign="left" unit="sports" empty="No multi-sport athletes yet" rows={sportLead.rows} />
-          </Visual>
+          <LeaderCard icon={<CalendarDays size={16} />} title="Most matches" note={'Official matches the scorecard names them in'} lead={matchLead} labelWidth="11rem" labelAlign="left" unit="matches" />
+          <LeaderCard icon={<Trophy size={16} />} title="Most wins" note={OWN_RESULTS_NOTE} lead={winLead} labelWidth="11rem" labelAlign="left" unit="wins" empty="No individual results yet" />
+          <LeaderCard icon={<Percent size={16} />} title="Best win rate" note={`Same results as Most wins, ${minRate}+ played`} lead={rateLead} labelWidth="11rem" labelAlign="left" empty="No individual results yet" />
+          <LeaderCard icon={<Shuffle size={16} />} title="Most sports" note={'Sports they played at least one match in'} lead={sportLead} labelWidth="11rem" labelAlign="left" unit="sports" empty="No multi-sport athletes yet" />
         </div>
       </ReportSection>
 

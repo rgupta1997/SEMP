@@ -20,6 +20,8 @@ interface PublicOverview {
   championship: {
     id: string; name: string; slug: string; description?: string | null; venue?: string | null;
     start_date: string; end_date: string; status: string;
+    /** Sections a super admin has hidden for now. */
+    hidden_sections?: string[];
   };
   sports: { name: string; icon?: string | null }[];
   stats: { organizations: number; fixtures: number; completed_matches: number };
@@ -108,6 +110,9 @@ export function PublicChampionshipPage({ token }: { token: string }) {
   }
 
   const c = data.championship;
+  // Standings hidden by a super admin: no tab, and the figure that opened it goes to the overview.
+  const standingsHidden = !!c.hidden_sections?.includes('standings');
+  const tabs = TABS.filter((t) => !(standingsHidden && t.value === 'standings'));
   const look = eventStatusLook(c.status);
   const pct = data.stats.fixtures ? Math.round((data.stats.completed_matches / data.stats.fixtures) * 100) : 0;
   return (
@@ -166,7 +171,7 @@ export function PublicChampionshipPage({ token }: { token: string }) {
           {/* Scoreboard: each figure opens the tab that holds it. */}
           <div className="relative -ml-px -mt-px grid grid-cols-2 sm:grid-cols-4">
             {([
-              { label: 'Organisations', value: data.stats.organizations, sub: 'taking part', go: 'standings' },
+              { label: 'Organisations', value: data.stats.organizations, sub: 'taking part', go: standingsHidden ? 'overview' : 'standings' },
               { label: 'Matches', value: data.stats.fixtures, sub: 'on the schedule', go: 'schedule' },
               { label: 'Played', value: data.stats.completed_matches, sub: `${pct}% complete`, go: 'results' },
               { label: 'Sports', value: data.sports.length, sub: 'in this event', go: 'overview' },
@@ -183,7 +188,7 @@ export function PublicChampionshipPage({ token }: { token: string }) {
 
         {/* Tabs: the workspace's pill tabs, scrolling sideways on a narrow phone. */}
         <div className="-mx-4 overflow-x-auto px-4 [scrollbar-width:none]">
-          <ViewTabs value={tab as PublicTab} onChange={(v) => setTab(v)} options={TABS} />
+          <ViewTabs value={tab as PublicTab} onChange={(v) => setTab(v)} options={tabs} />
         </div>
 
         {/* Clicked but not drawn yet: a skeleton right away instead of a frozen page. */}
@@ -226,7 +231,7 @@ export function PublicChampionshipPage({ token }: { token: string }) {
           </div>}
           {shownTab === 'schedule' && <Fixtures championshipId="" mode="schedule" apiBase={apiBase} />}
           {shownTab === 'results' && <Fixtures championshipId="" mode="results" apiBase={apiBase} tally={tally} />}
-          {shownTab === 'standings' && <Standings championshipId="" apiBase={apiBase} />}
+          {shownTab === 'standings' && !standingsHidden && <Standings championshipId="" apiBase={apiBase} />}
         </div>}
       </main>
 

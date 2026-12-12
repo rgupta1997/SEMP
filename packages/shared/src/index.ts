@@ -31,6 +31,8 @@ export * from './suspensions.js';
 export * from './result-summary.js';
 export * from './tie.js';
 export * from './played-contests.js';
+export * from './tie-depth.js';
+export * from './event-sections.js';
 export * from './insights.js';
 export * from './platform.js';
 export * from './tie-templates.js';

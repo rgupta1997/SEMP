@@ -361,6 +361,8 @@ export interface SportStatsMatch {
   home_score: number;
   away_score: number;
   date: string | null;
+  /** Games, boards or frames under the rubbers, when every rubber recorded them. */
+  inner?: { home: number; away: number; unit: string };
 }
 
 export interface SportStatsFacts {
@@ -419,7 +421,13 @@ export const SPORT_TOP_MATCHES = 3;
 export interface SportStatsMilestone { name: string; user_id: string; player: string; team: string | null; value: number; opponent: string | null; round: string | null; date: string | null }
 export interface SportStatsRound { stage: string; matches: number; scored: number; per_match: number | null }
 export interface SportStatsUpcoming { fixture_id: string; draw: string; round: string | null; home: string; away: string; at: string | null; ground: string | null; live: boolean; score: string | null }
-export interface SportStatsScorer { user_id: string; name: string; team: string | null; value: number; matches: number; per_match: number; still_in: boolean }
+/** in: their side is still alive; won: it won the draw's final; out: knocked out, or the draw is over. */
+export type ScorerStanding = 'in' | 'won' | 'out';
+export interface SportStatsScorer {
+  user_id: string; name: string; team: string | null; value: number; matches: number; per_match: number; standing: ScorerStanding;
+  /** Kept for app tabs still open on the old build, which read it; new screens use `standing`. */
+  still_in: boolean;
+}
 export interface SportStatsPott {
   user_id: string; name: string; team: string | null;
   stat: number; knockout: number; milestones: number; awards: number; still_in: boolean; index: number;
@@ -475,6 +483,13 @@ export interface SportStats {
   top_scoring: SportStatsMatch[];
   remaining: SportStatsUpcoming[];
   scorers: SportStatsScorer[];
+  /** What a scorer's `matches` counts: rubbers in racquet, carrom and pool ties, else matches. */
+  scorer_unit: 'rubbers' | 'matches';
+  /**
+   * Racquet, carrom and pool sports with doubles: singles players on their own points, and doubles ranked as
+   * pairs (a pair wins a point together, so no share is guessed). Null when there are no doubles.
+   */
+  scorer_split: { singles: SportStatsScorer[]; doubles: SportStatsScorer[] } | null;
   pott: SportStatsPott[];
 }
 
@@ -617,4 +632,7 @@ export interface PlayerStats {
 }
 
 /** Shown beside per-match averages: which matches they divide by. */
+export const DOUBLES_AS_PAIRS = 'Doubles are ranked by pair: partners win each point together, so it is not split between them.';
+export const RUBBERS_PLAYED = 'M counts rubbers played.';
+export const RUBBERS_AS_MATCHES = 'M counts rubbers played: a player in the singles and the doubles of one tie has played 2.';
 export const PROVEN_MATCHES = 'Per match counts only matches the player is proven to have played: named on the team sheet, or credited with an action of their own.';
