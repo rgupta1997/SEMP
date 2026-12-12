@@ -1,4 +1,4 @@
-import { Navigate, Outlet, useLocation, useOutletContext, useParams } from 'react-router-dom';
+import { Link, Navigate, Outlet, useLocation, useOutletContext, useParams } from 'react-router-dom';
 import { OverviewSkeleton, PageSkeleton, ParticipantsSkeleton, SettingsSkeleton, SetupSkeleton, TeamSkeleton } from '../../features/schedule/ScheduleParts';
 import { api } from '../../lib/api';
 import { archiveDaysLeft, archivePurgeDate, citiesShort } from '@semp/shared';
@@ -9,6 +9,7 @@ import { useWorkspace } from '../../lib/useWorkspace';
 import { mayOpenSegment, parseEventSegment } from '../../lib/championship-nav';
 import { BackButton, Button, EmptyState, Spinner, StatusBadge, toast, confirmDialog } from '../../components/ui';
 import { useEventPlan } from '../../lib/eventPlan';
+import { useEventSections } from '../../lib/eventSections';
 
 export interface EventDetail {
   id: string; name: string; slug: string; status: string;
@@ -19,6 +20,8 @@ export interface EventDetail {
   host_organization_id?: string | null;
   /** Set while archived: the event is read-only until retrieved. */
   archived_at?: string | null;
+  /** Sections a super admin has hidden for now (HIDEABLE_EVENT_SECTIONS). */
+  hidden_sections?: string[];
   /** Archived by its organisation's archive: no clock, and it returns with the organisation. */
   archived_with_org?: boolean;
   /**
@@ -83,6 +86,7 @@ export function EventLayout() {
   const ws = useWorkspace();
   const roleCodes = ws.contexts.find((c) => c.id === eventId)?.roleCodes ?? [];
   const { data: championship, isLoading, error } = useApi<EventDetail>(`/championships/${eventId}`);
+  const sections = useEventSections(eventId);
   const statusMut = useApiMutation(
     (status: string) => api('PATCH', `/championships/${eventId}/status`, { status }),
     // `/championships/mine` matters as much as the other two: it is what the SIDEBAR
@@ -138,6 +142,14 @@ export function EventLayout() {
   const segment = parseEventSegment(pathname, eventId!);
   if (segment && !canManage && !mayOpenSegment(roleCodes, segment)) {
     return <Navigate to={`/championships/${eventId}`} replace />;
+  }
+  // A section a super admin has hidden for now: said plainly, not a blank page or a bounce.
+  if (segment && !sections.visible(segment)) {
+    return (
+      <EmptyState icon="🙈" title="This section is hidden for now"
+        description="The organisers have hidden it for the moment. It will be back here when they bring it back."
+        action={<Link to={`/championships/${eventId}`} className="text-sm font-semibold text-brand-700 hover:underline dark:text-brand-300">Go to the event overview</Link>} />
+    );
   }
 
   // These open straight on their content: back, status and the lifecycle button stay on the other event pages.

@@ -634,7 +634,8 @@ function TopPlayers({ top, total, onPlayers }: { top: EventStatsPlayer[]; total:
       subtitle={<>Points = <b className="font-semibold text-slate-700 dark:text-slate-200">match awards × {STATS_PLAYER_POINTS.award} + wins × {STATS_PLAYER_POINTS.win}</b>. Ties go to more awards, then fewer matches. Each bar shows where a player's points came from.</>}
       action={<button type="button" onClick={onPlayers} className={LINK_CHIP}>All {plural(total, 'player')}<ChevronRight size={14} /></button>}>
       {top.length === 0 ? (
-        <EmptyState bare compact icon={<Users size={22} />} title="No players yet" description="Squad members show here once teams are entered." />
+        <EmptyState bare compact icon={<Users size={22} />} title={total ? 'No points yet' : 'No players yet'}
+          description={total ? 'Players show here once they win an official match or a match award.' : 'Squad members show here once teams are entered.'} />
       ) : (
         <>
           <Legend series={seriesLegend} className="mb-3" />
@@ -735,7 +736,8 @@ function OrgDetail({ eventId, org, stats, medals, titles, players, onPlayers }: 
   const { data: d } = useApi<OrgStats>(`/championships/${eventId}/stats/organisations/${org.entity_id}`);
   const pct = winPct(org);
   // Points (award 2, win 1); ties go to more awards, then fewer matches, then name.
-  const top = [...players].sort((a, b) => playerPoints(b) - playerPoints(a) || b.awards - a.awards || a.matches - b.matches || a.name.localeCompare(b.name)).slice(0, TOP_PLAYERS);
+  // Only players who have earned a point: a list of zeros would rank everyone first.
+  const top = players.filter((p) => playerPoints(p) > 0).sort((a, b) => playerPoints(b) - playerPoints(a) || b.awards - a.awards || a.matches - b.matches || a.name.localeCompare(b.name)).slice(0, TOP_PLAYERS);
   const orgName = new Map(stats.organisations.map((o) => [o.entity_id, o]));
   const rivals = meetings(stats.head_to_head, org.entity_id)
     .sort((a, b) => (b.won + b.drawn + b.lost) - (a.won + a.drawn + a.lost) || (b.won - b.lost) - (a.won - a.lost));

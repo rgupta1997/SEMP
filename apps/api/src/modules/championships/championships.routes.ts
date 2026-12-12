@@ -17,13 +17,14 @@ import { managedChampionshipIds } from './manage-access.js';
 import { applyChampionshipTemplate } from './apply-template.js';
 import { captureShape, saveTemplate } from './templates.service.js';
 import { findUserByPhone } from '../iam/users.helpers.js';
-import { ROLE_CODES, roleWhereByCode } from '@semp/shared';
+import { ROLE_CODES, roleWhereByCode, HIDEABLE_EVENT_SECTIONS, cleanHiddenSections, isHideableSection } from '@semp/shared';
 import { assertWithinOrgLimit } from '@semp/entitlements/server';
 import { countActiveEvents } from '../billing/usage.js';
 import { assertEventCapability, assertMayCreateEvent, eventPlanView } from '../billing/event-plan.js';
 import { ARCHIVE_RETENTION_DAYS, archivePurgeDate } from '@semp/shared';
 import { requireSuperAdmin } from '../../http/middleware/auth.js';
 import { audit, AUDIT_ACTIONS } from '../iam/audit.service.js';
+import { readHiddenSections, writeHiddenSections } from './hidden-sections.js';
 import { hardDeleteChampionship, purgeDueArchivedChampionships, removalInfo } from './championship-archive.service.js';
 
 // Prisma include that pulls just the sport names offered by a championship, plus a
@@ -299,6 +300,7 @@ export function makeEventsRouter(prisma: Prisma): Router {
 
     res.json({
       ...rest,
+      hidden_sections: await readHiddenSections(prisma, rest.id),
       host_organization: organizations,
       entry: {
         level,
@@ -670,6 +672,26 @@ export function makeEventsRouter(prisma: Prisma): Router {
   // The safety net for the lazy purge - same role as POST /billing/sweep.
   router.post('/purge-archived', requireSuperAdmin, asyncHandler(async (_req, res) => {
     res.json(await purgeDueArchivedChampionships(prisma));
+  }));
+
+  // Hide or bring back one section of an event (standings, stats...). Super admin only.
+  router.patch('/:id/hidden-sections', requireSuperAdmin, asyncHandler(async (req, res) => {
+    const { section, hidden } = req.body ?? {};
+    if (typeof section !== 'string' || !isHideableSection(section) || typeof hidden !== 'boolean') {
+      throw new BusinessRuleError(`Pick one of: ${HIDEABLE_EVENT_SECTIONS.join(', ')}, and whether it is hidden.`);
+    }
+    const champ = await prisma.championships.findUnique({ where: { id: req.params.id }, select: { name: true, host_organization_id: true } });
+    if (!champ) throw new NotFoundError('Championship');
+    const was = await readHiddenSections(prisma, req.params.id);
+    const now = cleanHiddenSections(hidden ? [...was, section] : was.filter((k) => k !== section));
+    await writeHiddenSections(prisma, req.params.id, now);
+    await audit(prisma, req, {
+      action: AUDIT_ACTIONS.championshipSectionsChanged,
+      target: { type: 'championships', id: req.params.id, label: champ.name },
+      organizationId: champ.host_organization_id, championshipId: req.params.id,
+      summary: `${hidden ? 'Hid' : 'Brought back'} ${section} on ${champ.name}`,
+    });
+    res.json({ hidden_sections: now });
   }));
 
   // Status transition (validated lifecycle) - defined before generic /:id routes.

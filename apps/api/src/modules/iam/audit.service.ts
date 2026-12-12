@@ -93,6 +93,7 @@ export const AUDIT_ACTIONS = {
   championshipDeleted: 'championship.deleted',
   championshipArchived: 'championship.archived',
   championshipRetrieved: 'championship.retrieved',
+  championshipSectionsChanged: 'championship.sections_changed',
   fixtureSubmitted: 'fixture.submitted',
   fixtureRetracted: 'fixture.retracted',
   fixtureLocked: 'fixture.locked',

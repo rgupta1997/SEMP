@@ -3,9 +3,10 @@ import {
   SPORT_STATS_CLOSE_MARGIN, SPORT_STATS_SKIP_KEYS, SPORT_TOP_MATCHES, THIRD_PLACE_ROUND,
   foldCareerStats, isIndividualMetric, provenPlayed, squadCopies, isKnockoutRound, isStatsMatch, knockoutRoundSize, metricsFor, scoreNounFor, statSpecFor,
   type EventStatsBoard, type SportStats, type SportStatsBest, type SportStatsDraw, type SportStatsMatch,
-  type SportStatsMilestone, type SportStatsPott, type SportStatsRound, type SportStatsScorer, type SportStatsTotal, type SportStatsUpcoming,
+  type SportStatsMilestone, type SportStatsPott, type SportStatsRound, type SportStatsScorer, type ScorerStanding, type SportStatsTotal, type SportStatsUpcoming,
   type EventStatsRecord, type StatMetric,
   NO_MATCH_BESTS_FAMILIES, DEFAULT_LEAGUE_LABEL, POOL_FINAL_ROUND, stageConfigSchema, type KnockoutStage,
+  innerScoreOf, RUBBER_FAMILIES, TYPED_SCORE_IN_GAMES, type InnerScore,
 } from '@semp/shared';
 import type { Db } from '../../infra/prisma.js';
 import { NotFoundError } from '../../shared/errors.js';
@@ -65,8 +66,56 @@ interface Fx {
   id: string; draw_id: string; status: string; round: string | null; stage_sequence: number; scheduled_at: Date | null; locked_at: Date | null;
   home_team_id: string | null; away_team_id: string | null; winner_team_id: string | null; home_score: number | null; away_score: number | null;
   pool_number: number | null; live_started_at: Date | null; venue_ground_id: string | null; home_slot_label: string | null; away_slot_label: string | null;
+  live_state: unknown;
 }
 interface Line { fixture_id: string; team_id: string | null; rubber_key: string | null; user_id: string; name: string; team: string | null; outcome: string | null; stats: unknown; sheeted: boolean }
+
+/**
+ * Singles and doubles apart: a singles line credits its player, a doubles line its pair.
+ * One contest is one side of one rubber (or one match); null when nobody played doubles.
+ */
+export function splitBySide(
+  lines: Array<{ l: Pick<Line, 'fixture_id' | 'rubber_key' | 'team_id' | 'user_id' | 'name' | 'team'>; bag: Record<string, number> }>,
+  key: string, standingOf: (teamId: string | null) => ScorerStanding, order: (a: SportStatsScorer, b: SportStatsScorer) => number,
+): { singles: SportStatsScorer[]; doubles: SportStatsScorer[] } | null {
+  const sides = new Map<string, typeof lines>();
+  for (const x of lines) {
+    const k = `${x.l.fixture_id}|${x.l.rubber_key ?? ''}|${x.l.team_id ?? x.l.user_id}`;
+    sides.set(k, [...(sides.get(k) ?? []), x]);
+  }
+  const acc = { singles: new Map<string, SportStatsScorer>(), doubles: new Map<string, SportStatsScorer>() };
+  for (const side of sides.values()) {
+    const who = [...new Map(side.map((x) => [x.l.user_id, x.l])).values()].sort((a, b) => a.name.localeCompare(b.name));
+    if (who.length > 2) continue;
+    const list = who.length === 1 ? acc.singles : acc.doubles;
+    const id = who.map((w) => w.user_id).join('|');
+    const value = Math.max(...side.map((x) => x.bag[key] ?? 0));
+    const standing = standingOf(who[0].team_id);
+    const e = list.get(id) ?? { user_id: id, name: who.map((w) => w.name).join(' & '), team: who[0].team, value: 0, matches: 0, per_match: 0, standing };
+    e.value += value; e.matches += 1;
+    if (standing === 'won' || (standing === 'in' && e.standing === 'out')) e.standing = standing;
+    list.set(id, e);
+  }
+  const done = (m: Map<string, SportStatsScorer>) => [...m.values()].filter((e) => e.value > 0)
+    .map((e) => ({ ...e, per_match: Math.round((e.value / e.matches) * 100) / 100 })).sort(order);
+  const doubles = done(acc.doubles);
+  // Doubles with nothing to rank (results typed, no points) need no tabs.
+  return doubles.length ? { singles: done(acc.singles), doubles } : null;
+}
+
+/**
+ * Highest first on the games, boards or frames under the rubbers when every match kept them,
+ * else on the headline score with the inner one breaking ties; then the earlier match.
+ */
+export function rankDeep<T>(list: T[], k: { outer: (x: T) => number; inner: (x: T) => number | null; at: (x: T) => number; id: (x: T) => string }): T[] {
+  const deep = list.every((x) => k.inner(x) != null);
+  const lo = Number.NEGATIVE_INFINITY;
+  const keys = (x: T) => (deep ? [k.inner(x)!, k.outer(x)] : [k.outer(x), k.inner(x) ?? lo]);
+  return [...list].sort((a, b) => {
+    const ka = keys(a), kb = keys(b);
+    return (kb[0] - ka[0]) || (kb[1] - ka[1]) || (k.at(a) - k.at(b)) || k.id(a).localeCompare(k.id(b));
+  });
+}
 
 /** Countable stats a player can lead: event or rally counts and bests, never rates or bookkeeping. */
 export function countable(sport: string): StatMetric[] {
@@ -147,7 +196,8 @@ export async function readSportStats(db: Db, championshipId: string, sportId: st
     db.$queryRaw<Fx[]>`
       select id, tournament_discipline_id as draw_id, status, round, stage_sequence, scheduled_at, locked_at,
              home_team_id, away_team_id, winner_team_id, home_score, away_score,
-             pool_number, live_started_at, venue_ground_id, home_slot_label, away_slot_label
+             pool_number, live_started_at, venue_ground_id, home_slot_label, away_slot_label,
+             case when locked_at is not null then live_state end as live_state
       from fixtures where tournament_discipline_id = any(${drawIds}::uuid[])`,
     db.$queryRaw<Array<{ team_id: string; draw_id: string | null; label: string }>>`
       select te.team_id, te.tournament_discipline_id as draw_id,
@@ -185,13 +235,28 @@ export async function readSportStats(db: Db, championshipId: string, sportId: st
   const matches = fixtures.filter((f) => isStatsMatch(f, sport));
   const locked = matches.filter((f) => f.locked_at);
   const scored = locked.filter((f) => f.status !== 'walkover' && f.home_score != null && f.away_score != null);
-  const ref = (f: Fx): SportStatsMatch => ({
-    fixture_id: f.id, draw: drawName.get(f.draw_id) ?? '', round: f.round, home: name(f.home_team_id), away: name(f.away_team_id),
-    home_score: f.home_score ?? 0, away_score: f.away_score ?? 0, date: f.scheduled_at?.toISOString().slice(0, 10) ?? null,
-  });
+  // A badminton or table tennis rubber template may label its games "Set": call them games.
+  const gamesSport = TYPED_SCORE_IN_GAMES.has(sport.trim().toLowerCase());
+  const inner = new Map<string, InnerScore | null>(scored.map((f) => {
+    const i = innerScoreOf(f.live_state);
+    return [f.id, i && gamesSport && i.unit === 'sets' ? { ...i, unit: 'games' } : i];
+  }));
+  const ref = (f: Fx): SportStatsMatch => {
+    const i = inner.get(f.id);
+    return {
+      fixture_id: f.id, draw: drawName.get(f.draw_id) ?? '', round: f.round, home: name(f.home_team_id), away: name(f.away_team_id),
+      home_score: f.home_score ?? 0, away_score: f.away_score ?? 0, date: f.scheduled_at?.toISOString().slice(0, 10) ?? null,
+      ...(i ? { inner: { home: i.score[0], away: i.score[1], unit: i.unit } } : {}),
+    };
+  };
   const margin = (f: Fx) => Math.abs((f.home_score ?? 0) - (f.away_score ?? 0));
   const sum = (f: Fx) => (f.home_score ?? 0) + (f.away_score ?? 0);
   const top = (list: Fx[], by: (f: Fx) => number) => list.reduce<Fx | null>((best, f) => (!best || by(f) > by(best) ? f : best), null);
+  // Inner margin and total, from the winner's side; null when a match kept only its rubbers.
+  const innerMargin = (f: Fx) => { const i = inner.get(f.id); if (!i) return null; const d = i.score[0] - i.score[1]; return f.winner_team_id === f.away_team_id ? -d : d; };
+  const innerSum = (f: Fx) => { const i = inner.get(f.id); return i ? i.score[0] + i.score[1] : null; };
+  const rank = (list: Fx[], outer: (f: Fx) => number, deep: (f: Fx) => number | null) =>
+    rankDeep(list, { outer, inner: deep, at: (f) => (f.scheduled_at ?? f.locked_at)?.getTime() ?? 0, id: (f) => f.id });
   const goalSport = (CLEAN_SHEET_NOUNS as readonly string[]).includes(noun);
   const total = scored.reduce((n, f) => n + sum(f), 0);
 
@@ -311,20 +376,31 @@ export async function readSportStats(db: Db, championshipId: string, sportId: st
   milestones.sort((a, b) => b.value - a.value || a.player.localeCompare(b.player));
 
   const scorers: SportStatsScorer[] = []; const pott: SportStatsPott[] = [];
+  // Racquet, carrom and pool ties: a player can play two rubbers in one tie, so each rubber is a match of its own.
+  const rubberSport = !!family && RUBBER_FAMILIES.has(family);
+  const scorerUnit = rubberSport && lineBags.some(({ l }) => l.rubber_key) ? 'rubbers' : 'matches';
+  const contestOf = (l: Line) => (scorerUnit === 'rubbers' ? `${l.fixture_id}|${l.rubber_key ?? ''}` : l.fixture_id);
   for (const p of perPlayer.values()) {
     const own = lineBags.filter((x) => x.l.user_id === p.user_id);
     const stat = head ? own.reduce((n, x) => n + (x.bag[hk] ?? 0), 0) : 0;
     // Matches they are proven to have played, so a squad line with no team sheet can't water down the average.
     const played = new Set(own.filter((x) => provenPlayed(sport, x.l)).map((x) => x.l.fixture_id)).size;
     const stillIn = own.some((x) => alive(x.l.team_id));
-    if (head && stat > 0 && played > 0) scorers.push({ user_id: p.user_id, name: p.name, team: p.team, value: stat, matches: played, per_match: Math.round((stat / played) * 100) / 100, still_in: stillIn });
+    const contests = new Set(own.filter((x) => provenPlayed(sport, x.l)).map((x) => contestOf(x.l))).size;
+    const standing = own.some((x) => x.l.team_id && statusOfTeam.get(x.l.team_id) === 'champion') ? 'won' : stillIn ? 'in' : 'out';
+    if (head && stat > 0 && contests > 0) scorers.push({ user_id: p.user_id, name: p.name, team: p.team, value: stat, matches: contests, per_match: Math.round((stat / contests) * 100) / 100, standing });
     const knockout = head ? own.filter((x) => { const f = fixtureById.get(x.l.fixture_id); return !!f && isKnockout(f); }).reduce((n, x) => n + (x.bag[hk] ?? 0), 0) : 0;
     const ms = milestones.filter((m) => m.user_id === p.user_id).length;
     const awards = awardsOf.get(p.user_id) ?? 0;
     const index = (stat - knockout) * SPORT_POTT_WEIGHTS.group + knockout * SPORT_POTT_WEIGHTS.knockout;
     if (stat > 0) pott.push({ user_id: p.user_id, name: p.name, team: p.team, stat, knockout, milestones: ms, awards, still_in: stillIn, index, matches: played, rank: 0 });
   }
-  scorers.sort((a, b) => b.value - a.value || a.matches - b.matches || a.name.localeCompare(b.name));
+  const byValue = (a: SportStatsScorer, b: SportStatsScorer) => b.value - a.value || a.matches - b.matches || a.name.localeCompare(b.name);
+  scorers.sort(byValue);
+  const scorer_split = head && rubberSport ? splitBySide(lineBags, hk, (teamId) => {
+    const st = teamId ? statusOfTeam.get(teamId) : undefined;
+    return st === 'champion' ? 'won' : st === 'in' ? 'in' : 'out';
+  }, byValue) : null;
   // Index, then more awards, then fewer matches; a name only orders players who stay level.
   const pottKey = (p: SportStatsPott) => [-p.index, -p.awards, p.matches];
   const byKey = (a: SportStatsPott, b: SportStatsPott) => pottKey(a).reduce((d, v, i) => d || v - pottKey(b)[i], 0);
@@ -389,17 +465,19 @@ export async function readSportStats(db: Db, championshipId: string, sportId: st
       shootouts: metrics.some((m) => m.key === 'shootout_scored') ? shootoutFixtures.size : null,
       still_in: [...teams.values()].filter((t) => t.status === 'in').length,
     },
-    biggest_win: (() => { const f = top(scored.filter((x) => x.winner_team_id), margin); return f ? ref(f) : null; })(),
-    highest_scoring: (() => { const f = top(scored, sum); return f ? ref(f) : null; })(),
+    biggest_win: (() => { const f = rank(scored.filter((x) => x.winner_team_id), margin, innerMargin)[0]; return f ? ref(f) : null; })(),
+    highest_scoring: (() => { const f = rank(scored, sum, innerSum)[0]; return f ? ref(f) : null; })(),
     draws: drawRows,
     boards, bests, bests_possible, uncredited, totals, faults,
     headline: head ? { key: head.key, label: head.label, short: head.short } : null,
     milestone_name: milestoneKeys.length === 1 ? SPORT_MILESTONES[milestoneKeys[0]].name : milestoneKeys.length ? 'Milestones' : null,
     milestones,
     by_round: byRound,
-    top_scoring: [...scored].sort((a, b) => sum(b) - sum(a)).slice(0, SPORT_TOP_MATCHES).map(ref),
+    top_scoring: rank(scored, sum, innerSum).slice(0, SPORT_TOP_MATCHES).map(ref),
     remaining,
     scorers,
+    scorer_unit: scorerUnit,
+    scorer_split,
     // Everyone level with the last row stays in; the card scrolls for them.
     pott: pott.filter((p) => p.rank <= (pott[SPORT_POTT_ROWS - 1]?.rank ?? Infinity)),
   };
