@@ -10,6 +10,7 @@ import { verifySignature, type CertificateFacts } from '../certificates/certific
 import { equalsIgnoreCase } from '../../shared/exact-ci.js';
 import { planCatalogPayload } from '../billing/billing.routes.js';
 import { listPublicPhotosSafe } from '../event-photos/event-photos.service.js';
+import { readHiddenSections } from '../championships/hidden-sections.js';
 
 // Unauthenticated, view-only championship pages reachable via a share token. Mounted
 // BEFORE the global requireAuth. Only the read-only Overview + Standings are exposed,
@@ -30,6 +31,11 @@ export function makePublicRouter(prisma: Prisma): Router {
 
   // The live plan catalogue for the marketing site's pricing page. Public: prices
   // are published. Offered plans and on-sale add-ons only.
+  // A section a super admin has hidden is gone from the public page too.
+  const assertShown = async (id: string, section: string) => {
+    if ((await readHiddenSections(prisma, id) as string[]).includes(section)) throw new NotFoundError('Section');
+  };
+
   router.get('/plans', asyncHandler(async (_req, res) => {
     res.set('Cache-Control', 'public, max-age=300');
     res.json(await planCatalogPayload(prisma));
@@ -57,12 +63,13 @@ export function makePublicRouter(prisma: Prisma): Router {
     if (!champ) throw new NotFoundError('Shared championship');
     // Distinct sports in declared order.
     const sportList = [...new Map(sports.filter((s) => s.sports).map((s) => [s.sports!.name, s.sports])).values()];
-    res.json({ championship: champ, sports: sportList, stats: { organizations, fixtures, completed_matches }, photos });
+    res.json({ championship: champ && { ...champ, hidden_sections: await readHiddenSections(prisma, id) }, sports: sportList, stats: { organizations, fixtures, completed_matches }, photos });
   }));
 
   // Standings for a scope (same shape + ranking the spectator view uses).
   router.get('/championships/:token/standings', asyncHandler(async (req, res) => {
     const id = await resolve(req.params.token);
+    await assertShown(id, 'standings');
     const scope = (req.query.scope as StandingsAggScope) || 'championship';
     if (!STANDINGS_AGG_SCOPE.includes(scope)) throw new NotFoundError('Scope');
     const scopeId = scope === 'championship' ? null : (req.query.scopeId as string | undefined) ?? null;
@@ -76,6 +83,7 @@ export function makePublicRouter(prisma: Prisma): Router {
   // expandable standings row on the public share page.
   router.get('/championships/:token/standings/breakdown', asyncHandler(async (req, res) => {
     const id = await resolve(req.params.token);
+    await assertShown(id, 'standings');
     const scope = (req.query.scope as StandingsAggScope) || 'championship';
     if (!STANDINGS_AGG_SCOPE.includes(scope)) throw new NotFoundError('Scope');
     const scopeId = scope === 'championship' ? null : (req.query.scopeId as string | undefined) ?? null;

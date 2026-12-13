@@ -14,7 +14,9 @@ import { applyTenantTheme, DEFAULT_BRAND } from '../lib/tenant-theme';
 import { navIcon } from '../lib/nav-icons';
 import { hrefFor, resolveNav } from '../lib/workspace';
 import { BottomNav, CELL as NAV_CELL } from './BottomNav';
-import { Bell, ChevronRight, Lock as LockIcon, LogOut, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { Bell, ChevronRight, Eye, EyeOff, Lock as LockIcon, LogOut, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { isHideableSection } from '@semp/shared';
+import { useEventSections } from '../lib/eventSections';
 import { parseEventId } from '../lib/championship-nav';
 import { FeedbackWidget } from './FeedbackWidget';
 import { Sheet } from './primitives';
@@ -243,13 +245,18 @@ export function AppShell() {
 
   const eventId = ctx ? parseEventId(pathname) : null;
 
+  const activeEventId = ws.active && (ws.active.kind === 'event' || ws.active.kind === 'eventDraft') ? ws.active.id : null;
+  const sections = useEventSections(activeEventId);
+
   if (!ctx) return null;
 
   // The platform console is not a context - it is the whole tenant, so it keeps its
   // flat nav. Everyone else navigates by context.
   const isPlatform = activeRole === 'system';
   const groups = isPlatform ? navFor(activeRole) : [];
-  const contextNav = !isPlatform && ws.active ? resolveNav(ws.active, ws.granted, ws.navFacts) : [];
+  // Sections a super admin has hidden leave everyone else's nav; the super admin keeps them, marked.
+  const contextNav = (!isPlatform && ws.active ? resolveNav(ws.active, ws.granted, ws.navFacts) : [])
+    .filter((it) => !activeEventId || sections.visible(it.key));
 
   /**
    * THE SCORING CONSOLE OWNS A PHONE'S SCREEN.
@@ -331,13 +338,15 @@ export function AppShell() {
             {!isPlatform && ws.active && contextNav.map((it) => {
               const href = hrefFor(ws.active!, it);
               const Icon = navIcon(it.key);
+              const isHidden = !!activeEventId && sections.hidden.has(it.key);
+              const hideable = !!activeEventId && sections.canToggle && isHideableSection(it.key);
               // A locked item is shown, not hidden. Hiding it would leave someone
               // unable to discover the product does the thing at all - which loses
               // an upgrade rather than earning one. The page it opens names the
               // missing capability, never the price.
               return (
+                <div key={it.key} className="group/nav relative">
                 <NavLink
-                  key={it.key}
                   to={href}
                   // `it.end` alone: suppressing it inside an event left the event
                   // root matching every section under it, so Overview stayed lit
@@ -349,13 +358,25 @@ export function AppShell() {
                     'mb-0.5 flex items-center gap-2.5 whitespace-nowrap rounded-lg py-2 text-sm font-medium transition-[background-color,color] duration-150',
                     railed ? 'md:justify-center md:px-0 px-2.5' : 'px-2.5',
                     isActive ? 'bg-[var(--sidebar-active)] font-semibold text-[var(--sidebar-fg-strong)]' : 'text-[var(--sidebar-fg)] hover:bg-[var(--sidebar-active)] hover:text-[var(--sidebar-fg-strong)]',
-                    it.locked && 'opacity-60',
+                    (it.locked || isHidden) && 'opacity-60',
+                    hideable && !railed && 'pr-9',
                   )}
                 >
                   <Icon size={17} className="flex-none" />
-                  <span className={cn('flex-1', railed && 'md:hidden')}>{it.label}</span>
+                  <span className={cn('flex-1', railed && 'md:hidden', isHidden && 'line-through decoration-1')}>{it.label}</span>
                   {it.locked && <LockIcon size={12} className={cn('flex-none opacity-80', railed && 'md:hidden')} />}
                 </NavLink>
+                {/* Super admin only: hide this section from everyone else, or bring it back. */}
+                {hideable && (
+                  <button type="button" onClick={() => sections.toggle(it.key)} disabled={sections.pending}
+                    aria-pressed={isHidden} aria-label={isHidden ? `Show ${it.label} to everyone` : `Hide ${it.label} from everyone`}
+                    title={isHidden ? `Hidden from everyone but super admins. Click to bring ${it.label} back` : `Hide ${it.label} from everyone`}
+                    className={cn('absolute right-1.5 top-1/2 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-md transition', SIDEBAR_ICON,
+                      railed && 'md:hidden', isHidden ? 'opacity-100' : 'opacity-0 focus-visible:opacity-100 group-hover/nav:opacity-100 max-md:opacity-100')}>
+                    {isHidden ? <EyeOff size={14} /> : <Eye size={14} />}
+                  </button>
+                )}
+                </div>
               );
             })}
             {groups.map((g) => (
@@ -449,9 +470,10 @@ export function AppShell() {
           {!scoring && (
             <div className="pt-safe shrink-0 border-b border-slate-200 bg-white md:hidden dark:border-slate-800 dark:bg-slate-900">
               <div className="flex h-11 items-center gap-3 px-4">
-                <BrandMark height={18} />
+                {/* The mark never shrinks; a long event name gives way and truncates. */}
+                <BrandMark height={18} className="shrink-0" />
                 {ws.active?.name && (
-                  <span className="ml-auto min-w-0 truncate text-xs font-semibold text-slate-500 dark:text-slate-400" title={ws.active.name}>{ws.active.name}</span>
+                  <span className="ml-auto min-w-0 flex-1 truncate text-right text-xs font-semibold text-slate-500 dark:text-slate-400" title={ws.active.name}>{ws.active.name}</span>
                 )}
               </div>
             </div>

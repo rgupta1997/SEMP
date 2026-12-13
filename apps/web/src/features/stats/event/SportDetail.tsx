@@ -1,13 +1,13 @@
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, BarChart3, CalendarCheck, CalendarClock, Check, Crown, Flame, Gauge, Hourglass, Info, Layers, Medal, Scale, Sigma, Swords, Trophy, Users } from 'lucide-react';
+import { AlertTriangle, BarChart3, CalendarCheck, CalendarClock, Check, Crown, Flame, Gauge, Hourglass, Info, Layers, Medal, Scale, Sigma, Swords, Trophy, User, Users } from 'lucide-react';
 import {
-  PROVEN_MATCHES,
+  DOUBLES_AS_PAIRS, PROVEN_MATCHES, RUBBERS_AS_MATCHES, RUBBERS_PLAYED, type ScorerStanding,
   SPORT_POTT_ROWS, SPORT_POTT_WEIGHTS, rateQualifier, SPORT_STATS_BOARDS_SHOWN,
   type EventStatsOrg, type SportStats, type SportStatsDraw, type SportStatsMatch,
 } from '@semp/shared';
 import { EmptyState, SearchInput, Skeleton, cn } from '../../../components/ui';
 import { useApi } from '../../../lib/hooks';
-import { TeamAvatar } from '../../schedule/ScheduleParts';
+import { TeamAvatar, ViewTabs } from '../../schedule/ScheduleParts';
 import { RankBadge } from '../../../components/RankBadge';
 import { COLUMNS_IN_VIEW, Columns, Visual } from './report';
 import { Board, CARD, CardHead, Figure, HEAD_CELL, LINK_CHIP, MUTED, Meter, StarName, ValueBars, cap, num, plural, sharedRanks } from './parts';
@@ -15,9 +15,13 @@ import { Board, CARD, CardHead, Figure, HEAD_CELL, LINK_CHIP, MUTED, Meter, Star
 // One sport in depth: facts, the Player of the Tournament race, top scorers, records,
 // milestones, scoring by round, every leaderboard, totals, draws and what is left.
 
-const InDot = ({ on }: { on: boolean }) => (on
-  ? <span className="whitespace-nowrap rounded-full bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">In</span>
-  : <span className="text-[10px] text-slate-300 dark:text-slate-600">Out</span>);
+// Still in during the draw; once a final is won, W for the winners and Out for the rest.
+const TAG = 'inline-flex items-center justify-center gap-0.5 justify-self-center rounded-full px-2 py-0.5 text-[10px] font-black uppercase tracking-wide';
+const StandingTag = ({ standing }: { standing: ScorerStanding }) => {
+  if (standing === 'out') return <span className="justify-self-center text-[10px] font-semibold text-slate-400 dark:text-slate-500">Out</span>;
+  if (standing === 'won') return <span title="Won the draw" className={cn(TAG, 'bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300')}><Crown size={10} aria-hidden />W</span>;
+  return <span title="Still in the draw" className={cn(TAG, 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300')}>In</span>;
+};
 const fmtTime = (iso: string) => new Date(iso).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 
 const fmtDay = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
@@ -31,6 +35,7 @@ function BiggestWin({ m, noun }: { m: SportStatsMatch | null; noun: string }) {
   const l = homeWon ? { name: m.away, score: m.away_score } : { name: m.home, score: m.home_score };
   const margin = w.score - l.score;
   const one = noun.replace(/s$/, '');
+  const inner = m.inner && (homeWon ? [m.inner.home, m.inner.away] : [m.inner.away, m.inner.home]);
   const side = (t: { name: string }, won: boolean) => (
     <span className="flex min-w-0 flex-col items-center gap-1.5 text-center">
       <span className={cn('rounded-full', won ? 'ring-2 ring-emerald-500 ring-offset-2 ring-offset-white dark:ring-offset-slate-900' : 'opacity-60')}><TeamAvatar name={t.name} short={t.name} /></span>
@@ -47,6 +52,7 @@ function BiggestWin({ m, noun }: { m: SportStatsMatch | null; noun: string }) {
           <span className="flex flex-col items-center gap-1.5">
             <span className="whitespace-nowrap text-4xl font-black tabular-nums leading-none text-slate-900 dark:text-white">{num(w.score)}<span className="mx-1.5 text-slate-300 dark:text-slate-600">-</span>{num(l.score)}</span>
             <span className="whitespace-nowrap rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-black text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">+{num(margin)} {margin === 1 ? one : noun}</span>
+            {inner && <span className={cn('whitespace-nowrap tabular-nums', MUTED)}>{num(inner[0])}-{num(inner[1])} {m.inner!.unit}</span>}
           </span>
           {side(l, false)}
         </div>
@@ -64,6 +70,12 @@ function BiggestWin({ m, noun }: { m: SportStatsMatch | null; noun: string }) {
   );
 }
 
+// Same order as the server: the inner total when every row has one, else the score then the inner total.
+const topKey = (deep: boolean) => (m: SportStatsMatch) => {
+  const inner = m.inner ? m.inner.home + m.inner.away : '';
+  return deep ? `${inner}` : `${m.home_score + m.away_score}|${inner}`;
+};
+
 function TopMatches({ s }: { s: SportStats }) {
   return (
     // Rows share the card's height, so a short list fills the space beside Biggest win.
@@ -73,12 +85,14 @@ function TopMatches({ s }: { s: SportStats }) {
         <ol className="flex flex-1 flex-col">
           {s.top_scoring.map((m, i, all) => (
             <li key={m.fixture_id} className="flex flex-1 items-center gap-3 border-t border-slate-100 px-4 py-3 first:border-t-0 dark:border-slate-800">
-              <RankBadge pos={sharedRanks(all.map((x) => x.home_score + x.away_score))[i]} />
+              <RankBadge pos={sharedRanks(all.map(topKey(all.every((x) => x.inner))))[i]} />
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-semibold text-slate-800 dark:text-slate-100">{m.home} <span className="font-black tabular-nums">{num(m.home_score)}-{num(m.away_score)}</span> {m.away}</span>
-                <span className={cn('block truncate', MUTED)}>{[m.draw, m.round, m.date].filter(Boolean).join(' · ')}</span>
+                <span className={cn('block truncate', MUTED)}>{[m.inner && `${num(m.inner.home)}-${num(m.inner.away)} ${m.inner.unit}`, m.draw, m.round, m.date].filter(Boolean).join(' · ')}</span>
               </span>
-              <span className="shrink-0 text-right text-xs font-bold tabular-nums text-slate-500">{num(m.home_score + m.away_score)} {s.score_noun}</span>
+              <span className="shrink-0 text-right text-xs font-bold tabular-nums text-slate-500">
+                {all.every((x) => x.inner) ? `${num(m.inner!.home + m.inner!.away)} ${m.inner!.unit}` : `${num(m.home_score + m.away_score)} ${s.score_noun}`}
+              </span>
             </li>
           ))}
         </ol>
@@ -232,27 +246,43 @@ function PlayerOfTournament({ s }: { s: SportStats }) {
   );
 }
 
+type SideView = 'singles' | 'doubles';
+
 function Scorers({ s }: { s: SportStats }) {
   const [q, setQ] = useState('');
   const [all, setAll] = useState(false);
+  const [side, setSide] = useState<SideView>('singles');
   const h = s.headline!;
-  const rows = useMemo(() => s.scorers.filter((r) => `${r.name} ${r.team ?? ''}`.toLowerCase().includes(q.toLowerCase())), [s.scorers, q]);
+  const split = s.scorer_split;
+  const list = split ? split[side] : s.scorers;
+  const pairs = !!split && side === 'doubles';
+  // Split by side, each tab holds one kind of rubber, so the short note is enough.
+  const rubberNote = split ? RUBBERS_PLAYED : RUBBERS_AS_MATCHES;
+  const unitNote = s.scorer_unit === 'rubbers' ? `${rubberNote} ${PROVEN_MATCHES}` : PROVEN_MATCHES;
+  const rows = useMemo(() => list.filter((r) => `${r.name} ${r.team ?? ''}`.toLowerCase().includes(q.toLowerCase())), [list, q]);
   const shown = all || q ? rows : rows.slice(0, 15);
   return (
     <section className={CARD}>
-      <CardHead icon={<Users size={16} />} title={`Every player with ${h.label.toLowerCase()}`} action={<span className={cn('ml-auto', MUTED)}>{plural(s.scorers.length, 'player')}</span>} />
-      <div className="border-b border-slate-100 px-4 py-3 dark:border-slate-800"><SearchInput pill value={q} onChange={setQ} placeholder="Search player or team" className="w-full sm:w-72" /></div>
-      <div className={cn('grid grid-cols-[minmax(0,1fr)_3.5rem_3.5rem_4rem_2.5rem] gap-x-2 px-4 py-2', HEAD_CELL)}>
-        <span>Player</span><span className="text-right">{h.short}</span><span className="text-right" title={PROVEN_MATCHES}>M</span><span className="text-right" title={PROVEN_MATCHES}>Per M</span><span>In</span>
+      <CardHead icon={<Users size={16} />} title={`Every ${pairs ? 'pair' : 'player'} with ${h.label.toLowerCase()}`} action={<span className={cn('ml-auto', MUTED)}>{plural(list.length, pairs ? 'pair' : 'player')}</span>} />
+      <div className="border-b border-slate-100 px-4 py-3 dark:border-slate-800">
+        <div className="flex flex-wrap items-center gap-2">
+          <SearchInput pill value={q} onChange={setQ} placeholder="Search player or team" className="w-full sm:w-72" />
+          {split && <ViewTabs size="sm" value={side} onChange={setSide} options={[{ value: 'singles', label: 'Singles', icon: User }, { value: 'doubles', label: 'Doubles', icon: Users }]} />}
+        </div>
+        {s.scorer_unit === 'rubbers' && <p className={cn('mt-2', MUTED)}>{rubberNote}</p>}
+        {pairs && <p className={cn('mt-1', MUTED)}>{DOUBLES_AS_PAIRS}</p>}
+      </div>
+      <div className={cn('grid grid-cols-[minmax(0,1fr)_3.5rem_3.5rem_4rem_3.25rem] gap-x-3 px-4 py-2', HEAD_CELL)}>
+        <span>{pairs ? 'Pair' : 'Player'}</span><span className="text-right">{h.short}</span><span className="text-right" title={unitNote}>M</span><span className="text-right" title={unitNote}>Per M</span><span className="whitespace-nowrap text-center">Still in</span>
       </div>
       <ul className="max-h-[28rem] overflow-y-auto">
         {shown.map((r) => (
-          <li key={r.user_id} className="grid grid-cols-[minmax(0,1fr)_3.5rem_3.5rem_4rem_2.5rem] items-center gap-x-2 border-t border-slate-100 px-4 py-2 text-sm dark:border-slate-800">
+          <li key={r.user_id} className="grid grid-cols-[minmax(0,1fr)_3.5rem_3.5rem_4rem_3.25rem] items-center gap-x-3 border-t border-slate-100 px-4 py-2 text-sm dark:border-slate-800">
             <span className="min-w-0"><span className="block truncate font-semibold text-slate-800 dark:text-slate-100">{r.name}</span><span className="block truncate text-[11px] text-slate-400">{r.team}</span></span>
             <span className="text-right font-black tabular-nums text-slate-800 dark:text-slate-100">{num(r.value)}</span>
             <span className="text-right tabular-nums text-slate-500">{r.matches}</span>
             <span className="text-right tabular-nums text-slate-500">{num(r.per_match)}</span>
-            <InDot on={r.still_in} />
+            <StandingTag standing={r.standing} />
           </li>
         ))}
       </ul>

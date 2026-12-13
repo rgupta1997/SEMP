@@ -903,7 +903,7 @@ export function provenPlayed(sport: string | null | undefined, l: { sheeted: boo
 
 // Rubber sports credit each rubber to the one or two who played it. With no lineup, the team's
 // result is copied onto the whole squad: those lines are nobody's own, so they rank no one.
-const RUBBER_FAMILIES: ReadonlySet<StatFamily> = new Set(['racquet', 'board']);
+export const RUBBER_FAMILIES: ReadonlySet<StatFamily> = new Set(['racquet', 'board']);
 /** Most people on one side of a rubber or racquet match (doubles). */
 export const MAX_RUBBER_SIDE = 2;
 

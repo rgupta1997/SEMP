@@ -47,6 +47,9 @@ const LANE_PX = 56;
 const ROW_PAD = 8;
 const CARD_GAP = 14; // vertical gap between stacked lanes, so cards never touch
 const LABEL_W = 200;
+/** Phones: a slim name column, so the time track gets most of the screen. */
+const LABEL_W_PHONE = 92;
+const PHONE_QUERY = '(max-width: 639px)';
 const HEADER_H = 40;
 const QUARTERS = [0, 1, 2, 3] as const;
 
@@ -255,6 +258,14 @@ export function ScheduleTimeline({ rows, fixtures, days, canManage, canManageRow
   placing?: boolean;
 }) {
   const mayRow = (rowId: string) => (canManageRow ? canManageRow(rowId) : canManage);
+  const [phone, setPhone] = useState(() => typeof window !== 'undefined' && window.matchMedia(PHONE_QUERY).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(PHONE_QUERY);
+    const on = () => setPhone(mq.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  const labelW = phone ? LABEL_W_PHONE : LABEL_W;
   const [day, setDay] = useState('');
   const activeDay = day && days.includes(day) ? day : days[0] ?? '';
   const [slot, setSlot] = useState<{ row: DisciplineRow; hour: number; minute: number } | null>(null);
@@ -356,12 +367,12 @@ export function ScheduleTimeline({ rows, fixtures, days, canManage, canManageRow
 
       {/* Single scroll box so the header row and discipline column can stay pinned. */}
       <div className="max-h-[68vh] overflow-auto rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-        <div style={{ width: LABEL_W + trackW }}>
+        <div style={{ width: labelW + trackW }}>
           {/* Header: sticky on vertical scroll; the corner cell also sticks left. */}
           <div className="sticky top-0 z-30 flex border-b border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-950">
-            <div className="sticky left-0 z-10 flex items-center border-r border-slate-200 bg-slate-50 px-4 text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-500"
-              style={{ width: LABEL_W, minWidth: LABEL_W, height: HEADER_H }}>
-              Discipline
+            <div className={cn('sticky left-0 z-10 flex items-center border-r border-slate-200 bg-slate-50 text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-500', phone ? 'px-2.5' : 'px-4')}
+              style={{ width: labelW, minWidth: labelW, height: HEADER_H }}>
+              {phone ? 'Draw' : 'Discipline'}
             </div>
             <div className="relative" style={{ width: trackW, height: HEADER_H }}>
               {hours.map((h, hi) => (
@@ -378,7 +389,16 @@ export function ScheduleTimeline({ rows, fixtures, days, canManage, canManageRow
             const rowH = lanes * LANE_PX + ROW_PAD * 2;
             return (
               <div key={row.id} className="flex border-b border-slate-100 last:border-0 dark:border-slate-800/60">
-                <div className="sticky left-0 z-20 flex items-start gap-2.5 border-r border-slate-200 bg-white px-3 py-2.5 dark:border-slate-800 dark:bg-slate-900" style={{ width: LABEL_W, minWidth: LABEL_W }}>
+                {phone ? (
+                  // Phone: icon over the draw and sport, two short lines; the format chip is left out.
+                  <div className="sticky left-0 z-20 flex flex-col gap-1 border-r border-slate-200 bg-white px-2 py-2 dark:border-slate-800 dark:bg-slate-900" style={{ width: labelW, minWidth: labelW }}
+                    title={`${row.sport} · ${row.discipline}${row.format ?? row.entry_type ? ` · ${row.format ?? row.entry_type}` : ''}`}>
+                    <span className="text-sm leading-none" aria-hidden>{rowIcon.get(row.id) ?? '🏅'}</span>
+                    <span className="line-clamp-2 break-words text-xs font-bold leading-tight text-slate-800 dark:text-slate-100">{row.discipline}</span>
+                    <span className="truncate text-[10px] font-semibold leading-tight text-slate-500 dark:text-slate-400">{row.sport}</span>
+                  </div>
+                ) : (
+                <div className="sticky left-0 z-20 flex items-start gap-2.5 border-r border-slate-200 bg-white px-3 py-2.5 dark:border-slate-800 dark:bg-slate-900" style={{ width: labelW, minWidth: labelW }}>
                   <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-slate-100 text-base dark:bg-slate-800" aria-hidden>{rowIcon.get(row.id) ?? '🏅'}</span>
                   <span className="min-w-0">
                     <span className="block truncate text-sm font-bold text-slate-800 dark:text-slate-100" title={`${row.sport} · ${row.discipline}`}>{row.discipline}</span>
@@ -386,6 +406,7 @@ export function ScheduleTimeline({ rows, fixtures, days, canManage, canManageRow
                     {(row.format ?? row.entry_type) && <span className="mt-1 inline-block max-w-full truncate rounded-full bg-slate-100 px-1.5 py-px text-[10px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-400">{row.format ?? row.entry_type}</span>}
                   </span>
                 </div>
+                )}
                 <div className="relative" style={{ width: trackW, height: rowH }}>
                   {/* 15-minute slots: click to schedule, or drop a match here. */}
                   {hours.map((h, hi) => QUARTERS.map((q) => (

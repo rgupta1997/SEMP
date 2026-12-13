@@ -4,6 +4,7 @@ import { Award, BarChart3, Building2, ChevronRight, Grid3x3, Medal, Percent, Rad
 import {
   STATS_LEADER_CARD_ROWS, STATS_PLAYER_POINTS, WALKOVER_SHORT, formatPoints, rateQualifier, playerPoints,
   type EventStats, type EventStatsChampion, type EventStatsH2H, type EventStatsOrg, type EventStatsPlayer, type OrgStats,
+  athletesPerEntrant,
 } from '@semp/shared';
 import { EmptyState, Skeleton, cn } from '../../../components/ui';
 import { PickList } from '../../../components/PickList';
@@ -565,7 +566,7 @@ function Overview({ stats, medals, titles, eventId, entrants }: {
             ) : 'No medals yet'} />
           <Kpi label="Best win rate" value={bestRate[0]?.display ?? '-'} sub={bestRate[0] ? `${bestRate[0].label}, ${bestRate[0].sub}` : `Needs ${minRate}+ matches`} />
           <Kpi label="Medals awarded" value={medalTotal} sub={`${plural(titles.length, 'title')} decided`} />
-          <Kpi label={`Athletes per ${one}`} value={orgs.length ? num(Math.round((stats.participation.athletes / orgs.length) * 10) / 10) : '-'} sub={`${plural(stats.participation.teams, 'team')} entered`} />
+          <Kpi label={`Athletes per ${one}`} value={athletesPerEntrant(stats.participation) ?? '-'} sub={`${plural(stats.participation.teams, 'team')} entered`} />
           <Kpi label="Head-to-head results" value={meetingsTotal} sub={`${plural(stats.head_to_head.length, 'pairing')} met`} />
           <Kpi label="Match awards" value={stats.awards.match_awards} sub="won by players" />
         </KpiRow>
@@ -634,7 +635,8 @@ function TopPlayers({ top, total, onPlayers }: { top: EventStatsPlayer[]; total:
       subtitle={<>Points = <b className="font-semibold text-slate-700 dark:text-slate-200">match awards × {STATS_PLAYER_POINTS.award} + wins × {STATS_PLAYER_POINTS.win}</b>. Ties go to more awards, then fewer matches. Each bar shows where a player's points came from.</>}
       action={<button type="button" onClick={onPlayers} className={LINK_CHIP}>All {plural(total, 'player')}<ChevronRight size={14} /></button>}>
       {top.length === 0 ? (
-        <EmptyState bare compact icon={<Users size={22} />} title="No players yet" description="Squad members show here once teams are entered." />
+        <EmptyState bare compact icon={<Users size={22} />} title={total ? 'No points yet' : 'No players yet'}
+          description={total ? 'Players show here once they win an official match or a match award.' : 'Squad members show here once teams are entered.'} />
       ) : (
         <>
           <Legend series={seriesLegend} className="mb-3" />
@@ -735,7 +737,8 @@ function OrgDetail({ eventId, org, stats, medals, titles, players, onPlayers }: 
   const { data: d } = useApi<OrgStats>(`/championships/${eventId}/stats/organisations/${org.entity_id}`);
   const pct = winPct(org);
   // Points (award 2, win 1); ties go to more awards, then fewer matches, then name.
-  const top = [...players].sort((a, b) => playerPoints(b) - playerPoints(a) || b.awards - a.awards || a.matches - b.matches || a.name.localeCompare(b.name)).slice(0, TOP_PLAYERS);
+  // Only players who have earned a point: a list of zeros would rank everyone first.
+  const top = players.filter((p) => playerPoints(p) > 0).sort((a, b) => playerPoints(b) - playerPoints(a) || b.awards - a.awards || a.matches - b.matches || a.name.localeCompare(b.name)).slice(0, TOP_PLAYERS);
   const orgName = new Map(stats.organisations.map((o) => [o.entity_id, o]));
   const rivals = meetings(stats.head_to_head, org.entity_id)
     .sort((a, b) => (b.won + b.drawn + b.lost) - (a.won + a.drawn + a.lost) || (b.won - b.lost) - (a.won - a.lost));

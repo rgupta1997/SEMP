@@ -96,9 +96,10 @@ export function Visual({ title, icon, subtitle, action, footer, children, classN
 }) {
   return (
     <section className={cn(CARD, 'flex flex-col', className)}>
-      <header className="flex items-start gap-2.5 border-b border-slate-100 px-4 py-3 dark:border-slate-800">
+      {/* The text keeps at least 12rem, so on a narrow card the action wraps to its own row instead of squeezing the title. */}
+      <header className="flex flex-wrap items-start gap-2.5 border-b border-slate-100 px-4 py-3 dark:border-slate-800">
         {icon && <span className={ICON_TILE} aria-hidden>{icon}</span>}
-        <div className="min-w-0 flex-1 self-center">
+        <div className="min-w-0 grow basis-48 self-center">
           <h3 className={CARD_TITLE}>{title}</h3>
           {subtitle && <p className="mt-0.5 text-xs leading-snug text-slate-500 dark:text-slate-400">{subtitle}</p>}
         </div>
@@ -119,7 +120,10 @@ export function Kpi({ label, value, sub, visual }: { label: string; value: React
       <div className="px-4 pb-3 pt-3.5">
         <div className="text-[13px] font-medium text-slate-500 dark:text-slate-400">{label}</div>
         <div className="mt-1 flex items-end justify-between gap-2">
-          <div className="min-w-0 truncate text-2xl font-black leading-tight tabular-nums text-slate-900 dark:text-white">{value}</div>
+          {/* A name (any value with letters) wraps to two lines at a smaller size; figures stay big on one line. */}
+          {typeof value === 'string' && /[a-z]/i.test(value)
+            ? <div title={value} className="line-clamp-2 min-w-0 break-words text-lg font-black leading-snug text-slate-900 dark:text-white">{value}</div>
+            : <div className="min-w-0 truncate text-2xl font-black leading-tight tabular-nums text-slate-900 dark:text-white">{value}</div>}
           {visual}
         </div>
       </div>

@@ -1,7 +1,8 @@
-import { Navigate, Outlet, useLocation, useOutletContext, useParams } from 'react-router-dom';
+import { Link, Navigate, Outlet, useLocation, useNavigate, useOutletContext, useParams } from 'react-router-dom';
 import { OverviewSkeleton, PageSkeleton, ParticipantsSkeleton, SettingsSkeleton, SetupSkeleton, TeamSkeleton } from '../../features/schedule/ScheduleParts';
 import { api } from '../../lib/api';
-import { archiveDaysLeft, archivePurgeDate, citiesShort } from '@semp/shared';
+import { archiveDaysLeft, archivePurgeDate, citiesShort, isStatusRollback, type ChampionshipStatus } from '@semp/shared';
+import { FORWARD_COPY, statusChangeCopy } from '../../lib/eventStatus';
 import { useApi, useApiMutation, fmtDate, fmtDateRange } from '../../lib/hooks';
 import { usePageTitle } from '../../lib/pageTitle';
 import { usePermissions } from '../../lib/permissions';
@@ -9,6 +10,7 @@ import { useWorkspace } from '../../lib/useWorkspace';
 import { mayOpenSegment, parseEventSegment } from '../../lib/championship-nav';
 import { BackButton, Button, EmptyState, Spinner, StatusBadge, toast, confirmDialog } from '../../components/ui';
 import { useEventPlan } from '../../lib/eventPlan';
+import { useEventSections } from '../../lib/eventSections';
 
 export interface EventDetail {
   id: string; name: string; slug: string; status: string;
@@ -19,6 +21,8 @@ export interface EventDetail {
   host_organization_id?: string | null;
   /** Set while archived: the event is read-only until retrieved. */
   archived_at?: string | null;
+  /** Sections a super admin has hidden for now (HIDEABLE_EVENT_SECTIONS). */
+  hidden_sections?: string[];
   /** Archived by its organisation's archive: no clock, and it returns with the organisation. */
   archived_with_org?: boolean;
   /**
@@ -49,10 +53,14 @@ interface EventCtx {
   organises: boolean;
   /** May act on this catalogue sport: an overall organiser, or its sport organiser. */
   canManageSport: (sportId: string | null | undefined) => boolean;
+  /** Whether this person may open a section; the same rule the guard below enforces. */
+  mayOpen: (segment: string) => boolean;
   /** Where Back goes - the overview draws its own header from these. */
   back: { label: string; go: () => void };
   /** "City · dates", and the full list for a hover. */
   whereWhen: string; allWhere: string;
+  /** Set any status, forwards or back (confirmed first); null when this person may not, or it is archived. */
+  changeStatus: ((to: string) => void) | null;
   /** The next go-live step ("Open registration"), when this person may take it. */
   lifecycle: { label: string; pending: boolean; advance: () => void } | null;
 }
@@ -64,18 +72,16 @@ const BARE_SEGMENTS = new Set(['schedule', 'results', 'standings', 'participants
 
 // Each step says, before it happens, what it changes for everyone involved.
 const NEXT_STATUS: Record<string, { to: string; label: string; confirm: string } | null> = {
-  draft: { to: 'registration_open', label: 'Open registration',
-    confirm: 'The event becomes visible and organisations can start applying to enter. Check the setup is ready first.' },
-  registration_open: { to: 'ongoing', label: 'Start championship',
-    confirm: 'Registration closes and the championship goes live: scoring opens and schedules and results become public.' },
-  ongoing: { to: 'completed', label: 'Mark completed',
-    confirm: 'The championship ends. Results are treated as final and no more matches can be scored.' },
+  draft: { to: 'registration_open', label: 'Open registration', confirm: FORWARD_COPY.registration_open },
+  registration_open: { to: 'ongoing', label: 'Start championship', confirm: FORWARD_COPY.ongoing },
+  ongoing: { to: 'completed', label: 'Mark completed', confirm: FORWARD_COPY.completed },
   completed: null,
 };
 
 export function EventLayout() {
   const { eventId } = useParams();
-  const { pathname, state } = useLocation();
+  const { pathname, state, key: locationKey } = useLocation();
+  const navigate = useNavigate();
   const { canManageChampionship, organiserScope, canManageSport } = usePermissions();
   const canManage = canManageChampionship(eventId);
   const organises = !!organiserScope(eventId);
@@ -83,6 +89,7 @@ export function EventLayout() {
   const ws = useWorkspace();
   const roleCodes = ws.contexts.find((c) => c.id === eventId)?.roleCodes ?? [];
   const { data: championship, isLoading, error } = useApi<EventDetail>(`/championships/${eventId}`);
+  const sections = useEventSections(eventId);
   const statusMut = useApiMutation(
     (status: string) => api('PATCH', `/championships/${eventId}/status`, { status }),
     // `/championships/mine` matters as much as the other two: it is what the SIDEBAR
@@ -135,9 +142,18 @@ export function EventLayout() {
   // refusing it would bounce somebody to the page that refused them and render
   // nothing at all - a guard must never send anyone somewhere it would itself
   // turn away.
+  const mayOpen = (seg: string) => (canManage || mayOpenSegment(roleCodes, seg)) && sections.visible(seg);
   const segment = parseEventSegment(pathname, eventId!);
   if (segment && !canManage && !mayOpenSegment(roleCodes, segment)) {
     return <Navigate to={`/championships/${eventId}`} replace />;
+  }
+  // A section a super admin has hidden for now: said plainly, not a blank page or a bounce.
+  if (segment && !sections.visible(segment)) {
+    return (
+      <EmptyState icon="🙈" title="This section is hidden for now"
+        description="The organisers have hidden it for the moment. It will be back here when they bring it back."
+        action={<Link to={`/championships/${eventId}`} className="text-sm font-semibold text-brand-700 hover:underline dark:text-brand-300">Go to the event overview</Link>} />
+    );
   }
 
   // These open straight on their content: back, status and the lifecycle button stay on the other event pages.
@@ -156,7 +172,11 @@ export function EventLayout() {
   // or a pasted URL sensibly ends.
   const from = (state as { from?: string } | null)?.from ?? '/championships';
   const fromCtx = ws.contexts.find((c) => c.id === (/^\/organizations\/([0-9a-fA-F-]{36})/.exec(from)?.[1] ?? ''));
-  const backLabel = fromCtx ? fromCtx.name : 'All events';
+  // Viewed from Discover without entering the event: Back is simply the previous page, workspace untouched.
+  const visitor = !ws.contexts.some((c) => c.id === eventId);
+  const canGoBack = locationKey !== 'default';
+  const backLabel = visitor && canGoBack ? 'Back' : fromCtx ? fromCtx.name : 'All events';
+  const goBack = () => (visitor && canGoBack ? navigate(-1) : ws.leaveTo(from));
 
   // Where: the first three host cities and "+N more" - an event can have twenty, and the
   // whole list would push the dates off the line. Hover shows them all.
@@ -183,11 +203,19 @@ export function EventLayout() {
           when two have similar names. */}
       {/* Overview: the event's name as a big heading, as it always was. */}
       {/* The overview and the redesigned pages open on their own hero. */}
+      {/* Bare pages rely on the event's sidebar to get around; a visitor has none, so give them a way back. */}
+      {bareHeader && visitor && (
+        <div className="mb-3" data-qa="event-visitor-back">
+          <BackButton className="!mb-0" onClick={() => (canGoBack ? navigate(-1) : navigate(`/championships/${eventId}`))}>
+            {canGoBack ? 'Back' : 'Event overview'}
+          </BackButton>
+        </div>
+      )}
       {isOverview || bareHeader ? null : (
       // Every other page: the NAME is in the top bar (usePageTitle), and what stays is
       // one line - back, status, where and when, and the lifecycle action.
       <div className="mb-4 flex flex-wrap items-center gap-x-3 gap-y-2">
-        <BackButton className="!mb-0" onClick={() => ws.leaveTo(from)}>{backLabel}</BackButton>
+        <BackButton className="!mb-0" onClick={goBack}>{backLabel}</BackButton>
         {/* Phone: its own full-width row under back + action, so the badge and the
             date line sit side by side instead of being squeezed into a stack. */}
         <div className="order-last flex min-w-0 basis-full items-center gap-x-2.5 gap-y-1 sm:order-none sm:flex-1 sm:basis-auto">
@@ -230,9 +258,15 @@ export function EventLayout() {
       {!archivedAt && canManage && <EventPlanBanner eventId={eventId!} />}
 
       <Outlet context={{
-        championship, eventId: eventId!, canManage, organises, canManageSport: manageSport,
-        back: { label: backLabel, go: () => ws.leaveTo(from) },
+        championship, eventId: eventId!, canManage, organises, canManageSport: manageSport, mayOpen,
+        back: { label: backLabel, go: goBack },
         whereWhen, allWhere,
+        changeStatus: canManage && !archivedAt ? async (to: string) => {
+          const from = championship.status as ChampionshipStatus;
+          const copy = statusChangeCopy(from, to, isStatusRollback(from, to as ChampionshipStatus));
+          const ok = await confirmDialog({ title: copy.title, message: copy.message, confirmLabel: copy.confirmLabel });
+          if (ok) statusMut.mutate(to, { onSuccess: () => toast.success('Championship status updated'), onError: (e: any) => toast.error(e.message) });
+        } : null,
         lifecycle: canManage && next ? {
           label: next.label,
           pending: statusMut.isPending,
