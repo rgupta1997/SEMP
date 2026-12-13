@@ -4,6 +4,7 @@ import { Award, BarChart3, Building2, ChevronRight, Grid3x3, Medal, Percent, Rad
 import {
   STATS_LEADER_CARD_ROWS, STATS_PLAYER_POINTS, WALKOVER_SHORT, formatPoints, rateQualifier, playerPoints,
   type EventStats, type EventStatsChampion, type EventStatsH2H, type EventStatsOrg, type EventStatsPlayer, type OrgStats,
+  athletesPerEntrant,
 } from '@semp/shared';
 import { EmptyState, Skeleton, cn } from '../../../components/ui';
 import { PickList } from '../../../components/PickList';
@@ -565,7 +566,7 @@ function Overview({ stats, medals, titles, eventId, entrants }: {
             ) : 'No medals yet'} />
           <Kpi label="Best win rate" value={bestRate[0]?.display ?? '-'} sub={bestRate[0] ? `${bestRate[0].label}, ${bestRate[0].sub}` : `Needs ${minRate}+ matches`} />
           <Kpi label="Medals awarded" value={medalTotal} sub={`${plural(titles.length, 'title')} decided`} />
-          <Kpi label={`Athletes per ${one}`} value={orgs.length ? num(Math.round((stats.participation.athletes / orgs.length) * 10) / 10) : '-'} sub={`${plural(stats.participation.teams, 'team')} entered`} />
+          <Kpi label={`Athletes per ${one}`} value={athletesPerEntrant(stats.participation) ?? '-'} sub={`${plural(stats.participation.teams, 'team')} entered`} />
           <Kpi label="Head-to-head results" value={meetingsTotal} sub={`${plural(stats.head_to_head.length, 'pairing')} met`} />
           <Kpi label="Match awards" value={stats.awards.match_awards} sub="won by players" />
         </KpiRow>

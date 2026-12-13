@@ -636,3 +636,13 @@ export const DOUBLES_AS_PAIRS = 'Doubles are ranked by pair: partners win each p
 export const RUBBERS_PLAYED = 'M counts rubbers played.';
 export const RUBBERS_AS_MATCHES = 'M counts rubbers played: a player in the singles and the doubles of one tie has played 2.';
 export const PROVEN_MATCHES = 'Per match counts only matches the player is proven to have played: named on the team sheet, or credited with an action of their own.';
+
+/** Athletes per entrant (organisation, campus...), as a whole number; null with no entrants. One source for every screen. */
+export const athletesPerEntrant = (p: { athletes: number; entrants: number }): number | null =>
+  (p.entrants ? Math.round(p.athletes / p.entrants) : null);
+
+/** Matches per player among those who have played, as a whole number; null when nobody has. */
+export function matchesPerPlayer(players: ReadonlyArray<{ matches: number }>): number | null {
+  const played = players.filter((p) => p.matches > 0);
+  return played.length ? Math.round(played.reduce((n, p) => n + p.matches, 0) / played.length) : null;
+}

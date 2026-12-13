@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, Award, CalendarDays, Percent, Shuffle, Sparkles, Tr
 import {
   EVENT_STATS_MIN_COHORT, STATS_LEADER_CARD_ROWS, rateQualifier,
   type EventStats, type EventStatsPlayer,
+  matchesPerPlayer,
 } from '@semp/shared';
 import { EmptyState, PILL_PICK, PillPagination, SearchInput, cn } from '../../../components/ui';
 import { useTableControls } from '../../../lib/hooks';
@@ -389,7 +390,7 @@ function Overview({ stats, entrants }: { stats: EventStats; entrants: string }) 
             visual={<Donut label="Athletes" size={40} thickness={6}
               parts={[{ key: 'official', label: 'Played an official match', value: active.length }, { key: 'open', label: 'Not played yet', value: players.length - active.length }]} />} />
           <Kpi label="Played a match" value={active.length} sub={pct(active.length)} />
-          <Kpi label="Matches per player" value={active.length ? num(Math.round((active.reduce((n, p) => n + p.matches, 0) / active.length) * 10) / 10) : '-'} sub="among those who played" />
+          <Kpi label="Matches per player" value={matchesPerPlayer(players) ?? '-'} sub="among those who played" />
           <Kpi label="Multi-sport athletes" value={multi} sub={pct(multi)} />
           <Kpi label="Award winners" value={winners} sub={pct(winners)} />
           <Kpi label="Most awarded" value={topAward?.name ?? '-'} sub={topAward ? [topAward.team, plural(topAward.count, 'match award')].filter(Boolean).join(' · ') : 'No awards yet'} />

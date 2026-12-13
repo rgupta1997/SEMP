@@ -8,7 +8,7 @@ import {
   activeSuspensions, cardRulesFor, escalatedCard, sentOffPlayers, isPeriodShaped, timeoutRules, timeoutsLeft, timeoutsAllowedNow,
   extraTimeRepeats, type ClockReading, type ShootoutState, type MinChaseState,
   statSpecFor, type EventTone, type KernelState, type RallyEvent, type RallyLog, type ScoringFormat,
-  type Side, type StatEventSpec, undoLast, redoLast, redoTarget, sealUndoTrail, type UndoEntry, whistleEvents, afterUndoingWhistle,
+  type Side, type StatEventSpec, goalScorers, type GoalScorer, undoLast, redoLast, redoTarget, sealUndoTrail, type UndoEntry, whistleEvents, afterUndoingWhistle,
 } from '@semp/shared';
 import { Button, Card, Input, cn, confirmDialog, toast } from '../../components/ui';
 import { JerseyBadge, splitJersey } from './Jersey';
@@ -890,6 +890,7 @@ export function TeamDeck(p: TeamDeckProps) {
                   ? ` · ${KHO_END_LABEL[state.reason as keyof typeof KHO_END_LABEL] ?? state.reason}` : ''}
               </p>
             )}
+            <GoalSheet scorers={goalScorers(format, log, events, nameFor)} home={shortOf('A')} away={shortOf('B')} totals={env.headline} />
             {/* Kho kho's record per turn - what organisers work time-based rankings out from. */}
             {kho && <KhoTurns lines={khoTurnLines(format, log, state)} nameOf={nameOf} shortOf={shortOf} minChase={minChase} />}
             {p.recorded ? (
@@ -2609,3 +2610,80 @@ function describeTeamEvent(ev: RallyEvent, nameOf: (s: Side) => string, nameFor:
     default: return ev.t;
   }
 }
+
+/** Each team's scorers with their minutes: home on the left, away on the right. */
+function GoalSheet({ scorers, home, away, totals }: { scorers: Record<Side, GoalScorer[]>; home: string; away: string; totals: readonly [number, number] }) {
+  if (!scorers.A.length && !scorers.B.length) return null;
+  // Past three scorers a side the list scrolls, so it keeps at least that much room.
+  const long = Math.max(scorers.A.length, scorers.B.length) > 3;
+  const column = (side: Side) => {
+    const right = side === 'B';
+    return (
+      <div className={cn('min-w-0 px-3 py-2', right && 'text-right')}>
+        {scorers[side].length === 0 ? <p className="text-xs text-muted">No goals</p> : (
+          <ul className="space-y-1.5">
+            {scorers[side].map((r) => {
+              const numbered = scorers[side].some((x) => splitJersey(x.name ?? '').num);
+              const { num, name } = splitJersey(r.name ?? '');
+              const timed = r.goals.filter((g) => g.minute);
+              return (
+                <li key={r.playerId ?? 'none'} className="leading-tight" data-qa="goal-scorer">
+                  <div className={cn('flex items-center gap-1.5', right && 'flex-row-reverse')}>
+                    {num ? <JerseyBadge num={num} title="Shirt" />
+                      // Keeps names in line when a teammate has a shirt number and this player has none.
+                      : numbered && <span className="invisible"><JerseyBadge num="0" /></span>}
+                    <span className={cn('min-w-0 text-sm font-semibold', !r.name && 'font-normal italic text-muted')}>
+                      {r.name ? name : 'Scorer not recorded'}
+                    </span>
+                  </div>
+                  {(timed.length > 0 || r.goals.some((g) => g.tag) || r.goals.length > 1) && (
+                    <div className={cn('mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5', right && 'flex-row-reverse', numbered && (right ? 'pr-[30px]' : 'pl-[30px]'))}>
+                      {r.goals.length > 1 && (
+                        <span className="shrink-0 whitespace-nowrap rounded-full bg-emerald-600 px-2 py-px text-[10px] font-bold uppercase tracking-wide text-white dark:bg-emerald-500"
+                          data-qa="goal-count">{r.goals.length} goals</span>
+                      )}
+                      {/* Commas sit outside each minute, so a long run of goals wraps inside its own column. */}
+                      <span className="min-w-0 text-xs font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">
+                        {r.goals.filter((g) => g.minute || g.tag).map((g, k) => (
+                          <Fragment key={k}>
+                            {k > 0 && ', '}
+                            <span className="whitespace-nowrap">
+                              {g.minute}
+                              {g.tag && <abbr title={g.tag.label} aria-label={g.tag.label} className="ml-0.5 font-bold text-muted no-underline">({g.tag.short})</abbr>}
+                            </span>
+                          </Fragment>
+                        ))}
+                      </span>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+    );
+  };
+  return (
+    <div className={cn('flex w-full max-w-md flex-col overflow-hidden rounded-xl border border-line', long ? 'min-h-48' : 'min-h-0')} data-qa="goal-sheet">
+      {/* Header and list share one scroll box, so the divider lines up with or without a scrollbar. */}
+      <div className="max-h-[17rem] min-h-0 flex-1 overflow-y-auto overscroll-contain" data-qa="goal-sheet-body">
+        <div className="sticky top-0 z-10 grid grid-cols-2 divide-x divide-slate-200 border-b border-slate-200 bg-white text-[11px] font-bold uppercase tracking-wide text-muted dark:divide-slate-700 dark:border-slate-700 dark:bg-slate-900">
+          {([['A', home, totals[0]], ['B', away, totals[1]]] as const).map(([side, team, n]) => (
+            // The team's total is the match score, so it always agrees with the scoreboard.
+            <span key={side} className={cn('flex min-w-0 items-center gap-2 px-3 py-1.5', side === 'B' && 'flex-row-reverse')}>
+              <span className="truncate" title={team}>{team}</span>
+              <span className="shrink-0 text-lg font-extrabold leading-none tabular-nums text-slate-900 dark:text-white"
+                title={`${n} ${n === 1 ? 'goal' : 'goals'}`} data-qa="goal-total">{n}</span>
+            </span>
+          ))}
+        </div>
+        <div className="grid grid-cols-2 divide-x divide-slate-200 dark:divide-slate-700">
+          {column('A')}
+          {column('B')}
+        </div>
+      </div>
+    </div>
+  );
+}
+

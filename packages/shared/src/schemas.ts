@@ -704,12 +704,22 @@ export const addTeamMemberSchema = z.object({
   role: z.enum(TEAM_MEMBER_ROLE).default('player'),
   jersey_number: z.number().int().optional(),
 });
-/** An organiser adding a player to an entered team on the day, past the roster lock. */
+/** Digits a new player's phone needs (the last 10 identify the number). */
+export const NEW_PLAYER_PHONE_DIGITS = 10;
+/** Someone not on Sportagon yet, created by the organiser on the day. */
+export const newEventPlayerSchema = z.object({
+  name: z.string().trim().min(2, 'Enter the player\'s full name').max(200),
+  email: z.string().trim().toLowerCase().email('Enter a valid email').max(200),
+  phone: z.string().trim().max(40)
+    .refine((p) => p.replace(/\D/g, '').length >= NEW_PLAYER_PHONE_DIGITS, `Enter a ${NEW_PLAYER_PHONE_DIGITS}-digit phone number`),
+});
+/** An organiser adding a player to an entered team on the day, past the roster lock: an existing user or a new one. */
 export const addEventPlayerSchema = z.object({
-  user_id: uuid,
+  user_id: uuid.optional(),
+  new_player: newEventPlayerSchema.optional(),
   role: z.enum(TEAM_MEMBER_ROLE).default('player'),
   jersey_number: z.number().int().min(JERSEY_NUMBER_MIN).max(JERSEY_NUMBER_MAX).optional(),
-});
+}).refine((b) => !!b.user_id !== !!b.new_player, { message: 'Pick a player on Sportagon or enter a new one' });
 /** Shortest name fragment the organiser's player search accepts. */
 export const PLAYER_SEARCH_MIN_NAME = 3;
 /** Most people one player search returns. */

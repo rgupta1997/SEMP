@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { Building2, CheckCircle2, Clock, Trophy, Users } from 'lucide-react';
-import type { EventStats } from '@semp/shared';
+import { athletesPerEntrant, type EventStats } from '@semp/shared';
 import { useEvent } from './EventLayout';
 import { fmtDateRange, fmtDateTime, useApi } from '../../lib/hooks';
 import { RefreshBar, Skeleton, cn } from '../../components/ui';
@@ -92,7 +92,7 @@ function StatsHero({ stats, entrants, name, dates, updatedAt }: { stats: EventSt
         <div className="mt-5 overflow-hidden rounded-xl bg-slate-950/40 ring-1 ring-white/15 backdrop-blur-sm">
           <div className="-ml-px -mt-px grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6">
             <Figure label={entrants} value={pa.entrants} sub={plural(pa.teams, 'team') + ' entered'} />
-            <Figure label="Athletes" value={pa.athletes} sub={pa.entrants ? `${Math.round((pa.athletes / pa.entrants) * 10) / 10} per ${entrants.replace(/s$/, '').toLowerCase()}` : undefined} />
+            <Figure label="Athletes" value={pa.athletes} sub={athletesPerEntrant(pa) != null ? `${athletesPerEntrant(pa)} per ${entrants.replace(/s$/, '').toLowerCase()}` : undefined} />
             <Figure label="Sports" value={pa.sports} sub={plural(pa.draws, 'draw')} />
             <Figure label="Official results" value={pr.locked} sub={`of ${plural(pr.total, 'match', 'matches')}`} />
             <Figure label="Titles decided" value={titles} sub={`of ${plural(pa.draws, 'draw')}`} />

@@ -3,8 +3,9 @@ import { ArrowLeft, Hourglass, Plus, Trash2, Users, type LucideIcon } from 'luci
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../../lib/api';
 import { useApi, useApiMutation, fmtDateTime } from '../../lib/hooks';
-import { MODAL_BTN_CHIP, MODAL_BTN_GHOST } from '../../components/ui';
+import { MODAL_BTN_CHIP, MODAL_BTN_GHOST, PHONE_COMPACT_BUTTON } from '../../components/ui';
 import { Button, Card, CardBody, CardHeader, EmptyState, Field, Input, Modal, Select, Spinner, StatusBadge, Textarea, BackButton, cn, confirmDialog, toast } from '../../components/ui';
+import { PickList, type PickOption } from '../../components/PickList';
 import { awayTeam, championshipIdOf, disciplineLabel, eventInfo, eventLabel, homeTeam, orgLabel, orgTitle, isPowerliftingFixture, isSwimmingFixture, sideCodes, sportIdOf, sportName as sportNameOf, teamLabel, teamShort, venueLabel } from './fixtureHelpers';
 import {
   cricketScore, headline, hydrate, oversStr, oversToBalls, reduce, sportDef, subLine,
@@ -1028,20 +1029,24 @@ function AwardsPanel({ fixture, fixtureId, invalidate }: { fixture: any; fixture
               return (
                 <div key={i} data-qa="award-row" className="grid grid-cols-1 items-start gap-2 sm:grid-cols-[1fr_1fr_auto]">
                   <Field label="Award" hint={row.legacy ? `Was typed as "${row.legacy}" - pick its award to keep it` : undefined}>
-                    <Select className="w-full" data-qa="award-type-select" value={type ? row.award_type_id : ''} onChange={(e) => changeType(i, e.target.value)}>
-                      <option value="" disabled>Choose an award…</option>
-                      {types.map((t) => <option key={t.id} value={t.id}>{t.label}{t.recipient_kind === 'team' ? ' (team)' : ''}</option>)}
-                    </Select>
+                    <div data-qa="award-type-select">
+                      <PickList value={type ? row.award_type_id : ''} onChange={(v) => changeType(i, v)} ariaLabel="Award"
+                        placeholder="Choose an award…" searchPlaceholder="Find an award"
+                        options={types.map((t) => ({ value: t.id, label: t.label, hint: t.recipient_kind === 'team' ? 'Team award' : undefined }))} />
+                    </div>
                   </Field>
                   <Field label={type?.recipient_kind === 'team' ? 'Team' : 'Player'}>
                     {type?.recipient_kind === 'team' ? (
-                      <Select className="w-full" data-qa="award-team-select" value={row.recipient_team_id ?? ''} onChange={(e) => update(i, { recipient_team_id: e.target.value })}>
-                        {teams.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-                      </Select>
+                      <div data-qa="award-team-select">
+                        <PickList value={row.recipient_team_id ?? ''} onChange={(v) => update(i, { recipient_team_id: v })} ariaLabel="Team"
+                          placeholder="Choose a team…" options={teams.map((t) => ({ value: t.id, label: t.name }))} />
+                      </div>
                     ) : (
-                      <Select className="w-full" data-qa="award-player-select" value={row.recipient_user_id ?? ''} disabled={!type} onChange={(e) => update(i, { recipient_user_id: e.target.value })}>
-                        {people.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.team}</option>)}
-                      </Select>
+                      <div data-qa="award-player-select">
+                        <PickList value={row.recipient_user_id ?? ''} onChange={(v) => update(i, { recipient_user_id: v })} ariaLabel="Player"
+                          disabled={!type} placeholder={type ? 'Choose a player…' : 'Pick the award first'} searchPlaceholder="Find a player"
+                          options={playerOptions(people)} />
+                      </div>
                     )}
                   </Field>
                   <Button variant="ghost" size="sm" className="sm:mt-7" onClick={() => remove(i)} aria-label="Remove award" title="Remove">
@@ -1062,6 +1067,10 @@ function AwardsPanel({ fixture, fixtureId, invalidate }: { fixture: any; fixture
     </Card>
   );
 }
+
+/** Match players for a picker, grouped under their team. */
+const playerOptions = (people: Array<{ id: string; name: string; team: string }>): PickOption[] =>
+  people.map((x) => ({ value: x.id, label: x.name, group: x.team }));
 
 /* ------------------- What follows a result, where the result is ------------------- */
 /**
@@ -1153,11 +1162,10 @@ function PostMatchActions({ fixture, fixtureId, invalidate }:
               {/* Its own shrinkable slot: Select's wrapper never shrinks and sizes to the
                   longest option ("Name · Long team name"), which pushed Save out of the box. */}
               <div className="min-w-0 flex-1">
-                <Select className="w-full" value={choice} data-qa="potm-select"
-                  onChange={(e) => setChoice(e.target.value)}>
-                  <option value="">Nobody</option>
-                  {people.map((x) => <option key={x.id} value={x.id}>{x.name} · {x.team}</option>)}
-                </Select>
+                <div data-qa="potm-select">
+                  <PickList value={choice} onChange={setChoice} ariaLabel="Player of the match" searchPlaceholder="Find a player"
+                    options={[{ value: '', label: 'Nobody' }, ...playerOptions(people)]} />
+                </div>
               </div>
               <Button size="sm" className="shrink-0" data-qa="potm-save" disabled={saveAwards.isPending} onClick={() => giveAward(choice)}>
                 {saveAwards.isPending ? 'Saving…' : 'Save'}
@@ -1175,7 +1183,7 @@ function PostMatchActions({ fixture, fixtureId, invalidate }:
         </div>
       ) : (
         <>
-          <Button size="lg" className="w-full" data-qa="post-match-lock" disabled={lock.isPending} onClick={doLock}>
+          <Button size="lg" className={cn('w-full shrink-0', PHONE_COMPACT_BUTTON)} data-qa="post-match-lock" disabled={lock.isPending} onClick={doLock}>
             {lock.isPending ? 'Locking…' : 'Lock scorecard'}
           </Button>
           <p className="text-center text-[11px] text-muted">
@@ -4539,11 +4547,14 @@ function LockScorecardPanel({ fixtureId, scorecardStatus, invalidate }:
     );
   }
   return (
-    <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/60 px-4 py-3 dark:border-amber-500/30 dark:bg-amber-500/10">
-      <div className="text-sm text-amber-800 dark:text-amber-300">
-        <span className="font-semibold">Not locked yet.</span> Locking makes this result official - only an organiser can reopen it.
+    // One compact row on a phone, so it doesn't push the match down; the full sentence from sm up.
+    <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50/60 px-3 py-1.5 sm:mb-4 sm:flex-wrap sm:gap-3 sm:px-4 sm:py-3 dark:border-amber-500/30 dark:bg-amber-500/10">
+      <div className="min-w-0 text-xs text-amber-800 sm:text-sm dark:text-amber-300">
+        <span className="font-semibold">Not locked yet.</span>
+        <span className="hidden sm:inline"> Locking makes this result official - only an organiser can reopen it.</span>
+        <span className="sm:hidden"> Lock to make it official.</span>
       </div>
-      <Button disabled={mut.isPending}
+      <Button className={cn('shrink-0', PHONE_COMPACT_BUTTON)} disabled={mut.isPending}
         onClick={() => mut.mutate(undefined, {
           onSuccess: () => toast.success('Scorecard locked', 'This result is now official.'),
           onError: (e: any) => toast.error(e.message),
