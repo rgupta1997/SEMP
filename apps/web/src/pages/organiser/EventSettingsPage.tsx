@@ -189,7 +189,7 @@ export function EventSettingsPage() {
 }
 
 function GeneralTab({ lifecycle, part }: { lifecycle: ReturnType<typeof useEvent>['lifecycle']; part: 'details' | 'lifecycle' }) {
-  const { championship, eventId } = useEvent();
+  const { championship, eventId, changeStatus } = useEvent();
   const [name, setName] = useState(championship.name);
   // Read-only here: host cities follow the venues, so they are changed on the Venue tab.
   const cities = hostCitiesFor(championship as { host_cities?: string[]; venue?: string | null });
@@ -302,10 +302,17 @@ function GeneralTab({ lifecycle, part }: { lifecycle: ReturnType<typeof useEvent
                   done ? 'bg-brand-600 text-white' : current ? 'bg-white text-brand-700 ring-2 ring-brand-500 dark:bg-slate-900' : 'bg-slate-100 text-slate-400 dark:bg-slate-800')}>
                   {done ? <Check size={14} strokeWidth={3} aria-hidden /> : i + 1}
                 </span>
-                <span className="min-w-0 pt-0.5">
+                <span className="min-w-0 flex-1 pt-0.5">
                   <span className={cn('block text-sm', current ? 'font-black text-slate-900 dark:text-slate-100' : done ? 'font-semibold text-slate-500' : 'text-slate-400')}>{titleCase(st)}</span>
                   {current && <span className="text-xs font-semibold text-brand-600 dark:text-brand-300">You are here</span>}
                 </span>
+                {/* Any stage can be set directly, to undo a mistake; the next one is the big button below. */}
+                {!current && !(i === stage + 1 && lifecycle) && changeStatus && (
+                  <button type="button" onClick={() => changeStatus(st)} disabled={lifecycle?.pending} data-qa={`status-set-${st}`}
+                    className="shrink-0 rounded-full border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-600 transition hover:border-brand-300 hover:text-brand-700 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300 dark:hover:text-brand-300">
+                    {i < stage ? 'Move back here' : 'Move here'}
+                  </button>
+                )}
               </li>
             );
           })}

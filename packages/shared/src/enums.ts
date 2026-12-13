@@ -443,9 +443,11 @@ export const EVENT_UNIT_LABEL: Record<EventUnit, string> = {
 };
 
 // Legal championship status transitions (enforced by the ChampionshipLifecycle domain service).
-export const CHAMPIONSHIP_STATUS_TRANSITIONS: Record<ChampionshipStatus, ChampionshipStatus[]> = {
-  draft: ['registration_open'],
-  registration_open: ['ongoing', 'draft'],
-  ongoing: ['completed'],
-  completed: [],
-};
+// Organisers may set any status, forwards or back, to correct a mistake.
+export const CHAMPIONSHIP_STATUS_TRANSITIONS: Record<ChampionshipStatus, ChampionshipStatus[]> = Object.fromEntries(
+  CHAMPIONSHIP_STATUS.map((from) => [from, CHAMPIONSHIP_STATUS.filter((to) => to !== from)]),
+) as Record<ChampionshipStatus, ChampionshipStatus[]>;
+
+/** Moving an event to an earlier stage, e.g. Completed back to Ongoing. */
+export const isStatusRollback = (from: ChampionshipStatus, to: ChampionshipStatus): boolean =>
+  CHAMPIONSHIP_STATUS.indexOf(to) < CHAMPIONSHIP_STATUS.indexOf(from);

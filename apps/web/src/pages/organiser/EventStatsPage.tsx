@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { Building2, CheckCircle2, Clock, Trophy, Users } from 'lucide-react';
+import { BetaTag } from '../../components/BetaTag';
 import { athletesPerEntrant, type EventStats } from '@semp/shared';
 import { useEvent } from './EventLayout';
 import { fmtDateRange, fmtDateTime, useApi } from '../../lib/hooks';
@@ -49,7 +50,7 @@ function StatsHero({ stats, entrants, name, dates, updatedAt }: { stats: EventSt
       <div className="relative p-4 sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
           <div className="min-w-0">
-            <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-white/70">Event stats</div>
+            <div className="text-[11px] font-bold uppercase tracking-[0.14em] text-white/70">Event stats{' '}<BetaTag /></div>
             <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-2">
               <h1 className="text-2xl font-black leading-tight sm:text-3xl">{name}</h1>
               {/* Describes the event, not a match: "Final" read like a final being played. */}

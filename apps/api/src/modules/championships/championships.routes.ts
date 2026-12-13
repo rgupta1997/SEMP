@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { applyTemplateSchema, bulkAssignOfficialsSchema, type ChampionshipStatus, citiesLabel, createChampionshipSchema, normaliseCities, entrantLabel, entrantLabelPlural, type EntryLevel, isIntraLevel, saveTemplateSchema, unitLabels, updateChampionshipSchema, updateChampionshipStatusSchema } from '@semp/shared';
+import { applyTemplateSchema, bulkAssignOfficialsSchema, type ChampionshipStatus, citiesLabel, createChampionshipSchema, normaliseCities, entrantLabel, entrantLabelPlural, type EntryLevel, isIntraLevel, isStatusRollback, saveTemplateSchema, unitLabels, updateChampionshipSchema, updateChampionshipStatusSchema } from '@semp/shared';
 import type { Prisma } from '../../infra/prisma.js';
 import { asyncHandler } from '../../http/middleware/error.js';
 import { validateBody } from '../../http/middleware/validate.js';
@@ -717,7 +717,10 @@ export function makeEventsRouter(prisma: Prisma): Router {
     // the status change already committed above, so a notify() failure (e.g. an
     // audience that resolves to nobody yet, or a status the templates don't cover)
     // must never turn into a failed response for a status change that already happened.
-    await notifyStatusChanged(prisma, updated.id, req.body.status, req.user!.id);
+    // A step back is a correction, not news: nobody gets "the event is live" twice.
+    if (!isStatusRollback(championship.status as ChampionshipStatus, req.body.status as ChampionshipStatus)) {
+      await notifyStatusChanged(prisma, updated.id, req.body.status, req.user!.id);
+    }
 
     res.json(updated);
   }));

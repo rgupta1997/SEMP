@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  AlertCircle, ArrowRight, BarChart3, CalendarClock, CalendarRange, Check, CheckCircle2, ChevronDown, ChevronLeft,
+  Activity, AlertCircle, ArrowRight, BarChart3, CalendarClock, CalendarRange, Check, CheckCircle2, ChevronDown, ChevronLeft,
   ChevronRight, Clock, Flag, ListChecks, Medal, Megaphone, Radio, Rocket, Trophy, UserCog, Users, type LucideIcon,
 } from 'lucide-react';
 import { useEvent } from './EventLayout';
@@ -13,6 +13,7 @@ import { LiveDot, SportsDecor, countPhases } from '../../features/schedule/Sched
 import { eventStatusLook } from '../../lib/eventStatus';
 import { useEventSections } from '../../lib/eventSections';
 import { SectionVisibility } from '../../features/event-setup/SectionVisibility';
+import { BetaTag } from '../../components/BetaTag';
 
 const CARD = 'overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900';
 const CARD_HEAD = 'flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3 dark:border-slate-800';
@@ -32,12 +33,13 @@ function CardTitle({ icon: Icon, title, sub }: { icon: LucideIcon; title: string
   );
 }
 
-/** One figure on the hero's scoreboard; it opens the page that holds it. */
-function Figure({ to, label, value, sub, loading, alert }: { to: string; label: string; value: ReactNode; sub: string; loading?: boolean; alert?: boolean }) {
-  return (
-    // Each cell draws its own top and left hairline; the grid's -1px offset hides the outer ones.
-    <Link to={to} className={cn('group min-w-0 border-l border-t border-white/15 px-3 py-3 transition hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/60 sm:px-4',
-      alert && 'bg-amber-400/15')}>
+/** One figure on the hero's scoreboard; it opens the page that holds it, when this person may open it. */
+function Figure({ to, label, value, sub, loading, alert }: { to?: string; label: string; value: ReactNode; sub: string; loading?: boolean; alert?: boolean }) {
+  // Each cell draws its own top and left hairline; the grid's -1px offset hides the outer ones.
+  const cls = cn('group min-w-0 border-l border-t border-white/15 px-3 py-3 sm:px-4', alert && 'bg-amber-400/15',
+    to && 'transition hover:bg-white/10 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/60');
+  const body = (
+    <>
       <span className={cn('flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.12em]', alert ? 'text-amber-200' : 'text-white/65')}>
         {alert && <span className="h-1.5 w-1.5 rounded-full bg-amber-300" aria-hidden />}{label}
       </span>
@@ -47,15 +49,18 @@ function Figure({ to, label, value, sub, loading, alert }: { to: string; label: 
       ) : (
         <>
           <span className="mt-0.5 block text-2xl font-black tabular-nums">{value}</span>
-          <span className="block truncate text-xs text-white/70 group-hover:text-white/90">{sub}</span>
+          <span className={cn('block truncate text-xs text-white/70', to && 'group-hover:text-white/90')}>{sub}</span>
         </>
       )}
-    </Link>
+    </>
   );
+  // A page they would be bounced from is not offered: the figure is shown, not linked.
+  return to ? <Link to={to} className={cls}>{body}</Link> : <div className={cls}>{body}</div>;
 }
 
 export function EventDashboard() {
-  const { championship, eventId, canManage, organises, back, whereWhen, allWhere, lifecycle } = useEvent();
+  const { championship, eventId, canManage, organises, back, whereWhen, allWhere, lifecycle, mayOpen } = useEvent();
+  const linkIf = (segment: string, to: string) => (mayOpen(segment) ? to : undefined);
   const sections = useEventSections(eventId);
   const base = `/championships/${eventId}`;
   const { data: tournaments = [], isLoading: tournamentsLoading } = useApi<any[]>(`/tournaments?championship_id=${eventId}`);
@@ -76,13 +81,14 @@ export function EventDashboard() {
   const jumpAside = showSetup && setupOpen;
   const jump = (
     <JumpTo base={base} wide={!jumpAside} links={([
-      [CalendarClock, 'Schedule', 'schedule', true],
-      [ListChecks, 'Results', 'results', true],
-      [BarChart3, 'Standings', 'standings', sections.visible('standings')],
-      [Users, 'Participants', 'participants', organises],
+      [CalendarClock, 'Schedule', 'schedule', mayOpen('schedule')],
+      [ListChecks, 'Results', 'results', mayOpen('results')],
+      [BarChart3, 'Standings', 'standings', mayOpen('standings')],
+      [Activity, <>Event stats <BetaTag className="font-normal text-slate-500 dark:text-slate-400" /></>, 'stats', mayOpen('stats')],
+      [Users, 'Participants', 'participants', mayOpen('participants')],
       [UserCog, 'Organising team', 'organisers', canManage],
       [Megaphone, 'Communications', 'communications', canManage && sections.visible('communications')],
-    ] as Array<[LucideIcon, string, string, boolean]>).filter(([, , , ok]) => ok)} />
+    ] as Array<[LucideIcon, ReactNode, string, boolean]>).filter(([, , , ok]) => ok)} />
   );
 
   const pending = enrollments.filter((e) => e.status === 'pending').length;
@@ -137,17 +143,20 @@ export function EventDashboard() {
           {/* Scoreboard: how big the event is, how far along, and what is waiting. */}
           <div className="mt-5 overflow-hidden rounded-xl bg-slate-950/40 ring-1 ring-white/15 backdrop-blur-sm">
             {/* Five tiles without Pending approvals: the last one spans the row on phones, and wider screens fit five across. */}
-            <div className={cn('-ml-px -mt-px grid grid-cols-2', canManage ? 'sm:grid-cols-3 xl:grid-cols-6' : 'sm:grid-cols-5 [&>*:last-child]:col-span-2 sm:[&>*:last-child]:col-span-1')}>
-              <Figure to={`${base}/setup?tab=sports`} loading={drawsLoading || tournamentsLoading} label="Sports" value={sportsCount}
+            {/* Public visitors get four (no Officials), an even 2x2 on phones. */}
+            <div className={cn('-ml-px -mt-px grid grid-cols-2', canManage ? 'sm:grid-cols-3 xl:grid-cols-6'
+              : organises ? 'sm:grid-cols-5 [&>*:last-child]:col-span-2 sm:[&>*:last-child]:col-span-1' : 'sm:grid-cols-4')}>
+              <Figure to={linkIf('setup', `${base}/setup?tab=sports`)} loading={drawsLoading || tournamentsLoading} label="Sports" value={sportsCount}
                 sub={`${n(draws.length, 'discipline')} · ${n(tournaments.length, 'season')}`} />
-              <Figure to={`${base}/participants`} loading={teamsLoading} label="Squads" value={teams.length} sub={`${approved} ${entrants} approved`} />
-              <Figure to={`${base}/schedule`} loading={fixturesLoading} label="Matches" value={<>{phases.done}<span className="text-base text-white/60">/{total}</span></>} sub={total ? `${Math.round((phases.done / total) * 100)}% played` : 'None yet'} />
-              <Figure to={`${base}/organisers?tab=officials`} loading={organises && officialsLoading} label="Officials" value={officials.length} sub={officials.length ? 'Ready to score' : 'None assigned'} />
+              <Figure loading={teamsLoading} label="Squads" value={teams.length} sub={`${approved} ${entrants} approved`} />
+              <Figure loading={fixturesLoading} label="Matches" value={<>{phases.done}<span className="text-base text-white/60">/{total}</span></>} sub={total ? `${Math.round((phases.done / total) * 100)}% played` : 'None yet'} />
+              {/* Only organisers can load the officials list; anyone else would always see a false 0. */}
+              {organises && <Figure to={linkIf('organisers', `${base}/organisers?tab=officials`)} loading={organises && officialsLoading} label="Officials" value={officials.length} sub={officials.length ? 'Ready to score' : 'None assigned'} />}
               {canManage && (
                 <Figure to={`${base}/setup?tab=invite`} loading={enrollmentsLoading} label="Pending approvals" value={pending} alert={pending > 0}
                   sub={pending ? 'Needs review' : 'All reviewed'} />
               )}
-              <Figure to={`${base}/setup?tab=venues`} loading={venuesLoading} label="Venues" value={venues.length}
+              <Figure to={linkIf('setup', `${base}/setup?tab=venues`)} loading={venuesLoading} label="Venues" value={venues.length}
                 sub={organises ? n(grounds.length, 'ground') : venues.length ? 'Set' : 'None yet'} />
             </div>
           </div>
@@ -223,7 +232,7 @@ export function EventDashboard() {
 }
 
 /** Shortcuts to the event's main pages: 3 across under Matches, 2 across in the side column. */
-function JumpTo({ base, links, wide }: { base: string; links: Array<[LucideIcon, string, string, boolean]>; wide: boolean }) {
+function JumpTo({ base, links, wide }: { base: string; links: Array<[LucideIcon, ReactNode, string, boolean]>; wide: boolean }) {
   return (
     <section className={CARD}>
       <div className={CARD_HEAD}><CardTitle icon={ArrowRight} title="Jump to" /></div>
