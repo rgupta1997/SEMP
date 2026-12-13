@@ -198,7 +198,7 @@ export function makeCertificatesRouter(prisma: Prisma): Router {
   const previewHtml = async (res: any, organizationName: string, design: any, bare: boolean, category?: string) => {
     const html = await renderCertificateHtml({
       facts: sampleFacts(organizationName),
-      verifyUrl: `${env.WEB_ORIGIN}/verify/sample`,
+      verifyUrl: `${env.WEB_APP_URL}/verify/sample`,
       design, bare,
       // Lets the editor show "Preview as: Winner / Participation" - unrecognised or
       // missing values fall back to the achievement wording, same as before this existed.
@@ -628,7 +628,7 @@ export function makeCertificatesRouter(prisma: Prisma): Router {
       r.serial, r.recipient_name, withEvent(r).championships?.name ?? '', (r.payload as any)?.sport ?? '',
       (r.payload as any)?.title ?? '', r.issued_at.toISOString().slice(0, 10),
       statusOf({ ...r, _scans: byCert.get(r.id) ?? 0 }), byCert.get(r.id) ?? 0,
-      `${env.WEB_ORIGIN}/verify/${r.token}`,
+      `${env.WEB_APP_URL}/verify/${r.token}`,
     ].map(cell).join(','));
 
     res.set('Content-Type', 'text/csv; charset=utf-8');
@@ -671,7 +671,7 @@ export function makeCertificatesRouter(prisma: Prisma): Router {
       status: statusOf({ ...cert, _scans: byCert.get(cert.id) ?? 0 }),
       team: team?.teams ?? null,
       issued_by_name: cert.users_certificates_issued_byTousers?.name ?? null,
-      verify_url: `${env.WEB_ORIGIN}/verify/${cert.token}`,
+      verify_url: `${env.WEB_APP_URL}/verify/${cert.token}`,
       trail,
     });
   }));
@@ -696,7 +696,7 @@ export function makeCertificatesRouter(prisma: Prisma): Router {
 
     const html = await renderCertificateHtml({
       facts: cert.payload as unknown as CertificateFacts,
-      verifyUrl: `${env.WEB_ORIGIN}/verify/${cert.token}`,
+      verifyUrl: `${env.WEB_APP_URL}/verify/${cert.token}`,
       design: (cert.certificate_templates?.design ?? null) as any,
       category: cert.recipient_category as RecipientCategory,
       // A withdrawn certificate still renders - so the holder can see what happened -
