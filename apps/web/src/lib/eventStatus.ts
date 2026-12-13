@@ -18,8 +18,8 @@ export const FORWARD_COPY: Record<string, string> = {
   completed: 'The championship ends and the final standings are saved. You can reopen it from Settings if something needs correcting.',
 };
 const ROLLBACK_COPY: Record<string, string> = {
-  draft: 'The event goes back to draft. Organisations can no longer apply and matches cannot be scored.',
-  registration_open: 'Registration opens again so organisations can apply. Matches cannot be scored until you start the championship again.',
+  draft: 'The event goes back to draft. Organisations can no longer apply and matches cannot be scored, including saving results for matches that have finished but are not locked yet.',
+  registration_open: 'Registration opens again so organisations can apply. Matches cannot be scored until you start the championship again, including saving results for matches that have finished but are not locked yet.',
   ongoing: 'The event reopens. Matches can be scored and corrected again, and the standings update with each result.',
 };
 

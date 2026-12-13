@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { applyTemplateSchema, bulkAssignOfficialsSchema, type ChampionshipStatus, citiesLabel, createChampionshipSchema, normaliseCities, entrantLabel, entrantLabelPlural, type EntryLevel, isIntraLevel, isStatusRollback, saveTemplateSchema, unitLabels, updateChampionshipSchema, updateChampionshipStatusSchema } from '@semp/shared';
+import { applyTemplateSchema, bulkAssignOfficialsSchema, type ChampionshipStatus, citiesLabel, createChampionshipSchema, normaliseCities, entrantLabel, entrantLabelPlural, type EntryLevel, isIntraLevel, isStatusRollback, SCORING_CLOSED_STATUSES, saveTemplateSchema, unitLabels, updateChampionshipSchema, updateChampionshipStatusSchema } from '@semp/shared';
 import type { Prisma } from '../../infra/prisma.js';
 import { asyncHandler } from '../../http/middleware/error.js';
 import { validateBody } from '../../http/middleware/validate.js';
@@ -699,6 +699,15 @@ export function makeEventsRouter(prisma: Prisma): Router {
     const championship = await prisma.championships.findUnique({ where: { id: req.params.id } });
     if (!championship) throw new NotFoundError('Championship');
     assertChampionshipTransition(championship.status as ChampionshipStatus, req.body.status as ChampionshipStatus);
+    // Closing scoring mid-match would cut the scorer off, so wait until no match is live.
+    if (SCORING_CLOSED_STATUSES.includes(req.body.status) && !SCORING_CLOSED_STATUSES.includes(championship.status as ChampionshipStatus)) {
+      const live = await prisma.fixtures.count({
+        where: { status: 'live', tournament_disciplines: { tournament_sports: { tournaments: { championship_id: championship.id } } } },
+      });
+      if (live > 0) {
+        throw new BusinessRuleError(`${live === 1 ? '1 match is' : `${live} matches are`} being scored right now. Wait for ${live === 1 ? 'it' : 'them'} to finish before moving the event back.`);
+      }
+    }
     // Reopening a finished event makes it count against "events at once" again.
     if (championship.status === 'completed' && req.body.status !== 'completed'
         && championship.host_organization_id && !req.user!.isSuperAdmin) {
