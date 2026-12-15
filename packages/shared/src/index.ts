@@ -29,6 +29,8 @@ export * from './hockey.js';
 export * from './pool.js';
 export * from './suspensions.js';
 export * from './result-summary.js';
+export * from './period-scores.js';
+export * from './score-detail.js';
 export * from './tie.js';
 export * from './played-contests.js';
 export * from './tie-depth.js';

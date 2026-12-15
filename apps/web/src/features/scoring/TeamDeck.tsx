@@ -1547,7 +1547,9 @@ function Shootout({ shoot, nameOf, shortOf, kicksEach, terms, busy, score, roste
   const kick = (scored: boolean) => onKick(shoot.next, scored, squad.find((x) => x.id === kickerId));
 
   return (
-    <Card className={cn(SURFACE, 'gap-3 p-3')} data-qa="shootout">
+    // Two cards: the action buttons sit in their own, so a long squad can never push them out of sight.
+    <div className={cn(SURFACE, 'gap-2')} data-qa="shootout">
+    <Card className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3" data-qa="shootout-body">
       <div className="shrink-0 text-center">
         <div className="text-[10px] uppercase tracking-wide text-muted">
           {shoot.suddenDeath ? 'Sudden death' : `${terms.title} · ${kicksEach} ${terms.each}`}
@@ -1563,7 +1565,7 @@ function Shootout({ shoot, nameOf, shortOf, kicksEach, terms, busy, score, roste
       {/* The toss decides who kicks first; fixed once the first kick is taken. */}
       {shoot.kicks.length === 0 && (
         <div data-qa="shootout-first" className="flex shrink-0 flex-wrap items-center justify-center gap-1.5 text-[11px]">
-          <span className="text-muted">Won the toss, {terms.attempt}s first:</span>
+          <span className="text-muted">Who won the toss? <span className="opacity-80">({terms.attempt}s first)</span></span>
           {(['A', 'B'] as Side[]).map((s) => (
             <Button key={s} size="sm" variant={shoot.first === s ? 'primary' : 'outline'} className="h-6 max-w-[40%] truncate px-2 text-[11px]"
               disabled={busy} onClick={() => { if (shoot.first !== s) onFirst(s); }}>
@@ -1602,18 +1604,9 @@ function Shootout({ shoot, nameOf, shortOf, kicksEach, terms, busy, score, roste
       <div className="min-h-0 flex-1" />
 
       {shoot.decided && shoot.winner ? (
-        <div className="shrink-0 space-y-2">
-          <p className="text-center text-sm font-semibold">
-            {shootoutLine(shoot, nameOf, terms.title === 'Shoot-out' ? 'hockey' : null)}
-          </p>
-          <Button className="w-full" variant="primary" data-qa="shootout-settle"
-            disabled={busy} onClick={() => onSettle(shoot.winner as Side)}>
-            Record the result
-          </Button>
-          <Button className="w-full" size="sm" variant="outline" disabled={busy} onClick={onUndo}>
-            Undo the last {terms.attempt}
-          </Button>
-        </div>
+        <p className="shrink-0 text-center text-sm font-semibold">
+          {shootoutLine(shoot, nameOf, terms.title === 'Shoot-out' ? 'hockey' : null)}
+        </p>
       ) : (
         <div className="shrink-0 space-y-2">
           <div className="text-center text-[11px] text-muted">
@@ -1627,6 +1620,23 @@ function Shootout({ shoot, nameOf, shortOf, kicksEach, terms, busy, score, roste
                 onChange={setKickerId} />
             </div>
           )}
+        </div>
+      )}
+    </Card>
+
+    <Card className="shrink-0 p-3" data-qa="shootout-actions">
+      {shoot.decided && shoot.winner ? (
+        <div className="space-y-2">
+          <Button className="w-full" variant="primary" data-qa="shootout-settle"
+            disabled={busy} onClick={() => onSettle(shoot.winner as Side)}>
+            Record the result
+          </Button>
+          <Button className="w-full" size="sm" variant="outline" disabled={busy} onClick={onUndo}>
+            Undo the last {terms.attempt}
+          </Button>
+        </div>
+      ) : (
+        <div className="space-y-2">
           <div className="grid grid-cols-2 gap-2">
             <Button className="h-12 text-sm font-bold" variant="primary" data-qa="shootout-scored"
               disabled={busy} onClick={() => kick(true)}>
@@ -1644,6 +1654,7 @@ function Shootout({ shoot, nameOf, shortOf, kicksEach, terms, busy, score, roste
         </div>
       )}
     </Card>
+    </div>
   );
 }
 
