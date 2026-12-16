@@ -306,7 +306,7 @@ export function CreateEventWizard() {
 
       {/* Wide screens: the event so far sits beside the question, so the card never moves down. */}
       {step === STEP.about && (
-        <div className="flex flex-1 flex-col xl:grid xl:grid-cols-[minmax(0,1fr)_17rem] xl:items-start xl:gap-5">
+        <div className="flex flex-1 flex-col xl:grid xl:grid-cols-[minmax(0,1fr)_19rem] xl:items-start xl:gap-6">
           <QuestionCard key={q.key} qa={`q-${q.key}`} eyebrow={`Question ${qIndex + 1} of ${questions.length}`} question={q.question} hint={q.hint} error={error}
             onBack={qIndex > 0 ? () => { setError(null); setQKey(questions[qIndex - 1].key); } : undefined}
             onNext={submitQuestion} nextDisabled={saving} nextLabel={isLast ? (saving ? 'Saving…' : eventId ? 'Save & continue' : 'Create & continue') : 'Next'}
@@ -314,7 +314,9 @@ export function CreateEventWizard() {
             {/* Answers are locked while the draft saves. */}
             <fieldset disabled={saving} className="min-w-0 disabled:opacity-70">{q.body}</fieldset>
           </QuestionCard>
-          <aside className="hidden xl:block" data-qa="preview-side">{preview}</aside>
+          <aside className="hidden xl:block" data-qa="preview-side">
+            <EventPreview name={name.trim()} rows={previewRows} current={q.key} stacked />
+          </aside>
         </div>
       )}
 

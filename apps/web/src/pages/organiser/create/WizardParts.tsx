@@ -99,13 +99,17 @@ export function ChoiceCard({ selected, disabled, onClick, icon, title, body, not
 export interface PreviewRow { key: string; icon: ReactNode; label: string; value: string; onEdit?: () => void }
 
 /** The event as it takes shape: answered rows can be tapped to change, the current one is marked. */
-export function EventPreview({ name, rows, current }: { name: string; rows: PreviewRow[]; current: string }) {
+export function EventPreview({ name, rows, current, stacked }: {
+  name: string; rows: PreviewRow[]; current: string;
+  /** Side column: label above value, so long answers show in full. */
+  stacked?: boolean;
+}) {
   return (
     <div className="overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700" data-qa="event-preview">
       <div className="relative bg-gradient-to-br from-brand-600 to-brand-800 px-4 py-2.5 text-white">
         <span className="pointer-events-none absolute -top-1 right-1 select-none text-[44px] leading-none opacity-15" aria-hidden>🏆</span>
         <div className="text-[10px] font-bold uppercase tracking-wider text-white/70">Your event</div>
-        <div className={cn('truncate text-base font-black', !name && 'text-white/50')}>{name || 'Name not set yet'}</div>
+        <div className={cn('text-base font-black', stacked ? 'line-clamp-2 break-words' : 'truncate', !name && 'text-white/50')}>{name || 'Name not set yet'}</div>
       </div>
       <ul className="divide-y divide-slate-100 bg-white dark:divide-slate-800 dark:bg-slate-900">
         {rows.filter((r) => r.value || r.key === current).map((r) => {
@@ -114,11 +118,13 @@ export function EventPreview({ name, rows, current }: { name: string; rows: Prev
           return (
             <li key={r.key}>
               <Row {...(Row === 'button' ? { type: 'button' as const, onClick: r.onEdit } : {})}
-                className={cn('flex w-full items-center gap-2.5 px-4 py-2 text-left text-[13px]', now && 'bg-brand-50/70 dark:bg-brand-500/10')}>
-                <span className={cn('shrink-0', r.value ? 'text-brand-600 dark:text-brand-400' : 'text-slate-300 dark:text-slate-600')} aria-hidden>{r.icon}</span>
-                <span className="w-24 shrink-0 text-[11px] font-semibold uppercase tracking-wide text-slate-400">{r.label}</span>
-                <span className={cn('min-w-0 flex-1 truncate font-semibold', r.value ? 'text-slate-800 dark:text-slate-100' : 'text-slate-300 dark:text-slate-600')}>
-                  {r.value || (now ? 'Answering now' : 'Coming up')}
+                className={cn('flex w-full gap-2.5 px-4 text-left text-[13px]', stacked ? 'items-start py-2.5' : 'items-center py-2', now && 'bg-brand-50/70 dark:bg-brand-500/10')}>
+                <span className={cn('shrink-0', stacked && 'mt-0.5', r.value ? 'text-brand-600 dark:text-brand-400' : 'text-slate-300 dark:text-slate-600')} aria-hidden>{r.icon}</span>
+                <span className={cn('min-w-0 flex-1', !stacked && 'flex items-center gap-2.5')}>
+                  <span className={cn('block shrink-0 text-[11px] font-semibold uppercase tracking-wide text-slate-400', !stacked && 'w-24')}>{r.label}</span>
+                  <span className={cn('block min-w-0 flex-1 font-semibold', stacked ? 'break-words' : 'truncate', r.value ? 'text-slate-800 dark:text-slate-100' : 'text-slate-300 dark:text-slate-600')}>
+                    {r.value || (now ? 'Answering now' : 'Coming up')}
+                  </span>
                 </span>
                 {Row === 'button' && <ChevronRight size={14} className="shrink-0 text-slate-300" aria-hidden />}
               </Row>
@@ -128,7 +134,7 @@ export function EventPreview({ name, rows, current }: { name: string; rows: Prev
       </ul>
       {/* Unanswered questions fold into one line, so the preview grows as answers come in. */}
       {rows.some((r) => !r.value && r.key !== current) && (
-        <div className="truncate border-t border-slate-100 bg-slate-50 px-4 py-2 text-[11px] text-slate-500 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-400" data-qa="preview-to-come">
+        <div className="border-t border-slate-100 bg-slate-50 px-4 py-2 text-[11px] text-slate-500 dark:border-slate-800 dark:bg-slate-800/50 dark:text-slate-400" data-qa="preview-to-come">
           Still to come: {rows.filter((r) => !r.value && r.key !== current).map((r) => r.label).join(' · ')}
         </div>
       )}
