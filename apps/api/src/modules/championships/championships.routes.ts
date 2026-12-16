@@ -14,6 +14,7 @@ import { signShareToken } from '../public/share-token.js';
 import { listChampionshipFixtures } from './fixtures-list.js';
 import { autoLockDueFixtures } from '../fixtures/lock.service.js';
 import { managedChampionshipIds } from './manage-access.js';
+import { checkEventAddress } from './address-check.js';
 import { applyChampionshipTemplate } from './apply-template.js';
 import { captureShape, saveTemplate } from './templates.service.js';
 import { findUserByPhone } from '../iam/users.helpers.js';
@@ -269,6 +270,15 @@ export function makeEventsRouter(prisma: Prisma): Router {
     res.json(championships
       .filter((c) => !c.archived_at || roles.get(c.id)?.has('organiser'))
       .map((c) => ({ ...withSports(c), my_roles: [...(roles.get(c.id) ?? [])] })));
+  }));
+
+  // Live check for the create flow's name question. Declared before /:id so the path isn't read as an id.
+  router.get('/address-check', asyncHandler(async (req, res) => {
+    const str = (v: unknown) => (typeof v === 'string' ? v : '');
+    res.json(await checkEventAddress(prisma, {
+      slug: str(req.query.slug), name: str(req.query.name), userId: req.user!.id,
+      excludeId: /^[0-9a-f-]{36}$/i.test(str(req.query.exclude)) ? str(req.query.exclude) : undefined,
+    }));
   }));
 
   // GET single championship. A private one 404s for outsiders (same as not existing,
