@@ -41,6 +41,7 @@ import {
   type SetupStepMode,
 } from '@semp/shared';
 import type { Prisma } from '../../infra/prisma.js';
+import { firstFree, freeNameCandidates, slugOf } from '../../shared/free-name.js';
 import { equalsIgnoreCase, inIgnoreCase } from '../../shared/exact-ci.js';
 import { generateFixtures, generateGroups, generateRoundRobin, generateRanking, type GeneratedFixture } from '../fixtures/domain/generators/index.js';
 import { generateManualKnockout, type ManualKnockoutFixture } from '../fixtures/domain/generators/manual-knockout.js';
@@ -125,16 +126,9 @@ export const firstName = (n: string) => lc(n).split(/\s+/)[0] ?? '';
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const uniq = <T>(xs: T[]) => [...new Set(xs)];
 
-/** The first of `base`, `base-2`, `base-3`… not in `taken` (compared case-insensitively). */
-export function firstFree(base: string, taken: Iterable<string>): string {
-  const used = new Set([...taken].map((t) => t.toLowerCase()));
-  if (!used.has(base.toLowerCase())) return base;
-  for (let n = 2; ; n++) if (!used.has(`${base}-${n}`.toLowerCase())) return `${base}-${n}`;
-}
-const candidates = (base: string, n = 40) => [base, ...Array.from({ length: n }, (_, i) => `${base}-${i + 2}`)];
-
-export const slugOf = (name: string) =>
-  name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'event';
+// Free-name helpers live in shared/free-name; re-exported for existing callers.
+export { firstFree, slugOf };
+const candidates = freeNameCandidates;
 
 /** A short org code from a name: "Beta Industries" -> BI, "Acme" -> ACME. */
 export function orgCodeOf(name: string, code?: string): string {

@@ -1,19 +1,36 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowRight, CalendarDays, Hourglass, Landmark, MapPin, Plus, Search, X } from 'lucide-react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useAuth, type Organization, type OrgMembership } from '../lib/auth';
 import { useWorkspace } from '../lib/useWorkspace';
 import { api } from '../lib/api';
-import { useApiMutation } from '../lib/hooks';
+import { useApiMutation, useTableControls } from '../lib/hooks';
 import { notificationHooks } from '../lib/notification';
 import { titleCase } from '../lib/format';
 import { usePageTitle } from '../lib/pageTitle';
 import { InstitutionFormModal } from '../components/InstitutionFormModal';
 import { JoinOrgModal } from '../components/JoinOrgModal';
-import { EmptyState, cn, toast } from '../components/ui';
+import { EmptyState, PillPagination, SearchInput, cn, toast } from '../components/ui';
+import { ViewTabs } from '../features/schedule/ScheduleParts';
 import { HEX_CLIP, PERSONAL_NAVY, PILL_GHOST, PILL_TEAL } from '../features/personal/styles';
 
 const ADMIN_ROLES = ['owner', 'admin'];
+// 12 fills whole rows in both the 2- and 3-column grids.
+const ORGS_PER_PAGE = 12;
+
+// Past and archived organisations get their own tabs so the current ones stay easy to scan.
+type TabKey = 'current' | 'past' | 'archived';
+const TABS: Array<{ key: TabKey; label: string }> = [
+  { key: 'current', label: 'Current' },
+  { key: 'past', label: 'Past' },
+  { key: 'archived', label: 'Archived' },
+];
+
+function inTab(m: OrgMembership, tab: TabKey): boolean {
+  if (m.status === 'pending' || m.status === 'rejected') return false;
+  if (m.status === 'past') return tab === 'past';
+  return tab === (m.organization?.archived_at ? 'archived' : 'current');
+}
 
 export function OrganizationsPage() {
   usePageTitle('Organizations');
@@ -43,8 +60,19 @@ export function OrganizationsPage() {
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
   }, [pending.length]); // eslint-disable-line react-hooks/exhaustive-deps
-  const current = memberships.filter((m) => m.status !== 'past' && m.status !== 'pending' && m.status !== 'rejected');
-  const past = memberships.filter((m) => m.status === 'past');
+  // ?tab=past or ?tab=archived opens that tab directly.
+  const [params, setParams] = useSearchParams();
+  const tab: TabKey = TABS.some((t) => t.key === params.get('tab')) ? params.get('tab') as TabKey : 'current';
+  const counts = useMemo(() => Object.fromEntries(TABS.map((t) => [t.key, memberships.filter((m) => inTab(m, t.key)).length])) as Record<TabKey, number>, [memberships]);
+  const inThisTab = useMemo(() => memberships.filter((m) => inTab(m, tab)), [memberships, tab]);
+  const tc = useTableControls(inThisTab, {
+    search: (m) => `${m.organization?.name ?? ''} ${m.organization?.short_name ?? ''} ${m.organization?.city ?? ''}`,
+    pageSize: ORGS_PER_PAGE,
+  });
+  const pickTab = (t: TabKey) => {
+    setParams((p) => { if (t === 'current') p.delete('tab'); else p.set('tab', t); return p; }, { replace: true });
+    tc.setPage(0);
+  };
 
   return (
     <div className="space-y-6 pb-16">
@@ -71,8 +99,23 @@ export function OrganizationsPage() {
       ) : (
         <>
           {pending.length > 0 && <PendingSection memberships={pending} />}
-          <Section title="Current" memberships={current} />
-          {past.length > 0 && <Section title="Past" memberships={past} past />}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="max-w-full overflow-x-auto">
+              <ViewTabs value={tab} onChange={pickTab}
+                options={TABS.map((t) => ({ value: t.key, label: t.label, badge: <span className="tabular-nums opacity-70">{counts[t.key]}</span> }))} />
+            </div>
+            <div className="w-full sm:w-64"><SearchInput pill value={tc.query} onChange={tc.setQuery} placeholder="Search organizations" className="w-full" /></div>
+          </div>
+          {tc.total === 0 ? (
+            <EmptyState icon={<Landmark size={22} />}
+              title={tc.query.trim() ? 'No organizations match' : EMPTY_TAB[tab]}
+              description={tc.query.trim() ? 'Try another name or city, or look in another tab.' : undefined} />
+          ) : (
+            <>
+              <OrgGrid memberships={tc.view} past={tab === 'past'} />
+              <PillPagination page={tc.page} pageCount={tc.pageCount} total={tc.total} pageSize={tc.pageSize} onPage={tc.setPage} noun="organization" />
+            </>
+          )}
         </>
       )}
 
@@ -178,7 +221,13 @@ function PendingSection({ memberships }: { memberships: OrgMembership[] }) {
   );
 }
 
-function Section({ title, memberships, past = false }: { title: string; memberships: OrgMembership[]; past?: boolean }) {
+const EMPTY_TAB: Record<TabKey, string> = {
+  current: 'No current organizations',
+  past: "You haven't left any organizations",
+  archived: 'No archived organizations',
+};
+
+function OrgGrid({ memberships, past = false }: { memberships: OrgMembership[]; past?: boolean }) {
   const ws = useWorkspace();
   const { pathname } = useLocation();
 
@@ -186,11 +235,8 @@ function Section({ title, memberships, past = false }: { title: string; membersh
   // so the sidebar and the page agree on where you are.
   const open = (orgId: string) => ws.enter(orgId, `/organizations/${orgId}/overview`, pathname);
 
-  if (memberships.length === 0) return null;
   return (
-    <section>
-      <SectionTitle title={title} count={memberships.length} />
-      <div className="grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">
+    <div className="grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">
         {memberships.map((m) => {
           const canManage = ADMIN_ROLES.includes(m.role);
           // Only owners and admins still see an archived organisation - it is theirs to retrieve.
@@ -217,7 +263,6 @@ function Section({ title, memberships, past = false }: { title: string; membersh
               )} />
           );
         })}
-      </div>
-    </section>
+    </div>
   );
 }

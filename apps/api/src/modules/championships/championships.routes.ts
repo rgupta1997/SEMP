@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { applyTemplateSchema, bulkAssignOfficialsSchema, type ChampionshipStatus, citiesLabel, createChampionshipSchema, normaliseCities, entrantLabel, entrantLabelPlural, type EntryLevel, isIntraLevel, isStatusRollback, saveTemplateSchema, unitLabels, updateChampionshipSchema, updateChampionshipStatusSchema } from '@semp/shared';
+import { applyTemplateSchema, bulkAssignOfficialsSchema, type ChampionshipStatus, citiesLabel, createChampionshipSchema, normaliseCities, entrantLabel, entrantLabelPlural, type EntryLevel, isIntraLevel, isStatusRollback, SCORING_CLOSED_STATUSES, saveTemplateSchema, unitLabels, updateChampionshipSchema, updateChampionshipStatusSchema } from '@semp/shared';
 import type { Prisma } from '../../infra/prisma.js';
 import { asyncHandler } from '../../http/middleware/error.js';
 import { validateBody } from '../../http/middleware/validate.js';
@@ -14,6 +14,7 @@ import { signShareToken } from '../public/share-token.js';
 import { listChampionshipFixtures } from './fixtures-list.js';
 import { autoLockDueFixtures } from '../fixtures/lock.service.js';
 import { managedChampionshipIds } from './manage-access.js';
+import { checkEventAddress } from './address-check.js';
 import { applyChampionshipTemplate } from './apply-template.js';
 import { captureShape, saveTemplate } from './templates.service.js';
 import { findUserByPhone } from '../iam/users.helpers.js';
@@ -269,6 +270,15 @@ export function makeEventsRouter(prisma: Prisma): Router {
     res.json(championships
       .filter((c) => !c.archived_at || roles.get(c.id)?.has('organiser'))
       .map((c) => ({ ...withSports(c), my_roles: [...(roles.get(c.id) ?? [])] })));
+  }));
+
+  // Live check for the create flow's name question. Declared before /:id so the path isn't read as an id.
+  router.get('/address-check', asyncHandler(async (req, res) => {
+    const str = (v: unknown) => (typeof v === 'string' ? v : '');
+    res.json(await checkEventAddress(prisma, {
+      slug: str(req.query.slug), name: str(req.query.name), userId: req.user!.id,
+      excludeId: /^[0-9a-f-]{36}$/i.test(str(req.query.exclude)) ? str(req.query.exclude) : undefined,
+    }));
   }));
 
   // GET single championship. A private one 404s for outsiders (same as not existing,
@@ -699,6 +709,15 @@ export function makeEventsRouter(prisma: Prisma): Router {
     const championship = await prisma.championships.findUnique({ where: { id: req.params.id } });
     if (!championship) throw new NotFoundError('Championship');
     assertChampionshipTransition(championship.status as ChampionshipStatus, req.body.status as ChampionshipStatus);
+    // Closing scoring mid-match would cut the scorer off, so wait until no match is live.
+    if (SCORING_CLOSED_STATUSES.includes(req.body.status) && !SCORING_CLOSED_STATUSES.includes(championship.status as ChampionshipStatus)) {
+      const live = await prisma.fixtures.count({
+        where: { status: 'live', tournament_disciplines: { tournament_sports: { tournaments: { championship_id: championship.id } } } },
+      });
+      if (live > 0) {
+        throw new BusinessRuleError(`${live === 1 ? '1 match is' : `${live} matches are`} being scored right now. Wait for ${live === 1 ? 'it' : 'them'} to finish before moving the event back.`);
+      }
+    }
     // Reopening a finished event makes it count against "events at once" again.
     if (championship.status === 'completed' && req.body.status !== 'completed'
         && championship.host_organization_id && !req.user!.isSuperAdmin) {
