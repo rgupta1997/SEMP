@@ -15,6 +15,13 @@ export interface PickOption {
   disabled?: boolean;
 }
 
+/** Field-like trigger shared by PickList and other popover fields (date pickers). */
+export const PICK_TRIGGER = 'flex h-10 w-full min-w-0 items-center gap-2 rounded-lg border bg-white px-3 text-left text-sm shadow-sm transition disabled:cursor-not-allowed disabled:bg-slate-50 disabled:opacity-60 dark:disabled:bg-slate-800/50 focus:outline-none focus-visible:border-brand-500 focus-visible:ring-[3px] focus-visible:ring-brand-500/20 dark:bg-slate-800';
+export const PICK_TRIGGER_OPEN = 'border-brand-500 ring-[3px] ring-brand-500/20';
+export const PICK_TRIGGER_IDLE = 'border-slate-200 hover:border-brand-300 dark:border-slate-700 dark:hover:border-brand-500/50';
+/** The floating card a PickList (or date picker) opens. */
+export const PICK_POPOVER = 'animate-dropdown fixed z-popover overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900';
+
 /** Show a search box once the list is this long. */
 const SEARCH_FROM = 8;
 
@@ -101,8 +108,7 @@ export function PickList({ value, onChange, options, placeholder = 'Choose…', 
       <button ref={btn} type="button" aria-haspopup="listbox" aria-expanded={open} aria-label={ariaLabel} disabled={disabled} title={title}
         onClick={() => (open ? close() : setOpen(true))}
         onKeyDown={(e) => { if (!open && (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setOpen(true); } }}
-        className={cn('flex h-10 w-full min-w-0 items-center gap-2 rounded-lg border bg-white px-3 text-left text-sm shadow-sm transition disabled:cursor-not-allowed disabled:bg-slate-50 disabled:opacity-60 dark:disabled:bg-slate-800/50 focus:outline-none focus-visible:border-brand-500 focus-visible:ring-[3px] focus-visible:ring-brand-500/20 dark:bg-slate-800',
-          open ? 'border-brand-500 ring-[3px] ring-brand-500/20' : 'border-slate-200 hover:border-brand-300 dark:border-slate-700 dark:hover:border-brand-500/50', className)}>
+        className={cn(PICK_TRIGGER, open ? PICK_TRIGGER_OPEN : PICK_TRIGGER_IDLE, className)}>
         {selected?.icon && <span className="grid shrink-0 place-items-center" aria-hidden>{selected.icon}</span>}
         <span className={cn('min-w-0 flex-1 truncate', selected ? 'font-medium text-slate-800 dark:text-slate-100' : 'text-slate-400')}>
           {selected ? (selected.group ? `${selected.group} · ${selected.label}` : selected.label) : placeholder}
@@ -111,7 +117,7 @@ export function PickList({ value, onChange, options, placeholder = 'Choose…', 
       </button>
 
       {open && pos && createPortal(
-          <div ref={pop} className="animate-dropdown fixed z-popover flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl dark:border-slate-700 dark:bg-slate-900"
+          <div ref={pop} className={cn(PICK_POPOVER, 'flex flex-col')}
             style={{ left: pos.left, width: pos.width, top: pos.top, bottom: pos.bottom, maxHeight: pos.maxH }}>
             {searchable && (
               <div className="flex items-center gap-2 border-b border-slate-100 px-3 dark:border-slate-800">

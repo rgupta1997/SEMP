@@ -62,6 +62,7 @@ import { makeEventSetupRouter } from '../modules/event-setup/event-setup.routes.
 import { makeAwardTypesAdminRouter } from '../modules/awards/award-types.admin.routes.js';
 import { makeChampionshipAwardsRouter } from '../modules/awards/championship-awards.routes.js';
 import { makePlatformSettingsRouter } from '../modules/platform/platform-settings.routes.js';
+import { makeGrowthRouter } from '../modules/platform/growth.routes.js';
 import { makeEventPhotosRouter } from '../modules/event-photos/event-photos.routes.js';
 import { blockDrawWritesToArchived, blockFixtureWritesToArchived, blockWritesToArchived } from '../modules/championships/championship-archive.service.js';
 import { blockOrgWritesWhenArchived, blockTeamWritesWhenArchived } from '../modules/iam/organization-archive.service.js';
@@ -176,6 +177,8 @@ export function buildApp(prisma: Prisma) {
 
   // ----- Platform switches (plan enforcement) - super-admin only, guards inside -----
   api.use('/platform/settings', makePlatformSettingsRouter(prisma));
+  // ----- EOS growth dashboard (monthly figures, targets, milestones) - super-admin only, guard inside -----
+  api.use('/platform/growth', makeGrowthRouter(prisma));
   // ----- Plans, prices, features, add-ons, coupons; set any org/user/event's plan - super-admin only -----
   api.use('/platform/billing', makePlansAdminRouter(prisma));
 
