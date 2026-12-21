@@ -1,6 +1,6 @@
 -- Link organisations, players and venues to a city in geo_cities.
 --
--- STATUS: NOT APPLIED. Written 2026-12-20. RDS twin: infra/rds-migrations/043_geo_city_links.sql.
+-- STATUS: NOT APPLIED. Written 2026-12-20. RDS twin: infra/rds-migrations/042_geo_city_links.sql.
 -- Needs 20261220000000_geo_cities first. The text columns (city, state, country) stay as
 -- the display copy the app fills from the picked city. Event host cities follow their
 -- venues, so venues.city_id covers events too. Additive only. Idempotent.

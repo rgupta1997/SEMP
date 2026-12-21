@@ -1,7 +1,7 @@
 -- City list - the RDS twin of supabase/migrations/20261220000000_geo_cities.sql.
 --
--- STATUS: NOT APPLIED. Written 2026-12-20. Numbered 042 because 041 is taken by the
--- growth dashboard (branch super-admin-monthly-dashbaord).
+-- STATUS: NOT APPLIED. Written 2026-12-20. Goes to main before the growth dashboard,
+-- whose migration is renumbered to 043.
 --
 -- Countries, states, cities and their other names from GeoNames (geonames.org, CC BY 4.0),
 -- loaded by apps/api/scripts/import-geonames.ts. Additive only. Idempotent.

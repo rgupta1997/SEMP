@@ -2157,7 +2157,7 @@ model payment_orders {
 }
 
 /// City list from GeoNames (geonames.org, CC BY 4.0), loaded by scripts/import-geonames.ts.
-/// The lowercase starts-with search indexes exist in the SQL migration only (042_geo_cities).
+/// The lowercase starts-with search indexes exist in the SQL migration only (041_geo_cities).
 model geo_countries {
   code       String       @id @db.Char(2)
   name       String       @db.VarChar(100)

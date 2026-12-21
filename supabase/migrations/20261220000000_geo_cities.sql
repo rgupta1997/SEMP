@@ -1,7 +1,7 @@
 -- City list for searchable city fields: countries, states, cities and their other names,
 -- loaded from GeoNames (geonames.org, CC BY 4.0) by apps/api/scripts/import-geonames.ts.
 --
--- STATUS: NOT APPLIED. Written 2026-12-20. RDS twin: infra/rds-migrations/042_geo_cities.sql.
+-- STATUS: NOT APPLIED. Written 2026-12-20. RDS twin: infra/rds-migrations/041_geo_cities.sql.
 -- Additive only: nothing that exists is changed. Linking organizations, users, venues and
 -- championships to cities comes in a later migration. Idempotent.
 

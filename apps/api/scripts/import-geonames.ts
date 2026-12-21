@@ -6,7 +6,7 @@
  *   npx tsx scripts/import-geonames.ts apply --force   # write even if a known-city check failed
  *   --dir <path>   use files already downloaded there   --fresh   download again
  *
- * Needs migration 042_geo_cities (Supabase 20261220000000_geo_cities) applied first.
+ * Needs migration 041_geo_cities (Supabase 20261220000000_geo_cities) applied first.
  * Clean-up rules and the known-city list live in packages/shared/src/geo.ts.
  * Safe to re-run: rows are keyed by GeoNames id. A re-import never un-hides a city, never
  * touches manual rows or aliases, and never deletes a city that left the file (it reports it).
@@ -165,7 +165,7 @@ async function main() {
   const prisma = new PrismaClient();
   try {
     const [{ ok }] = await prisma.$queryRaw<Array<{ ok: boolean }>>`select to_regclass('public.geo_cities') is not null as ok`;
-    if (!ok) throw new Error('geo_cities does not exist: apply migration 042_geo_cities first');
+    if (!ok) throw new Error('geo_cities does not exist: apply migration 041_geo_cities first');
 
     const usedCountries = [...new Set(rows.map((r) => r.countryCode))].map((code) => ({ code, name: countries.get(code)! }));
     for (let i = 0; i < usedCountries.length; i += BATCH) {

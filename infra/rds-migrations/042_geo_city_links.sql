@@ -1,7 +1,7 @@
 -- Link organisations, players and venues to a city - the RDS twin of
 -- supabase/migrations/20261220010000_geo_city_links.sql.
 --
--- STATUS: NOT APPLIED. Written 2026-12-20. Needs 042_geo_cities first. The text columns
+-- STATUS: NOT APPLIED. Written 2026-12-20. Needs 041_geo_cities first. The text columns
 -- (city, state, country) stay as the display copy the app fills from the picked city.
 -- Event host cities follow their venues, so venues.city_id covers events too. Idempotent.
 
