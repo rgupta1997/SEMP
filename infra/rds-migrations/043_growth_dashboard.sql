@@ -1,7 +1,7 @@
 -- EOS growth dashboard - the RDS twin of
 -- supabase/migrations/20261217000000_growth_dashboard.sql.
 --
--- STATUS: NOT APPLIED. Written 2026-12-17.
+-- STATUS: NOT APPLIED. Written 2026-12-17. Numbered 043: 041/042 are the city tables, merged first.
 --
 -- Month-end figures, one target per metric, and dated milestones (super admin only).
 -- Keys come from packages/shared/src/growth.ts. Idempotent.

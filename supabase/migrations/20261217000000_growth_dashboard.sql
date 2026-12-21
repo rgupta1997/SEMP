@@ -1,7 +1,7 @@
 -- EOS growth dashboard (super admin only): month-end figures, one target per metric,
 -- and dated milestones. Rates are computed by the app from the raw figures, never stored.
 --
--- STATUS: NOT APPLIED. Written 2026-12-17. RDS twin: infra/rds-migrations/041_growth_dashboard.sql.
+-- STATUS: NOT APPLIED. Written 2026-12-17. RDS twin: infra/rds-migrations/043_growth_dashboard.sql.
 -- Figure, metric and status keys come from packages/shared/src/growth.ts. Idempotent.
 
 -- One row per month. A null figure means "not entered": the app carries the previous month forward.
