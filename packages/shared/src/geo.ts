@@ -295,3 +295,14 @@ export const GEO_POPULAR_CITIES: readonly GeoCityOption[] = [
   indian(1264733, 'Lucknow', 'Uttar Pradesh'), indian(1273874, 'Kochi', 'Kerala'), indian(1274746, 'Chandigarh', 'Chandigarh'),
   indian(1269743, 'Indore', 'Madhya Pradesh'), indian(1275817, 'Bhubaneswar', 'Odisha'), indian(1271476, 'Guwahati', 'Assam'),
 ];
+
+/** The import refuses to write if a popular city's id is gone or now reads differently. */
+export function checkGeoPopularCities(cities: readonly { id: number; name: string; stateName: string | null; countryCode: string }[], popular = GEO_POPULAR_CITIES): string[] {
+  const byId = new Map(cities.map((c) => [c.id, c]));
+  return popular.flatMap((p) => {
+    const c = byId.get(p.id);
+    if (!c) return [`popular "${p.name}" (${p.id}) is not in the list`];
+    return c.name === p.name && c.stateName === p.state && c.countryCode === p.country_code ? []
+      : [`popular "${p.name}, ${p.state}" (${p.id}) now reads "${c.name}, ${c.stateName ?? '?'}"`];
+  });
+}

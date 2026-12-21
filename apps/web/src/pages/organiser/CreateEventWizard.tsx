@@ -82,6 +82,8 @@ export function CreateEventWizard() {
   const [scopeUnitId, setScopeUnitId] = useState('');
   const [hostParticipates, setHostParticipates] = useState(true);
   const [visibility, setVisibility] = useState<'public' | 'private'>('public');
+  // A new host may have no campuses or departments, so "who competes" starts over.
+  const pickHost = (id: string) => { if (id === hostOrgId) return; setHostOrgId(id); setEntryLevel('organization'); setScopeUnitId(''); };
   const { data: hostEnt } = useApi<{ org: { capabilities: string[] } }>(resolvedHostId ? `/me/entitlements?organizationId=${resolvedHostId}` : null);
   const hostGranted = hostEnt?.org.capabilities;
   const { units, labels, campuses, isLoading: unitsLoading } = useOrgUnits(resolvedHostId || null);
@@ -155,9 +157,9 @@ export function CreateEventWizard() {
       body: (
         <div>
           <div className="grid gap-2 sm:grid-cols-2" data-qa="host-cards">
-            <ChoiceCard compact selected={!hostOrgId} onClick={() => { setHostOrgId(''); setEntryLevel('organization'); }} icon={<User size={17} />} title="Just me" body="In my own name" />
+            <ChoiceCard compact selected={!hostOrgId} onClick={() => pickHost('')} icon={<User size={17} />} title="Just me" body="In my own name" />
             {shownHosts.map((o) => (
-              <ChoiceCard key={o.id} compact selected={hostOrgId === o.id} onClick={() => { setHostOrgId(o.id); }} icon={initialsOf(o.name)} title={o.name} />
+              <ChoiceCard key={o.id} compact selected={hostOrgId === o.id} onClick={() => pickHost(o.id)} icon={initialsOf(o.name)} title={o.name} />
             ))}
           </div>
           {hostable.length > shownHosts.length && (

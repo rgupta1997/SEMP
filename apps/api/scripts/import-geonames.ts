@@ -19,7 +19,7 @@ import { join } from 'node:path';
 import { inflateRawSync } from 'node:zlib';
 import { Prisma, PrismaClient } from '@prisma/client';
 import {
-  GEO_HOME_COUNTRY, GEO_KNOWN_CITIES, checkGeoKnownCities, dedupeGeoCities, geoAliasesFor, geoDisplayName, geoDropReason,
+  GEO_HOME_COUNTRY, GEO_KNOWN_CITIES, GEO_POPULAR_CITIES, checkGeoKnownCities, checkGeoPopularCities, dedupeGeoCities, geoAliasesFor, geoDisplayName, geoDropReason,
   geoStateKey, matchIndianState, normaliseGeoText, parseGeoNamesCity, type GeoNamesCity,
 } from '@semp/shared';
 
@@ -132,7 +132,8 @@ async function main() {
     const n = normaliseGeoText(k.q);
     return rows.filter((_, i) => index[i].includes(n));
   });
-  const knownFails = checkGeoKnownCities([...new Set(forCheck)]);
+  // The wizard's popular-city chips send fixed ids, so they must survive every import.
+  const knownFails = [...checkGeoKnownCities([...new Set(forCheck)]), ...checkGeoPopularCities(rows)];
 
   const inHome = rows.filter((r) => r.countryCode === GEO_HOME_COUNTRY).length;
   const report = {
@@ -143,7 +144,7 @@ async function main() {
     merged: merges.length,
     mergesInHomeCountry: merges.filter((m) => m.kept.countryCode === GEO_HOME_COUNTRY)
       .map((m) => `${m.kept.name} (${m.kept.id}, pop ${m.kept.population}) <- ${m.dropped.id} pop ${m.dropped.population}, ${m.km} km`),
-    indianStateMap, unmatchedIndianStates, knownChecked: GEO_KNOWN_CITIES.length, knownFails,
+    indianStateMap, unmatchedIndianStates, knownChecked: GEO_KNOWN_CITIES.length, popularChecked: GEO_POPULAR_CITIES.length, knownFails,
   };
   writeFileSync(join(dir, 'report.json'), JSON.stringify(report, null, 2));
 
@@ -154,12 +155,12 @@ async function main() {
   console.log('kept by feature code:', keptByCode);
   console.log(`aliases ${aliasCount}; merged duplicates ${merges.length} (${report.mergesInHomeCountry.length} in ${GEO_HOME_COUNTRY})`);
   console.log(`Indian states unmatched: ${unmatchedIndianStates.length ? unmatchedIndianStates.join('; ') : 'none'}`);
-  console.log(`known cities: ${GEO_KNOWN_CITIES.length - knownFails.length}/${GEO_KNOWN_CITIES.length} pass`);
+  console.log(`known + popular cities: ${knownFails.length ? `${knownFails.length} failed` : `all ${GEO_KNOWN_CITIES.length + GEO_POPULAR_CITIES.length} pass`}`);
   knownFails.forEach((f) => console.log(`  FAIL ${f}`));
   console.log(`report: ${join(dir, 'report.json')}`);
 
   if (!apply) { console.log('\nDry run: nothing written. Add "apply" to write.'); return; }
-  if (knownFails.length && !force) { console.error('\nKnown-city checks failed; not writing. Fix the rules, or pass --force.'); process.exit(1); }
+  if (knownFails.length && !force) { console.error('\nKnown- or popular-city checks failed; not writing. Fix the rules, or pass --force.'); process.exit(1); }
 
   // ---- Write ----
   const prisma = new PrismaClient();

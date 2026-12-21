@@ -325,6 +325,8 @@ function EditProfileModal({ id, onClose, onSaved }: { id: Identity; onClose: () 
   const [dob, setDob] = useState(id.personal.date_of_birth ?? '');
   // Picked from the city list; the server sets the state from it.
   const [city, setCity] = useState<CityValue | null>(cityValueOf(id.personal.city, id.personal.city_id));
+  // No city to start with: saving must not send a clear, which would also wipe the saved state.
+  const hadCity = !!(id.personal.city || id.personal.city_id);
   const [busy, setBusy] = useState(false);
   const { data: sportsList } = useApi<Array<{ id: string; name: string }>>('/sports');
   const iconOf = useSportIcon();
@@ -381,8 +383,8 @@ function EditProfileModal({ id, onClose, onSaved }: { id: Identity; onClose: () 
         jersey_number: jerseyNumber,
         gender: gender || null,
         date_of_birth: dob || null,
-        // A picked city sets city and state; cleared clears both; an old typed city is left alone.
-        ...(city?.id ? { city_id: city.id } : !city ? { city_id: null } : {}),
+        // A picked city sets city and state; clearing one that was there clears both; otherwise untouched.
+        ...(city?.id ? { city_id: city.id } : !city && hadCity ? { city_id: null } : {}),
         ...(trimmedHandle ? { handle: trimmedHandle } : {}),
       });
       onSaved();

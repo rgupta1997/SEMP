@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  checkGeoPopularCities,
   checkGeoKnownCities, cleanGeoAliases, dedupeGeoCities, geoAliasesFor, geoDisplayName, geoDropReason, geoMatchTier, matchIndianState,
   normaliseGeoText, parseGeoNamesCity, rankGeoCities, type GeoNamesCity,
 } from './geo.js';
@@ -127,5 +128,17 @@ describe('ranking', () => {
   });
   it('normalises accents and case', () => {
     expect(normaliseGeoText('  São   Paulo ')).toBe('sao paulo');
+  });
+});
+
+describe('checkGeoPopularCities', () => {
+  const row = (id: number, name: string, stateName: string | null, countryCode = 'IN') => ({ id, name, stateName, countryCode });
+  const popular = [{ id: 1, name: 'Pune', state: 'Maharashtra', country_code: 'IN', country: 'India' }];
+  it('passes when the id is there and reads the same', () => {
+    expect(checkGeoPopularCities([row(1, 'Pune', 'Maharashtra')], popular)).toEqual([]);
+  });
+  it('fails when the id is gone or reads differently', () => {
+    expect(checkGeoPopularCities([], popular)[0]).toMatch(/not in the list/);
+    expect(checkGeoPopularCities([row(1, 'Poona', 'Maharashtra')], popular)[0]).toMatch(/now reads "Poona/);
   });
 });
