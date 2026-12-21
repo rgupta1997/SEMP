@@ -1,14 +1,15 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import {
-  GENDERS, INDIAN_STATES, JERSEY_NUMBER_MAX, JERSEY_NUMBER_MIN, PROFILE_AGE_MAX, PROFILE_AGE_MIN, PROFILE_CITY_MAX,
+  GENDERS, GEO_HOME_COUNTRY, INDIAN_STATES, JERSEY_NUMBER_MAX, JERSEY_NUMBER_MIN, PROFILE_AGE_MAX, PROFILE_AGE_MIN, PROFILE_CITY_MAX,
   SELF_PROFILE_CONSENT_VERSION, isProfileDob,
 } from '@semp/shared';
-import type { Prisma } from '../../infra/prisma.js';
+import type { Db, Prisma } from '../../infra/prisma.js';
 import { asyncHandler } from '../../http/middleware/error.js';
 import { validateBody } from '../../http/middleware/validate.js';
 import { ConflictError, NotFoundError } from '../../shared/errors.js';
 import { equalsIgnoreCase } from '../../shared/exact-ci.js';
+import { resolveGeoCity } from '../geo/geo.service.js';
 
 // The sports profile: identity, the controlled half, and the privacy choices.
 //
@@ -33,7 +34,18 @@ const updateProfileSchema = z.object({
   date_of_birth: z.string().refine((d) => isProfileDob(d), `Enter a real date giving an age of ${PROFILE_AGE_MIN} to ${PROFILE_AGE_MAX}`).nullable().optional(),
   city: z.string().trim().max(PROFILE_CITY_MAX).nullable().optional(),
   state: z.enum(INDIAN_STATES).nullable().optional(),
+  // The picked city: sets city and state from it (state only for an Indian city). null clears all three.
+  city_id: z.number().int().positive().nullable().optional(),
 });
+
+/** A picked city sets the player's city and, for an Indian city, the state; null clears them. */
+async function profileCityFields(db: Db, cityId: number | null | undefined) {
+  if (cityId === undefined) return {};
+  if (cityId === null) return { city_id: null, city: null, state: null };
+  const c = await resolveGeoCity(db, cityId);
+  const state = c.country_code === GEO_HOME_COUNTRY && (INDIAN_STATES as readonly string[]).includes(c.state ?? '') ? c.state : null;
+  return { city_id: c.id, city: c.name.slice(0, PROFILE_CITY_MAX), state };
+}
 
 const updatePrivacySchema = z.object({
   public_profile: z.boolean().optional(),
@@ -61,7 +73,7 @@ export function makeProfileRouter(prisma: Prisma): Router {
           id: true, name: true, email: true, phone: true, avatar_url: true,
           sportagon_id: true, handle: true, tagline: true, preferred_sports: true, jersey_number: true,
           officiates: true, email_verified_at: true, phone_verified_at: true,
-          gender: true, date_of_birth: true, city: true, state: true,
+          gender: true, date_of_birth: true, city: true, city_id: true, state: true,
         },
       }),
       prisma.profile_privacy.findUnique({ where: { user_id: userId } }),
@@ -93,6 +105,7 @@ export function makeProfileRouter(prisma: Prisma): Router {
         gender: user.gender,
         date_of_birth: user.date_of_birth ? user.date_of_birth.toISOString().slice(0, 10) : null,
         city: user.city,
+        city_id: user.city_id,
         state: user.state,
       },
 
@@ -151,8 +164,9 @@ export function makeProfileRouter(prisma: Prisma): Router {
         ...(body.jersey_number !== undefined ? { jersey_number: body.jersey_number } : {}),
         ...(body.gender !== undefined ? { gender: body.gender } : {}),
         ...(body.date_of_birth !== undefined ? { date_of_birth: body.date_of_birth ? new Date(`${body.date_of_birth}T00:00:00Z`) : null } : {}),
-        ...(body.city !== undefined ? { city: body.city || null } : {}),
+        ...(body.city !== undefined ? { city: body.city || null, city_id: null } : {}),
         ...(body.state !== undefined ? { state: body.state } : {}),
+        ...(await profileCityFields(prisma, body.city_id)),
         // Demographics are stamped with the terms they were given under.
         ...(body.gender || body.date_of_birth ? { consent_at: new Date(), consent_version: SELF_PROFILE_CONSENT_VERSION } : {}),
       },

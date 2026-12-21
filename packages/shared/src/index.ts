@@ -66,3 +66,4 @@ export * from './undo-trail.js';
 export * from './event-photos.js';
 export * from './event-stats.js';
 export * from './goal-scorers.js';
+export * from './geo.js';

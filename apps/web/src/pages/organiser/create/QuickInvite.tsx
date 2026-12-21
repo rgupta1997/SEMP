@@ -71,30 +71,23 @@ function OrgCards({ eventId, hostOrgId }: { eventId: string; hostOrgId?: string 
 
   return (
     <div className="space-y-4" data-qa="quick-invite">
-      {/* The guest list so far: overlapping badges, so progress is visible at a glance. */}
-      <div className="flex items-center gap-3 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 px-4 py-3 dark:border-slate-700 dark:bg-slate-800/40" data-qa="invited-strip">
-        {invitedList.length ? (
-          <>
-            <div className="flex -space-x-2">
-              {invitedList.slice(0, STACK_SHOWN).map((o) => (
-                <span key={o.id} className="rounded-full ring-2 ring-white dark:ring-slate-900"><TeamAvatar name={o.name} short={o.short_name} /></span>
-              ))}
-              {invitedList.length > STACK_SHOWN && (
-                <span className="grid h-9 w-9 place-items-center rounded-full bg-slate-200 text-[11px] font-bold text-slate-600 ring-2 ring-white dark:bg-slate-700 dark:text-slate-200 dark:ring-slate-900">+{invitedList.length - STACK_SHOWN}</span>
-              )}
-            </div>
-            <div className="min-w-0 text-sm">
-              <div className="font-bold text-slate-900 dark:text-white">{invitedList.length} invited</div>
-              <div className="truncate text-[12px] text-slate-500 dark:text-slate-400">They get a request, confirm, then add their own teams.</div>
-            </div>
-          </>
-        ) : (
-          <>
-            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full border-2 border-dashed border-slate-300 text-slate-400 dark:border-slate-600" aria-hidden><Send size={15} /></span>
-            <div className="text-sm text-slate-500 dark:text-slate-400"><b className="text-slate-700 dark:text-slate-200">No one invited yet.</b> Tap Invite on any organisation below.</div>
-          </>
-        )}
-      </div>
+      {/* The guest list so far: shown once someone is invited, as overlapping badges. */}
+      {invitedList.length > 0 && (
+        <div className="flex items-center gap-3 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 px-4 py-3 dark:border-slate-700 dark:bg-slate-800/40" data-qa="invited-strip">
+          <div className="flex -space-x-2">
+            {invitedList.slice(0, STACK_SHOWN).map((o) => (
+              <span key={o.id} className="rounded-full ring-2 ring-white dark:ring-slate-900"><TeamAvatar name={o.name} short={o.short_name} /></span>
+            ))}
+            {invitedList.length > STACK_SHOWN && (
+              <span className="grid h-9 w-9 place-items-center rounded-full bg-slate-200 text-[11px] font-bold text-slate-600 ring-2 ring-white dark:bg-slate-700 dark:text-slate-200 dark:ring-slate-900">+{invitedList.length - STACK_SHOWN}</span>
+            )}
+          </div>
+          <div className="min-w-0 text-sm">
+            <div className="font-bold text-slate-900 dark:text-white">{invitedList.length} invited</div>
+            <div className="truncate text-[12px] text-slate-500 dark:text-slate-400">They get a request, confirm, then add their own teams.</div>
+          </div>
+        </div>
+      )}
 
       <QnaInput icon={<Search size={18} />} value={query} onChange={(e) => { setQuery(e.target.value); setLimit(PAGE); }} placeholder="Search by name, short name or city" type="search" />
 

@@ -10,7 +10,7 @@ type Tone = 'done' | 'todo' | 'optional';
 
 /** The last step: what is set, what is missing and where to fix it. Nothing here blocks saving a draft. */
 export function ReviewStep({ eventId, name, basics, who, onGo }: {
-  eventId: string; name: string; basics: string; who: string; onGo: (target: 'about' | 'sports' | 'invite') => void;
+  eventId: string; name: string; basics: string; who: string; onGo: (target: 'about' | 'sports' | 'setup' | 'invite') => void;
 }) {
   const { rows } = useEventSports(eventId);
   const { data: invites = [] } = useApi<any[]>(`/championships/${eventId}/invitations`);
@@ -32,7 +32,7 @@ export function ReviewStep({ eventId, name, basics, who, onGo }: {
               No category yet: {empty.map((r) => r.sport.name).join(', ')}. You can add them later in Setup.
             </span>
           )}
-          onFix={() => onGo('sports')} fix={!rows.length ? 'Add sports' : empty.length ? 'Add categories' : 'Edit'}
+          onFix={() => onGo(rows.length ? 'setup' : 'sports')} fix={!rows.length ? 'Add sports' : empty.length ? 'Add categories' : 'Edit'}
         />
         <Item tone={invites.length ? 'done' : 'optional'} title="Invitations"
           detail={invites.length ? `${invites.length} sent` : 'None yet. Optional: you can invite later from the event.'}

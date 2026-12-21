@@ -44,17 +44,16 @@ export function useEventSports(eventId: string | null) {
 
 export const drawLabel = (d: any) => d.disciplines?.name ?? WHOLE_SPORT;
 
-export function SportsStep({ eventId }: { eventId: string }) {
+/**
+ * The event's picked sports and the background saves that add or remove them. Held by the
+ * wizard so a sport still saving when you move on keeps showing on the next step.
+ */
+export function useSportPicker(eventId: string | null) {
   const qc = useQueryClient();
   const { tid, tsportsPath, drawsPath, rows, sports, isLoading } = useEventSports(eventId);
-  const { data: templates = [] } = useApi<ChampionshipTemplate[]>('/championship-templates');
-  const { data: formatsRaw = [] } = useApi<any[]>('/tournament-formats');
+  const { data: formatsRaw = [] } = useApi<any[]>(eventId ? '/tournament-formats' : null);
   const plan = useEventPlan(eventId);
   const formats = formatsRaw.map((f) => ({ ...f, locked: !plan.formatAllowed(f.name) }));
-  const [query, setQuery] = useState('');
-  const [showAll, setShowAll] = useState(false);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [showTemplates, setShowTemplates] = useState(false);
 
   const refresh = () => Promise.all([tsportsPath, drawsPath, `/championships/${eventId}/template-shape`].filter(Boolean)
     .map((k) => qc.invalidateQueries({ queryKey: [k] })));
@@ -94,6 +93,22 @@ export function SportsStep({ eventId }: { eventId: string }) {
     sportToggle.toggle(sport.id);
   };
 
+  // Rows follow the tiles: a removed sport hides now, a new one shows a placeholder until it loads.
+  const shownRows = rows.filter((r) => sportToggle.isOn(r.ts.sport_id));
+  const arriving = sports.filter((s) => !added.has(s.id) && sportToggle.isOn(s.id)).sort((a, b) => a.name.localeCompare(b.name));
+  return { eventId, rows, sports, formats, isLoading, refresh, isOn: sportToggle.isOn, toggleSport, shownRows, arriving, count: shownRows.length + arriving.length };
+}
+export type SportPicker = ReturnType<typeof useSportPicker>;
+
+/** Step: which sports. How each is played is the next step (SportsSetupStep). */
+export function SportsStep({ picker }: { picker: SportPicker }) {
+  const { eventId, rows, sports, isLoading, refresh, isOn, toggleSport } = picker;
+  const { data: templates = [] } = useApi<ChampionshipTemplate[]>('/championship-templates');
+  const [query, setQuery] = useState('');
+  const [showAll, setShowAll] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [showTemplates, setShowTemplates] = useState(false);
+
   const applyTemplate = async (t: ChampionshipTemplate) => {
     if (rows.length && !(await confirmDialog({
       title: `Use "${t.name}"?`, message: 'Its sports and categories are added to the ones you already picked.', confirmLabel: 'Add them',
@@ -112,12 +127,8 @@ export function SportsStep({ eventId }: { eventId: string }) {
     .sort((a, b) => a.name.localeCompare(b.name));
   // Collapsed: popular plus picked. A search or "Show all" lists everything that matches.
   const short = !query.trim() && !showAll && sports.length > SEARCH_FROM;
-  const tiles = short ? shown.filter((s) => isPopular(s.name) || sportToggle.isOn(s.id)) : shown;
+  const tiles = short ? shown.filter((s) => isPopular(s.name) || isOn(s.id)) : shown;
   const hiddenCount = shown.length - tiles.length;
-  // Rows follow the tiles: a removed sport hides now, a new one shows a placeholder until it loads.
-  const shownRows = rows.filter((r) => sportToggle.isOn(r.ts.sport_id));
-  const arriving = sports.filter((s) => !added.has(s.id) && sportToggle.isOn(s.id)).sort((a, b) => a.name.localeCompare(b.name));
-  const setupCount = shownRows.length + arriving.length;
 
   return (
     <div>
@@ -165,7 +176,7 @@ export function SportsStep({ eventId }: { eventId: string }) {
       {/* Phones: three small stacked tiles a row; wider screens: compact rows of five. */}
       <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-4 md:grid-cols-5" data-qa="sport-tiles">
         {tiles.map((s) => {
-          const on = sportToggle.isOn(s.id);
+          const on = isOn(s.id);
           return (
             <button key={s.id} type="button" onClick={() => toggleSport(s)} aria-pressed={on} aria-label={s.name}
               className={cn('relative flex min-w-0 flex-col items-center gap-1 rounded-lg border px-1 py-2 text-center text-[12px] font-semibold leading-tight transition sm:flex-row sm:gap-1.5 sm:px-2 sm:py-1.5 sm:text-left sm:text-[13px]',
@@ -187,28 +198,33 @@ export function SportsStep({ eventId }: { eventId: string }) {
         <button type="button" onClick={() => setShowAll(false)} className="mt-2 w-full py-1.5 text-[13px] font-semibold text-slate-500 hover:text-brand-700">Show fewer</button>
       )}
       {query.trim() && !tiles.length && <p className="mt-2 text-sm text-slate-500">No sport matches "{query.trim()}".</p>}
-
-      {/* Each picked sport is set up right here: format and categories, nothing else. */}
-      {setupCount > 0 && (
-        <div className="mt-6">
-          <h2 className="flex flex-wrap items-center gap-2 text-[15px] font-bold text-slate-900 dark:text-white">
-            Set up {setupCount === 1 ? 'your sport' : `your ${setupCount} sports`}
-            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-400">Optional now</span>
-          </h2>
-          <p className="mt-0.5 text-[13px] text-slate-500 dark:text-slate-400">How each one is played and who plays in it. Skip it if you're not sure yet: you can do all of this later in Setup, along with pools, schedule and scoring.</p>
-          <ul className="mt-3 space-y-3" data-qa="sport-categories">
-            {shownRows.map((r) => <SportSetup key={r.ts.id} row={r} eventId={eventId} formats={formats} onChanged={refresh} onRemove={() => toggleSport(r.sport)} />)}
-            {arriving.map((s) => (
-              <li key={s.id} className="flex items-center gap-2 rounded-xl border border-dashed border-slate-200 p-4 text-sm text-slate-500 dark:border-slate-700" data-qa="sport-row-pending">
-                <span className="text-xl leading-none" aria-hidden>{s.icon || '🏅'}</span>
-                <span className="font-bold text-slate-900 dark:text-white">{s.name}</span>
-                <span className="ml-auto inline-flex items-center gap-1.5 text-xs"><Loader2 size={13} className="animate-spin" aria-hidden />Adding</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
     </div>
+  );
+}
+
+/** Step: how each picked sport is played (format) and who plays (categories). Optional. */
+export function SportsSetupStep({ picker, onAddSports }: { picker: SportPicker; onAddSports: () => void }) {
+  const { eventId, formats, refresh, toggleSport, shownRows, arriving, count, isLoading } = picker;
+  if (isLoading || !eventId) return <Spinner />;
+  if (!count) {
+    return (
+      <div className="rounded-xl border border-dashed border-slate-300 p-6 text-center text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400" data-qa="setup-no-sports">
+        No sports picked yet.{' '}
+        <button type="button" onClick={onAddSports} className="font-semibold text-brand-700 hover:underline dark:text-brand-300">Pick sports first</button>, or continue and add them later.
+      </div>
+    );
+  }
+  return (
+    <ul className="space-y-3" data-qa="sport-categories">
+      {shownRows.map((r) => <SportSetup key={r.ts.id} row={r} eventId={eventId} formats={formats} onChanged={refresh} onRemove={() => toggleSport(r.sport)} />)}
+      {arriving.map((s) => (
+        <li key={s.id} className="flex items-center gap-2 rounded-xl border border-dashed border-slate-200 p-4 text-sm text-slate-500 dark:border-slate-700" data-qa="sport-row-pending">
+          <span className="text-xl leading-none" aria-hidden>{s.icon || '🏅'}</span>
+          <span className="font-bold text-slate-900 dark:text-white">{s.name}</span>
+          <span className="ml-auto inline-flex items-center gap-1.5 text-xs"><Loader2 size={13} className="animate-spin" aria-hidden />Adding</span>
+        </li>
+      ))}
+    </ul>
   );
 }
 

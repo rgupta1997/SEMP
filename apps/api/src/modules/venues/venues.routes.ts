@@ -10,6 +10,7 @@ import { asyncHandler } from '../../http/middleware/error.js';
 import { validateBody } from '../../http/middleware/validate.js';
 import { ConflictError } from '../../shared/errors.js';
 import { syncHostCities } from './host-cities.service.js';
+import { applyCityId } from '../geo/geo.service.js';
 
 export function makeVenuesRouter(prisma: Prisma): Router {
   const router = Router();
@@ -26,6 +27,7 @@ export function makeVenuesRouter(prisma: Prisma): Router {
     const created = await prisma.$transaction(async (tx) => {
       const out = [];
       for (const v of req.body.venues) {
+        await applyCityId(tx, v, { country: true });
         out.push(await tx.venues.create({ data: v }));
       }
       return out;
@@ -33,6 +35,11 @@ export function makeVenuesRouter(prisma: Prisma): Router {
     await syncHostCities(prisma, req.body.venues[0].championship_id);
     res.status(201).json({ created: created.length, venues: created });
   }));
+
+  // A picked city names the venue's city and country, before the generic create/update below.
+  const withCity = asyncHandler(async (req, _res, next) => { await applyCityId(prisma, req.body ?? {}, { country: true }); next(); });
+  router.post('/', ...writeGuards, withCity);
+  router.patch('/:id', ...writeGuards, withCity);
 
   // Every venue change re-derives the championship's host cities (host-cities.service).
   router.use(makeCrudRouter(prisma.venues, {

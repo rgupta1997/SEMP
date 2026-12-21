@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Building2, CalendarDays, ChevronDown, ChevronLeft, ClipboardList, Clock, Globe, Landmark, Lock, MapPin, Send, Shirt, Trophy, User, Users } from 'lucide-react';
-import { ENTRY_LEVEL_META, ENTRY_LEVELS, HOST_CITIES_MAX, isIntraLevel, normaliseCities, type EntryLevel } from '@semp/shared';
+import { ENTRY_LEVEL_META, ENTRY_LEVELS, GEO_POPULAR_CITIES, HOST_CITIES_MAX, isIntraLevel, type EntryLevel } from '@semp/shared';
 import { api } from '../../lib/api';
 import { useAuth } from '../../lib/auth';
 import { useApi, useApiMutation } from '../../lib/hooks';
@@ -9,9 +9,9 @@ import { useOrgUnits } from '../../lib/units';
 import { INVITATION_STATUS } from '../../lib/inviteStatus';
 import { useWorkspace } from '../../lib/useWorkspace';
 import { Input, Select, choiceDialog, cn, confirmDialog, toast } from '../../components/ui';
-import { CityChipsInput } from '../../components/CityChipsInput';
+import { CityMultiPicker, type CityValue } from '../../components/CityPicker';
 import { ChoiceCard, EventPreview, IdeaChips, NameFeedback, QnaInput, QuestionCard, WizardProgress, initialsOf, type PreviewRow } from './create/WizardParts';
-import { SportsStep } from './create/SportsStep';
+import { SportsSetupStep, SportsStep, useSportPicker } from './create/SportsStep';
 import { ReviewStep } from './create/ReviewStep';
 import { DateRangeCalendar } from './create/DateRangeCalendar';
 import { AddressLine, useAddressCheck } from './create/AddressCheck';
@@ -27,11 +27,12 @@ const pluralize = (w: string) =>
 const dateText = (iso: string) => (iso ? new Date(`${iso}T00:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 const LEVEL_ICON: Record<EntryLevel, typeof Building2> = { organization: Building2, campus: Landmark, department: Users };
 const STEP = { about: 0, sports: 1, invite: 2, review: 3 } as const;
+// The Sports step asks two questions: which sports, then how each is played.
+type SportsQ = 'pick' | 'setup';
 const HOSTS_PER_PAGE = 6;
 // Starter names offered under an empty name box.
 const NAME_IDEAS = (year: number) => [`Annual Sports Day ${year}`, `Inter-College Cup ${year}`, `Corporate Games ${year}`, `Sports Fest '${String(year).slice(2)}`];
-// Tap-to-add cities on the "where" question; India first.
-const POPULAR_CITIES = ['Mumbai', 'Delhi', 'Bengaluru', 'Kolkata', 'Chennai', 'Hyderabad', 'Pune', 'Ahmedabad', 'Jaipur', 'Lucknow', 'Kochi', 'Chandigarh', 'Indore', 'Bhubaneswar', 'Guwahati'];
+// Tap-to-add cities on the "where" question.
 const CITY_IDEAS_SHOWN = 6;
 // Preview row icons, by question key (the name sits in the preview's banner).
 const PREVIEW_ICON: Record<string, ReactNode> = {
@@ -49,8 +50,12 @@ export function CreateEventWizard() {
   const navigate = useNavigate();
   const { refresh } = useAuth();
   const [step, setStep] = useState<number>(STEP.about);
+  const [sportsQ, setSportsQ] = useState<SportsQ>('pick');
+  const [setupNow, setSetupNow] = useState<boolean | null>(null);
   const [qKey, setQKey] = useState('name');
   const [eventId, setEventId] = useState<string | null>(null);
+  // Held here, not in the step: a sport still saving when you move on shows on the next step.
+  const sportPicker = useSportPicker(eventId);
   const [error, setError] = useState<string | null>(null);
   const [inviteNow, setInviteNow] = useState<boolean | null>(null);
 
@@ -60,7 +65,8 @@ export function CreateEventWizard() {
   const [editSlug, setEditSlug] = useState(false);
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
-  const [cities, setCities] = useState<string[]>([]);
+  const [cities, setCities] = useState<CityValue[]>([]);
+  const cityNames = cities.map((c) => c.name);
   const effectiveSlug = slugTouched ? slug : slugify(name);
 
   // The host decides whose name is on certificates: asked only when there is a real choice.
@@ -133,13 +139,14 @@ export function CreateEventWizard() {
       body: <DateRangeCalendar start={startDate} end={endDate} onChange={(s, e) => { setStartDate(s); setEndDate(e); }} />,
     },
     {
-      key: 'where', question: 'Where is it being held?', hint: 'Type a city and press Enter. Add more if it runs in several.', answer: cities.join(', '),
-      validate: () => (cities.length ? null : 'Add at least one city (type it, then press Enter)'),
+      key: 'where', question: 'Where is it being held?', hint: 'Search for a city and pick it. Add more if it runs in several.', answer: cityNames.join(', '),
+      validate: () => (cities.length ? null : 'Add at least one city (search, then pick it from the list)'),
       body: (
         <>
-          <CityChipsInput value={cities} onChange={setCities} size="lg" />
-          <IdeaChips qa="city-ideas" title="Popular cities" ideas={POPULAR_CITIES.filter((c) => !cities.includes(c)).slice(0, CITY_IDEAS_SHOWN)}
-            onPick={(c) => setCities(normaliseCities([...cities, c]).slice(0, HOST_CITIES_MAX))} />
+          <CityMultiPicker value={cities} onChange={setCities} max={HOST_CITIES_MAX} size="lg" />
+          <IdeaChips qa="city-ideas" title="Popular cities"
+            ideas={GEO_POPULAR_CITIES.filter((c) => !cities.some((v) => v.id === c.id)).slice(0, CITY_IDEAS_SHOWN).map((c) => c.name)}
+            onPick={(n) => { const c = GEO_POPULAR_CITIES.find((p) => p.name === n); if (c) setCities([...cities, c].slice(0, HOST_CITIES_MAX)); }} />
         </>
       ),
     },
@@ -220,6 +227,7 @@ export function CreateEventWizard() {
   });
 
   function go(i: number) { setError(null); setStep(i); window.scrollTo({ top: 0 }); }
+  const goSports = (q: SportsQ) => { setSportsQ(q); go(STEP.sports); };
   // Next moves on only after the answer has rendered: it can add or remove the questions
   // that follow (a host brings "Are you taking part?"). Picking a card only selects it.
   const [advanceFrom, setAdvanceFrom] = useState<string | null>(null);
@@ -240,7 +248,7 @@ export function CreateEventWizard() {
     if (savingRef.current) return;
     savingRef.current = true;
     const body = {
-      name: name.trim(), slug: effectiveSlug, host_cities: cities, start_date: startDate, end_date: endDate,
+      name: name.trim(), slug: effectiveSlug, host_cities: cityNames, host_city_ids: cities.map((c) => c.id).filter(Boolean), start_date: startDate, end_date: endDate,
       visibility: isIntraLevel(entryLevel) ? 'private' : visibility,
       ...(hostable.length > 1 ? { host_organization_id: hostOrgId || null } : {}),
       entry_level: entryLevel,
@@ -302,7 +310,7 @@ export function CreateEventWizard() {
         </span>
         Back to championships
       </button>
-      <WizardProgress current={step} onGo={(i) => (i > STEP.about && !eventId ? undefined : go(i))} />
+      <WizardProgress current={step} onGo={(i) => (i > STEP.about && !eventId ? undefined : i === STEP.sports ? goSports('pick') : go(i))} />
 
       {/* Wide screens: the event so far sits beside the question, so the card never moves down. */}
       {step === STEP.about && (
@@ -320,16 +328,29 @@ export function CreateEventWizard() {
         </div>
       )}
 
-      {step === STEP.sports && eventId && (
-        <QuestionCard qa="q-sports" form={false} eyebrow={name} question="What sports do you want to play?" hint="Tap a sport to add it, then choose its format and categories."
-          onBack={() => { setQKey(questions[questions.length - 1].key); go(STEP.about); }} onNext={() => go(STEP.invite)} nextLabel="Continue">
-          <SportsStep eventId={eventId} />
+      {step === STEP.sports && eventId && sportsQ === 'pick' && (
+        <QuestionCard key="q-sports" qa="q-sports" form={false} eyebrow={`Question 1 of ${sportPicker.count ? 2 : 1}`} question="What sports do you want to play?" hint="Tap each sport you want."
+          onBack={() => { setQKey(questions[questions.length - 1].key); go(STEP.about); }}
+          onNext={() => (sportPicker.count ? goSports('setup') : go(STEP.invite))} nextLabel="Next">
+          <SportsStep picker={sportPicker} />
+        </QuestionCard>
+      )}
+
+      {step === STEP.sports && eventId && sportsQ === 'setup' && (
+        <QuestionCard key="q-setup" qa="q-setup" form={false} eyebrow="Question 2 of 2" question="How will each sport be played?"
+          hint="Choose a format and categories for each sport now, or leave it for later."
+          onBack={() => goSports('pick')} onNext={() => go(STEP.invite)} nextLabel="Continue" nextDisabled={setupNow === null}>
+          <div className="grid gap-2 sm:grid-cols-2">
+            <ChoiceCard selected={setupNow === true} onClick={() => setSetupNow(true)} icon={<ClipboardList size={18} />} title="Set up now" body="Pick a format and categories here." />
+            <ChoiceCard selected={setupNow === false} onClick={() => setSetupNow(false)} icon={<Clock size={18} />} title="Later" body="Set up from workspace." />
+          </div>
+          {setupNow && <div className="mt-5"><SportsSetupStep picker={sportPicker} onAddSports={() => goSports('pick')} /></div>}
         </QuestionCard>
       )}
 
       {step === STEP.invite && eventId && (
         <QuestionCard qa="q-invite" form={false} eyebrow={name} question="Do you want to invite organisations now?" hint="They get a request, confirm, and add their own teams."
-          onBack={() => go(STEP.sports)} onNext={() => go(STEP.review)} nextLabel="Continue" nextDisabled={inviteNow === null}>
+          onBack={() => goSports(sportPicker.count ? 'setup' : 'pick')} onNext={() => go(STEP.review)} nextLabel="Continue" nextDisabled={inviteNow === null}>
           <div className="grid gap-2 sm:grid-cols-2">
             <ChoiceCard selected={inviteNow === true} onClick={() => setInviteNow(true)} icon={<Send size={18} />} title="Yes, invite now" body="Search and send requests here." />
             <ChoiceCard selected={inviteNow === false} onClick={() => setInviteNow(false)} icon={<Clock size={18} />} title="Later" body="Invite any time from the event." />
@@ -343,9 +364,9 @@ export function CreateEventWizard() {
           onNext={() => finish(true)} nextDisabled={openReg.isPending} nextLabel={openReg.isPending ? 'Opening…' : 'Open registration'}
           extraActions={<button type="button" onClick={() => finish(false)} className="rounded-xl px-4 py-2.5 text-sm font-semibold text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800">Save as draft</button>}>
           <ReviewStep eventId={eventId} name={name}
-            basics={[name, when, cities.join(', ')].filter(Boolean).join(' · ')}
+            basics={[name, when, cityNames.join(', ')].filter(Boolean).join(' · ')}
             who={[hostable.length ? `Run by ${hostName}` : null, levelLabel(entryLevel), entryLevel === 'organization' && resolvedHostId ? (hostParticipates ? 'playing too' : 'not playing') : null, visibilityText].filter(Boolean).join(' · ')}
-            onGo={(t) => { if (t === 'about') { setQKey('name'); go(STEP.about); } else go(t === 'sports' ? STEP.sports : STEP.invite); }} />
+            onGo={(t) => { if (t === 'about') { setQKey('name'); go(STEP.about); } else if (t === 'setup') { setSetupNow(true); goSports('setup'); } else if (t === 'sports') goSports('pick'); else go(STEP[t]); }} />
         </QuestionCard>
       )}
     </div>

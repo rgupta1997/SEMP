@@ -44,6 +44,7 @@ import { makeMatrixImportRouter } from '../modules/import/matrix-import.routes.j
 import { makePublicRouter } from '../modules/public/public.routes.js';
 import { makeVenuesRouter, makeVenueGroundsRouter } from '../modules/venues/venues.routes.js';
 import { makeProfileRouter } from '../modules/records/profile.routes.js';
+import { makeGeoRouter } from '../modules/geo/geo.routes.js';
 import { makeRecordsRouter } from '../modules/records/records.routes.js';
 import { makeClaimsRouter } from '../modules/records/claims.routes.js';
 import { makeCertificatesRouter } from '../modules/certificates/certificates.routes.js';
@@ -303,6 +304,8 @@ export function buildApp(prisma: Prisma) {
   api.use('/championships', makeEventPlayersRouter(prisma));
   // Matrix import (sections × sport/discipline) - builds the whole setup from a sheet.
   api.use('/championships', makeMatrixImportRouter(prisma));
+  // City search for the city pickers (geo_cities, loaded from GeoNames).
+  api.use('/geo', makeGeoRouter(prisma));
   api.use('/venues', makeVenuesRouter(prisma));
   api.use('/venue-grounds', makeVenueGroundsRouter(prisma));
   api.use('/tournaments', makeCrudRouter(prisma.tournaments, {

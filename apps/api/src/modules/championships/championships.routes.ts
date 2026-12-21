@@ -1,12 +1,13 @@
 import { Router } from 'express';
-import { applyTemplateSchema, bulkAssignOfficialsSchema, type ChampionshipStatus, citiesLabel, createChampionshipSchema, normaliseCities, entrantLabel, entrantLabelPlural, type EntryLevel, isIntraLevel, isStatusRollback, SCORING_CLOSED_STATUSES, saveTemplateSchema, unitLabels, updateChampionshipSchema, updateChampionshipStatusSchema } from '@semp/shared';
-import type { Prisma } from '../../infra/prisma.js';
+import { applyTemplateSchema, bulkAssignOfficialsSchema, type ChampionshipStatus, citiesLabel, createChampionshipSchema, hostCityLabels, normaliseCities, uniqueHostCities, type HostCity, entrantLabel, entrantLabelPlural, type EntryLevel, isIntraLevel, isStatusRollback, SCORING_CLOSED_STATUSES, saveTemplateSchema, unitLabels, updateChampionshipSchema, updateChampionshipStatusSchema } from '@semp/shared';
+import type { Db, Prisma } from '../../infra/prisma.js';
 import { asyncHandler } from '../../http/middleware/error.js';
 import { validateBody } from '../../http/middleware/validate.js';
 import { makeGuards } from '../../http/middleware/permissions.js';
 import { can } from '../../http/middleware/can.js';
 import { BusinessRuleError, ForbiddenError, NotFoundError } from '../../shared/errors.js';
 import { reconcileCityVenues } from '../venues/host-cities.service.js';
+import { resolveGeoCities } from '../geo/geo.service.js';
 import { assertChampionshipTransition } from './domain/championship-lifecycle.js';
 import { notifyStatusChanged, notifyChampionshipPublished } from './championships.notifications.js';
 import { recomputeStandingsAtomic } from '../standings/standings.service.js';
@@ -99,6 +100,19 @@ function lifecycleMessage(status: ChampionshipStatus): { title: string; body: st
 function hostCitiesOf(body: Record<string, unknown>): string[] {
   if (Array.isArray(body.host_cities)) return normaliseCities(body.host_cities as string[]);
   return typeof body.venue === 'string' ? normaliseCities([body.venue]) : [];
+}
+
+/**
+ * Picked host cities (`host_city_ids`) name themselves; typed ones (older clients) stay as
+ * typed. Takes the ids off the body - they are not a championship column.
+ */
+async function hostCityPicks(db: Db, body: Record<string, unknown>): Promise<{ cities: string[]; places: HostCity[] }> {
+  const raw = body.host_city_ids;
+  delete body.host_city_ids;
+  const places: HostCity[] = Array.isArray(raw)
+    ? (await resolveGeoCities(db, raw as number[])).map((c) => ({ name: c.name, id: c.id, state: c.state }))
+    : hostCitiesOf(body).map((name) => ({ name }));
+  return { cities: hostCityLabels(uniqueHostCities(places)), places };
 }
 
 export function makeEventsRouter(prisma: Prisma): Router {
@@ -445,7 +459,7 @@ export function makeEventsRouter(prisma: Prisma): Router {
     }
 
     const { host_participates: hostParticipates, ...body } = req.body as Record<string, unknown>;
-    const cities = hostCitiesOf(body);
+    const { cities, places } = await hostCityPicks(prisma, body);
     if (!cities.length) throw new BusinessRuleError('Add at least one host city.');
 
     const championship = await prisma.$transaction(async (tx) => {
@@ -522,7 +536,7 @@ export function makeEventsRouter(prisma: Prisma): Router {
     });
     // A placeholder venue per host city, so disciplines have somewhere to be assigned
     // right away. From here on the cities follow the venues (host-cities.service).
-    await reconcileCityVenues(prisma, championship.id, cities);
+    await reconcileCityVenues(prisma, championship.id, places);
     res.status(201).json(championship);
   }));
 
@@ -586,16 +600,16 @@ export function makeEventsRouter(prisma: Prisma): Router {
     const { host_participates: _hostParticipates, ...data } = req.body as Record<string, unknown>;
     // Cities re-sent (the wizard's draft step): make the venues match them, then the
     // cities are re-derived from those venues. Never written directly - they follow venues.
-    let cities: string[] | null = null;
-    if ('host_cities' in data || 'venue' in data) {
-      cities = hostCitiesOf(data);
-      if (!cities.length) throw new BusinessRuleError('Add at least one host city.');
+    let places: HostCity[] | null = null;
+    if ('host_cities' in data || 'venue' in data || 'host_city_ids' in data) {
+      ({ places } = await hostCityPicks(prisma, data));
+      if (!places.length) throw new BusinessRuleError('Add at least one host city.');
       delete data.host_cities;
       delete data.venue;
     }
     let championship = await prisma.championships.update({ where: { id: req.params.id }, data: data as never });
-    if (cities) {
-      await reconcileCityVenues(prisma, championship.id, cities);
+    if (places) {
+      await reconcileCityVenues(prisma, championship.id, places);
       championship = (await prisma.championships.findUnique({ where: { id: championship.id } }))!;
     }
 

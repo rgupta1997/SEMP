@@ -11,7 +11,7 @@ const PLAN_TONE: Record<string, 'slate' | 'teal' | 'brand' | 'violet'> = { free:
 
 interface Organization {
   id: string; name: string; short_name?: string | null; code?: string | null;
-  city?: string | null; country?: string | null; status?: boolean | null;
+  city?: string | null; city_id?: number | null; country?: string | null; status?: boolean | null;
   plan?: string | null;
 }
 
@@ -99,7 +99,7 @@ export function PlatformInstitutionsPage() {
       {editing && (
         <InstitutionFormModal
           mode="edit"
-          initial={{ name: editing.name, short_name: editing.short_name ?? '', code: editing.code ?? '', city: editing.city ?? '', country: editing.country ?? 'India' }}
+          initial={{ name: editing.name, short_name: editing.short_name ?? '', code: editing.code ?? '', city: editing.city ?? '', city_id: editing.city_id ?? null, country: editing.country ?? 'India' }}
           onClose={() => setEditing(null)}
           onSubmit={async (body: InstitutionFormBody) => {
             // Edits never touch the POC sub-form; send only organization fields.

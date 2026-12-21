@@ -20,6 +20,7 @@ import {
 } from './organizations.notifications.js';
 import { equalsIgnoreCase } from '../../shared/exact-ci.js';
 import { grantDefaultOrgPlan } from '../billing/subscription.service.js';
+import { applyCityId } from '../geo/geo.service.js';
 // Organizations router: list/get are open reads (the member list is not - see it). Any authenticated user can
 // create an organization (they become its first `owner`). Edits, deletes and
 // member management require an owner/admin of that org (or super admin).
@@ -91,9 +92,11 @@ export function makeOrganizationsRouter(prisma: Prisma): Router {
   router.post('/', validateBody(createOrganizationWithOwnerSchema), asyncHandler(async (req, res) => {
     const { owner, ...organization } = req.body as {
       name: string; short_name?: string; code?: string; logo_url?: string;
-      city: string; status?: boolean; country?: string;
+      city: string; city_id?: number | null; status?: boolean; country?: string;
       owner?: { user_id?: string; name?: string; email?: string; password?: string; phone?: string };
     };
+    // A picked city names itself: its name and country replace whatever text came with it.
+    await applyCityId(prisma, organization, { country: true });
 
     // The SAME person cannot create the same-named org twice, regardless of city -
     // scoped to organizations they already own, so two different people can still
@@ -171,6 +174,7 @@ export function makeOrganizationsRouter(prisma: Prisma): Router {
   }));
 
   router.patch('/:id', guards.orgPermission('org.manage'), validateBody(updateOrganizationSchema), asyncHandler(async (req, res) => {
+    await applyCityId(prisma, req.body, { country: true });
     const row = await prisma.organizations.update({ where: { id: req.params.id }, data: req.body });
     res.json(row);
   }));

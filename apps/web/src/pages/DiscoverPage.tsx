@@ -16,6 +16,7 @@ import { ViewTabs } from '../features/schedule/ScheduleParts';
 import { SportFilterButton, SportFilterPanel, useSportIcon, useSportOptions } from '../features/personal/SportFilter';
 import { PosterSkeleton } from '../features/personal/EventSkeletons';
 import { PERSONAL_NAVY, PILL_BRAND, PILL_TEAL } from '../features/personal/styles';
+import { CityPicker, type CityValue } from '../components/CityPicker';
 
 interface Championship {
   id: string; name: string; slug: string; status: string;
@@ -89,7 +90,7 @@ function ApplyModal({ championship, onClose }: { championship: Championship; onC
   const [mode, setMode] = useState<'pick' | 'create'>(myOrgs.length ? 'pick' : 'create');
   const [orgId, setOrgId] = useState(myOrgs[0]?.organization_id ?? '');
   const [newName, setNewName] = useState('');
-  const [newCity, setNewCity] = useState('');
+  const [newCity, setNewCity] = useState<CityValue | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -100,7 +101,8 @@ function ApplyModal({ championship, onClose }: { championship: Championship; onC
       let applyOrgId = orgId;
       if (mode === 'create') {
         if (!newName.trim()) { setError('Organization name is required'); setBusy(false); return; }
-        const org: any = await api('POST', '/organizations', { name: newName.trim(), city: newCity || undefined });
+        if (!newCity?.id) { setError('City is required: search for it and pick it from the list'); setBusy(false); return; }
+        const org: any = await api('POST', '/organizations', { name: newName.trim(), city: newCity.name, city_id: newCity.id });
         applyOrgId = org.id;
         await refresh(); // pick the new org up in context (so the user can manage it)
       }
@@ -147,7 +149,7 @@ function ApplyModal({ championship, onClose }: { championship: Championship; onC
         <>
           <div className="space-y-3">
             <label className="block"><span className={MODAL_LABEL}>Organization name</span><Input className={MODAL_FIELD_PILL} value={newName} autoFocus onChange={(e) => setNewName(e.target.value)} placeholder="e.g. Rohit Sports Club" /></label>
-            <label className="block"><span className={MODAL_LABEL}>City (optional)</span><Input className={MODAL_FIELD_PILL} value={newCity} onChange={(e) => setNewCity(e.target.value)} placeholder="Mumbai" /></label>
+            <div><span className={MODAL_LABEL}>City</span><CityPicker value={newCity} onChange={setNewCity} placeholder="Search for your city" qa="discover-org-city" /></div>
           </div>
         </>
       )}

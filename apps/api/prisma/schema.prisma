@@ -203,6 +203,7 @@ model organizations {
   code                                  String?                      @unique(map: "institutions_code_key") @db.VarChar
   logo_url                              String?
   city                                  String?                      @db.VarChar
+  city_id                               Int?
   status                                Boolean?
   country                               String                       @default("India") @db.VarChar
   created_at                            DateTime                     @default(now()) @db.Timestamptz(6)
@@ -248,6 +249,8 @@ model organizations {
   teams                                 teams[]
   user_org_roles                        user_org_roles[]
   users                                 users[]
+
+  geo_cities geo_cities? @relation(fields: [city_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@index([kind], map: "idx_organizations_kind")
   @@index([plan], map: "idx_organizations_plan")
@@ -352,16 +355,16 @@ model sports {
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model team_members {
-  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  team_id       String   @db.Uuid
-  user_id       String   @db.Uuid
-  role          String   @default("player") @db.VarChar
-  jersey_number Int?     @db.SmallInt
-  is_active     Boolean  @default(true)
-  joined_at     DateTime @default(now()) @db.Timestamptz(6)
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  team_id       String    @db.Uuid
+  user_id       String    @db.Uuid
+  role          String    @default("player") @db.VarChar
+  jersey_number Int?      @db.SmallInt
+  is_active     Boolean   @default(true)
+  joined_at     DateTime  @default(now()) @db.Timestamptz(6)
   left_at       DateTime? @db.Timestamptz(6)
-  teams         teams    @relation(fields: [team_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  users         users    @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  teams         teams     @relation(fields: [team_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  users         users     @relation(fields: [user_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@unique([team_id, user_id])
   @@index([team_id], map: "idx_team_members_team_id")
@@ -430,29 +433,30 @@ model team_entries {
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model tournament_disciplines {
-  id                  String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  tournament_sport_id String              @db.Uuid
-  discipline_id       String?             @db.Uuid
-  format_id           String?             @db.Uuid
-  format_config       Json                @default("{}")
-  venue_id            String?             @db.Uuid
-  rulebook_url        String?
-  entry_type          String?             @db.VarChar
-  squad_min           Int?                @db.SmallInt
-  squad_max           Int?                @db.SmallInt
-  status              String              @default("upcoming") @db.VarChar
-  display_order       Int                 @default(0)
-  created_at          DateTime            @default(now()) @db.Timestamptz(6)
-  scoring_format_id   String?             @db.Uuid
-  scoring_preset_key  String?             @db.VarChar(60)
-  round_formats       Json                @default("[]")
-  fixtures            fixtures[]
-  team_entries        team_entries[]
-  disciplines         disciplines?        @relation(fields: [discipline_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  tournament_formats  tournament_formats? @relation(fields: [format_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  scoring_formats     scoring_formats?    @relation(fields: [scoring_format_id], references: [id], onUpdate: NoAction)
-  tournament_sports   tournament_sports   @relation(fields: [tournament_sport_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
-  venues              venues?             @relation(fields: [venue_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  id                    String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tournament_sport_id   String                  @db.Uuid
+  discipline_id         String?                 @db.Uuid
+  format_id             String?                 @db.Uuid
+  format_config         Json                    @default("{}")
+  venue_id              String?                 @db.Uuid
+  rulebook_url          String?
+  entry_type            String?                 @db.VarChar
+  squad_min             Int?                    @db.SmallInt
+  squad_max             Int?                    @db.SmallInt
+  status                String                  @default("upcoming") @db.VarChar
+  display_order         Int                     @default(0)
+  created_at            DateTime                @default(now()) @db.Timestamptz(6)
+  scoring_format_id     String?                 @db.Uuid
+  scoring_preset_key    String?                 @db.VarChar(60)
+  round_formats         Json                    @default("[]")
+  fixtures              fixtures[]
+  team_entries          team_entries[]
+  disciplines           disciplines?            @relation(fields: [discipline_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  tournament_formats    tournament_formats?     @relation(fields: [format_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  scoring_formats       scoring_formats?        @relation(fields: [scoring_format_id], references: [id], onUpdate: NoAction)
+  tournament_sports     tournament_sports       @relation(fields: [tournament_sport_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  venues                venues?                 @relation(fields: [venue_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  standings_adjustments standings_adjustments[]
 
   @@unique([tournament_sport_id, discipline_id])
   @@index([discipline_id], map: "idx_tournament_disciplines_discipline_id")
@@ -460,7 +464,6 @@ model tournament_disciplines {
   @@index([tournament_sport_id], map: "idx_tournament_disciplines_tournament_sport_id")
   @@index([venue_id], map: "idx_tournament_disciplines_venue_id")
   @@index([scoring_format_id], map: "idx_td_scoring_format")
-  standings_adjustments standings_adjustments[]
 }
 
 model tournament_formats {
@@ -562,6 +565,7 @@ model users {
   /// The player's own shirt number (one for every sport); 0-999.
   jersey_number                                                            Int?                         @db.SmallInt
   city                                                                     String?                      @db.VarChar(80)
+  city_id                                                                  Int?
   state                                                                    String?                      @db.VarChar(60)
   achievement_claims_achievement_claims_decided_byTousers                  achievement_claims[]         @relation("achievement_claims_decided_byTousers")
   achievement_claims_achievement_claims_user_idTousers                     achievement_claims[]         @relation("achievement_claims_user_idTousers")
@@ -634,11 +638,13 @@ model users {
   championship_awards_received championship_awards[] @relation("championship_awards_recipient")
   championship_awards_given    championship_awards[] @relation("championship_awards_awarded_by")
 
+  geo_cities            geo_cities?             @relation(fields: [city_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  standings_adjustments standings_adjustments[]
+  championship_photos   championship_photos[]
+
   @@index([organization_id], map: "idx_users_organization_id")
   @@index([organization_id, account_type], map: "idx_users_institution_account_type")
   @@index([personal_plan], map: "idx_users_personal_plan")
-  standings_adjustments standings_adjustments[]
-  championship_photos                   championship_photos[]
 }
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
@@ -663,6 +669,7 @@ model venues {
   name                   String                   @db.VarChar
   address                String?
   city                   String?                  @db.VarChar
+  city_id                Int?
   country                String                   @default("India") @db.VarChar
   latitude               Decimal?                 @db.Decimal
   longitude              Decimal?                 @db.Decimal
@@ -671,6 +678,8 @@ model venues {
   tournament_disciplines tournament_disciplines[]
   venue_grounds          venue_grounds[]
   championships          championships            @relation(fields: [championship_id], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "venues_event_id_fkey")
+
+  geo_cities geo_cities? @relation(fields: [city_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@index([championship_id], map: "idx_venues_event_id")
 }
@@ -879,17 +888,17 @@ model standings_adjustments {
 
 /// Event photo carousel (20261107000000 / RDS 032): the file is in storage, this row says where.
 model championship_photos {
-  id              String        @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  id              String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   /// Null = shown on every event's public page.
-  championship_id String?       @db.Uuid
+  championship_id String?        @db.Uuid
   storage_key     String
   url             String
   caption         String?
-  sort_order      Int           @default(0)
-  created_by      String?       @db.Uuid
-  created_at      DateTime      @default(now()) @db.Timestamptz(6)
+  sort_order      Int            @default(0)
+  created_by      String?        @db.Uuid
+  created_at      DateTime       @default(now()) @db.Timestamptz(6)
   championships   championships? @relation(fields: [championship_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
-  users           users?        @relation(fields: [created_by], references: [id], onUpdate: NoAction)
+  users           users?         @relation(fields: [created_by], references: [id], onUpdate: NoAction)
 
   @@index([championship_id, sort_order], map: "idx_championship_photos_championship")
 }
@@ -2145,4 +2154,62 @@ model payment_orders {
   @@index([created_at], map: "idx_payment_orders_open")
   @@index([organization_id, created_at(sort: Desc)], map: "idx_payment_orders_org")
   @@index([user_id, created_at(sort: Desc)], map: "idx_payment_orders_user")
+}
+
+/// City list from GeoNames (geonames.org, CC BY 4.0), loaded by scripts/import-geonames.ts.
+/// The lowercase starts-with search indexes exist in the SQL migration only (042_geo_cities).
+model geo_countries {
+  code       String       @id @db.Char(2)
+  name       String       @db.VarChar(100)
+  geo_states geo_states[]
+  geo_cities geo_cities[]
+}
+
+/// id is GeoNames' admin1 key ('IN.19'). Indian names match INDIAN_STATES.
+model geo_states {
+  id            String        @id @db.VarChar(20)
+  country_code  String        @db.Char(2)
+  code          String        @db.VarChar(20)
+  name          String        @db.VarChar(120)
+  geo_countries geo_countries @relation(fields: [country_code], references: [code], onDelete: NoAction, onUpdate: NoAction)
+  geo_cities    geo_cities[]
+
+  @@unique([country_code, code], map: "geo_states_country_code_key")
+}
+
+/// id is the GeoNames id. A re-import never touches hidden or manual rows.
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model geo_cities {
+  id               Int                @id
+  name             String             @db.VarChar(200)
+  ascii_name       String             @db.VarChar(200)
+  state_id         String?            @db.VarChar(20)
+  country_code     String             @db.Char(2)
+  population       Int                @default(0)
+  lat              Float
+  lng              Float
+  feature_code     String             @db.VarChar(10)
+  hidden           Boolean            @default(false)
+  source           String             @default("geonames") @db.VarChar(16)
+  created_at       DateTime           @default(now()) @db.Timestamptz(6)
+  updated_at       DateTime           @default(now()) @db.Timestamptz(6)
+  geo_states       geo_states?        @relation(fields: [state_id], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  geo_countries    geo_countries      @relation(fields: [country_code], references: [code], onDelete: NoAction, onUpdate: NoAction)
+  geo_city_aliases geo_city_aliases[]
+  organizations    organizations[]
+  users            users[]
+  venues           venues[]
+
+  @@index([country_code, population(sort: Desc)], map: "idx_geo_cities_country_pop")
+  @@index([state_id], map: "idx_geo_cities_state")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model geo_city_aliases {
+  city_id    Int
+  alias      String     @db.VarChar(200)
+  source     String     @default("geonames") @db.VarChar(16)
+  geo_cities geo_cities @relation(fields: [city_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([city_id, alias])
 }
