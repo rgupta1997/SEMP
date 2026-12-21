@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
 import {
   GROWTH_COUNTING_RULES, GROWTH_METRICS, GROWTH_NORTH_STAR, GROWTH_TARGET_STATUS_LABELS, growthFunnel, growthMetric,
@@ -78,7 +79,7 @@ function TargetNote({ r }: { r: MetricReading }) {
 }
 
 /** One metric as a headline figure: change, recent months and its target. */
-export function KpiCard({ r, defined }: { r: MetricReading; defined?: boolean }) {
+export function KpiCard({ r, defined, extra }: { r: MetricReading; defined?: boolean; extra?: ReactNode }) {
   return (
     <div className={cn(PANEL, 'flex flex-col')} data-qa={`growth-kpi-${r.metric.key}`}>
       <div className="flex-1 px-4 pt-3.5">
@@ -87,6 +88,7 @@ export function KpiCard({ r, defined }: { r: MetricReading; defined?: boolean })
           <span className={cn(FIGURE, 'text-[28px] leading-none')}>{fmtMetric(r.metric, r.value)}</span>
           {r.carried ? <CarriedTag /> : <Delta text={deltaOf(r)} value={r.change} />}
         </div>
+        {extra}
         {defined && <p className="mt-1 text-[11.5px] leading-snug text-slate-500 dark:text-slate-400">{r.metric.definition}</p>}
         <Sparkline values={r.spark} className="mt-3" />
       </div>
@@ -140,7 +142,7 @@ export function NorthStar({ view }: { view: GrowthView }) {
 }
 
 /** The metrics shown as tiles beside the north star; MRR has its own card. */
-const TILES = ['orgs_on_eos', 'events_run', 'matches_scored', 'live_share', 'activation', 'repeat_rate', 'player_profiles', 'multi_event_share', 'mau', 'my_games', 'certificates', 'paid_orgs'];
+const TILES = ['orgs_on_eos', 'events_run', 'matches_scored', 'live_share', 'activation', 'repeat_rate', 'player_profiles', 'multi_event_share', 'users_visited', 'mau', 'certificates', 'paid_orgs'];
 
 function MetricTile({ r }: { r: MetricReading }) {
   const d = deltaOf(r);
@@ -204,8 +206,8 @@ export function FunnelCard({ view }: { view: GrowthView }) {
   const last = steps[steps.length - 1].value;
   const overall = top > 0 && last != null ? last / top : null;
   return (
-    <Panel title="Organisation funnel" subtitle="Host orgs, from sign-up to a second event" qa="growth-funnel"
-      footer={overall != null ? <>Sign-up to repeat: <b className="text-slate-700 dark:text-slate-200">{pct(overall)}</b> of host orgs ran 2+ events</> : undefined}>
+    <Panel title="Organisation funnel" subtitle="All organisations, from sign-up to a second event" qa="growth-funnel"
+      footer={overall != null ? <>Sign-up to repeat: <b className="text-slate-700 dark:text-slate-200">{pct(overall)}</b> of organisations ran 2+ events</> : undefined}>
       {top > 0 ? (
         <ol className="space-y-1">
           {steps.map((s, i) => (
@@ -240,7 +242,7 @@ export function SegmentCard({ view }: { view: GrowthView }) {
   const before = view.prev ? growthSegments(view.prev.counts) : [];
   const total = segs.reduce((s, x) => s + (x.value ?? 0), 0);
   return (
-    <Panel title="Segment mix" subtitle="Host orgs by segment, against the GTM priorities" qa="growth-segments">
+    <Panel title="Segment mix" subtitle="Organisations by segment, against the GTM priorities" qa="growth-segments">
       {total > 0 ? (
         <>
           <div className="flex flex-wrap items-center gap-5">
@@ -292,7 +294,7 @@ function Donut({ parts, total, label }: { parts: number[]; total: number; label:
       </svg>
       <div className="absolute inset-0 grid place-content-center text-center">
         <span className={cn(FIGURE, 'text-2xl leading-none')}>{total}</span>
-        <span className="mt-0.5 text-[10.5px] text-slate-500 dark:text-slate-400">host orgs</span>
+        <span className="mt-0.5 text-[10.5px] text-slate-500 dark:text-slate-400">organisations</span>
       </div>
     </div>
   );

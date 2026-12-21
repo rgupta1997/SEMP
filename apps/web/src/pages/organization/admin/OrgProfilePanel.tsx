@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { AlertTriangle, Archive, ArchiveRestore, Award, BadgeCheck, Building2, Check, Clock, Compass, Hash, ListChecks, Mail, MapPin, Pencil, ShieldCheck, Sparkles, Tags, Trash2, XCircle } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
-import type { OrgVerificationStatus } from '@semp/shared';
+import type { OrgSegment, OrgVerificationStatus } from '@semp/shared';
 import { fmtDate, useApi } from '../../../lib/hooks';
 import { useAuth } from '../../../lib/auth';
 import { usePermissions } from '../../../lib/permissions';
@@ -34,7 +34,7 @@ const PILL_DANGER = 'inline-flex h-9 items-center gap-1.5 rounded-full bg-white 
 interface Org {
   id: string; name: string; kind: string; verified: boolean;
   city: string | null; code: string | null;
-  short_name?: string | null; country?: string | null; logo_url?: string | null;
+  short_name?: string | null; country?: string | null; logo_url?: string | null; segment?: OrgSegment | null;
 }
 
 /** The form takes optional strings; the API returns nullable ones. Bridge, don't cast. */
@@ -44,6 +44,7 @@ const asFormInitial = (o: Org) => ({
   code: o.code ?? undefined,
   city: o.city ?? undefined,
   country: o.country ?? undefined,
+  segment: o.segment ?? undefined,
   logo_url: o.logo_url ?? undefined,
 });
 

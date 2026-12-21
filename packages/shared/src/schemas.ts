@@ -6,6 +6,7 @@ import {
   CHAMPIONSHIP_TYPE, NOTIFICATION_AUDIENCE, NOTIFICATION_REACTIONS, ORGANIZATION_MEMBER_ROLE,
   STAGE_DEFAULT_TIEBREAKERS, STANDINGS_RULE_SCOPE, STANDINGS_TIEBREAKER, TEAM_MEMBER_ROLE,
   TEAM_STATUS, TOURNAMENT_DISCIPLINE_STATUS, TOURNAMENT_STATUS,
+  ORG_SEGMENT,
 } from './enums.js';
 import { JERSEY_NUMBER_MAX, JERSEY_NUMBER_MIN } from './team-sheet.js';
 import { disciplineFormatConfigSchema } from './scoring.js';
@@ -380,6 +381,8 @@ export const createOrganizationSchema = z.object({
   city: z.string().min(1, 'City is required'),
   status: z.boolean().optional(),
   country: z.string().default('India'),
+  // College, corporate, school or other; the database defaults to other.
+  segment: z.enum(ORG_SEGMENT).optional(),
 });
 export const updateOrganizationSchema = createOrganizationSchema.partial();
 

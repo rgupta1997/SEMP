@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import {
-  GROWTH_COUNT_KEYS, GROWTH_MILESTONE_STATUS_LABELS, buildGrowthTimeline, growthMetric, growthMetricValue,
+  GROWTH_ACTIVITY_TIME_ZONE, GROWTH_COUNT_KEYS, GROWTH_MILESTONE_STATUS_LABELS, isGrowthMonth, buildGrowthTimeline, growthMetric, growthMetricValue,
   growthMilestoneSchema, growthMilestoneStatusSchema, growthMonthsBetween, growthSnapshotSchema, growthTargetSchema,
   type GrowthCounts, type GrowthSnapshot,
 } from '@semp/shared';
@@ -11,6 +11,7 @@ import { validateBody } from '../../http/middleware/validate.js';
 import { requireSuperAdmin } from '../../http/middleware/auth.js';
 import { BusinessRuleError, NotFoundError, ValidationError } from '../../shared/errors.js';
 import { audit, AUDIT_ACTIONS } from '../iam/audit.service.js';
+import { countGrowthMonth } from './growth-fill.service.js';
 
 type SnapshotRow = { month: string } & Record<string, unknown>;
 type TargetRow = { metric: string; target_value: unknown; target_month: string; baseline_value: unknown; baseline_month: string; updated_at: Date };
@@ -54,6 +55,15 @@ export function makeGrowthRouter(prisma: Prisma): Router {
       targets: targets.map((t) => toTarget(t as TargetRow)),
       milestones: milestones.map((m) => toMilestone(m as MilestoneRow)),
     });
+  }));
+
+  // "Fill from EOS": the month's figures counted from the database, for the form to review. Writes nothing.
+  router.get('/fill', asyncHandler(async (req, res) => {
+    const month = String(req.query.month ?? '');
+    if (!isGrowthMonth(month)) throw new ValidationError('month must be YYYY-MM');
+    const thisMonth = new Intl.DateTimeFormat('en-CA', { timeZone: GROWTH_ACTIVITY_TIME_ZONE, year: 'numeric', month: '2-digit' }).format(new Date());
+    if (growthMonthsBetween(thisMonth, month) > 0) throw new ValidationError(`${month} hasn't started yet`);
+    res.json({ month, counts: await countGrowthMonth(prisma, month), partial: month === thisMonth });
   }));
 
   // Saves a month (new or a correction). A blank figure is stored as null, never 0.

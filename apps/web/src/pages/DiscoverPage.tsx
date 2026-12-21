@@ -4,7 +4,7 @@ import { ArrowRight, Check, Compass, Lock, MapPin, Trophy } from 'lucide-react';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useAuth } from '../lib/auth';
 import { useWorkspace } from '../lib/useWorkspace';
-import { citiesLabel, citiesShort, hostCitiesFor, ORG_ARCHIVED_READ_ONLY_MESSAGE } from '@semp/shared';
+import { citiesLabel, citiesShort, hostCitiesFor, ORG_ARCHIVED_READ_ONLY_MESSAGE, ORG_SEGMENT, ORG_SEGMENT_LABELS, type OrgSegment } from '@semp/shared';
 import { api } from '../lib/api';
 import { useApi, useTableControls, fmtDateRange } from '../lib/hooks';
 import { usePageTitle } from '../lib/pageTitle';
@@ -90,6 +90,7 @@ function ApplyModal({ championship, onClose }: { championship: Championship; onC
   const [orgId, setOrgId] = useState(myOrgs[0]?.organization_id ?? '');
   const [newName, setNewName] = useState('');
   const [newCity, setNewCity] = useState('');
+  const [newSegment, setNewSegment] = useState<OrgSegment | ''>('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -100,7 +101,8 @@ function ApplyModal({ championship, onClose }: { championship: Championship; onC
       let applyOrgId = orgId;
       if (mode === 'create') {
         if (!newName.trim()) { setError('Organization name is required'); setBusy(false); return; }
-        const org: any = await api('POST', '/organizations', { name: newName.trim(), city: newCity || undefined });
+        if (!newSegment) { setError('Pick what type of organization it is'); setBusy(false); return; }
+        const org: any = await api('POST', '/organizations', { name: newName.trim(), city: newCity || undefined, segment: newSegment });
         applyOrgId = org.id;
         await refresh(); // pick the new org up in context (so the user can manage it)
       }
@@ -147,6 +149,9 @@ function ApplyModal({ championship, onClose }: { championship: Championship; onC
         <>
           <div className="space-y-3">
             <label className="block"><span className={MODAL_LABEL}>Organization name</span><Input className={MODAL_FIELD_PILL} value={newName} autoFocus onChange={(e) => setNewName(e.target.value)} placeholder="e.g. Rohit Sports Club" /></label>
+            <div><span className={MODAL_LABEL}>Type</span>
+              <PickList value={newSegment} onChange={(v) => setNewSegment(v as OrgSegment)} ariaLabel="Type of organization" className={PILL_PICK} placeholder="Pick a type"
+                options={ORG_SEGMENT.map((x) => ({ value: x, label: ORG_SEGMENT_LABELS[x] }))} /></div>
             <label className="block"><span className={MODAL_LABEL}>City (optional)</span><Input className={MODAL_FIELD_PILL} value={newCity} onChange={(e) => setNewCity(e.target.value)} placeholder="Mumbai" /></label>
           </div>
         </>

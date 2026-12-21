@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
-  GROWTH_COUNT_GROUPS, GROWTH_COUNT_KEYS, GROWTH_METRICS, GROWTH_METRIC_GROUPS, GROWTH_NORTH_STAR, growthCountWarnings, growthMetricCounts, addGrowthMonths, buildGrowthTimeline, growthFunnel, growthMetric,
+  GROWTH_COUNT_GROUPS, GROWTH_COUNT_KEYS, GROWTH_INLINE_METRICS, GROWTH_METRICS, GROWTH_METRIC_GROUPS, GROWTH_NORTH_STAR, growthCountWarnings, growthMetricCounts, addGrowthMonths, buildGrowthTimeline, growthFunnel, growthMetric,
   growthMetricChange, growthMetricValue, growthMilestoneSchema, growthMonthOf, growthMonthsBetween, growthSegments,
   growthSnapshotSchema, growthTargetPace, growthTargetSchema, isGrowthMilestoneOverdue, isGrowthMonth, type GrowthTarget,
+  growthActivityDay, isGrowthActivityChange,
 } from './growth.js';
 
 const metric = (key: string) => growthMetric(key)!;
@@ -29,8 +30,8 @@ describe('growth metrics', () => {
     expect(metric(GROWTH_NORTH_STAR).count).toBe('host_orgs_active');
   });
 
-  it('the scorecard groups hold every metric exactly once', () => {
-    expect(GROWTH_METRIC_GROUPS.flatMap((g) => g.keys).sort()).toEqual(GROWTH_METRICS.map((m) => m.key).sort());
+  it('the scorecard groups hold every metric exactly once, except those shown inside another card', () => {
+    expect(GROWTH_METRIC_GROUPS.flatMap((g) => g.keys).sort()).toEqual(GROWTH_METRICS.map((m) => m.key).filter((k) => !GROWTH_INLINE_METRICS.includes(k)).sort());
   });
 
   it('every metric reads a count or a ratio, and rates are percentages', () => {
@@ -48,6 +49,9 @@ describe('growth metrics', () => {
 
   it('leaves a rate blank when a figure is missing or the base is zero', () => {
     expect(growthMetricValue(metric('repeat_rate'), { host_orgs_repeat: 1 })).toBeNull();
+    // % of Active users: made a change / visited.
+    expect(growthMetricValue(metric('change_share'), { mau: 30, users_visited: 120 })).toBe(0.25);
+    expect(growthCountWarnings({ mau: 130, users_visited: 120 })).toEqual(['Active users (made a change) (130) is more than Users who visited (120)']);
     expect(growthMetricValue(metric('repeat_rate'), { host_orgs_repeat: 0, host_orgs_scored: 0 })).toBeNull();
   });
 
@@ -191,5 +195,22 @@ describe('growth input schemas', () => {
   it('defaults a new milestone to planned', () => {
     const r = growthMilestoneSchema.parse({ title: 'Sportivo 2027 live', area: 'Events', due_date: '2027-02-01' });
     expect(r.status).toBe('planned');
+  });
+});
+
+describe('user activity', () => {
+  it('counts real changes, not reads, sign-in or notification reads', () => {
+    expect(isGrowthActivityChange('PATCH', '/me/identity')).toBe(true);
+    expect(isGrowthActivityChange('POST', '/championships')).toBe(true);
+    expect(isGrowthActivityChange('DELETE', '/teams/abc')).toBe(true);
+    expect(isGrowthActivityChange('GET', '/me/identity')).toBe(false);
+    expect(isGrowthActivityChange('POST', '/auth/login')).toBe(false);
+    expect(isGrowthActivityChange('POST', '/notifications/mark-seen')).toBe(false);
+    expect(isGrowthActivityChange('POST', '/notifications/123/read')).toBe(false);
+    expect(isGrowthActivityChange('POST', '/notifications/123/reactions')).toBe(true);
+  });
+  it('uses the India calendar day', () => {
+    expect(growthActivityDay(new Date('2026-12-21T19:00:00Z'))).toBe('2026-12-22');
+    expect(growthActivityDay(new Date('2026-12-21T18:00:00Z'))).toBe('2026-12-21');
   });
 });

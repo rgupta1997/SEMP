@@ -17,10 +17,10 @@ create table if not exists growth_snapshots (
   players_total         integer,
   players_multi_event   integer,
   mau                   integer,
+  users_visited         integer,
   matches_scored        integer,
   matches_live          integer,
   certificates          integer,
-  my_games              integer,
   paid_orgs             integer,
   mrr                   numeric(12, 2),
   segment_college       integer,
@@ -37,8 +37,9 @@ create table if not exists growth_snapshots (
     coalesce(host_orgs_active, 0) >= 0 and coalesce(participating_orgs, 0) >= 0 and
     coalesce(events_run, 0) >= 0 and coalesce(players_total, 0) >= 0 and
     coalesce(players_multi_event, 0) >= 0 and coalesce(mau, 0) >= 0 and
+    coalesce(users_visited, 0) >= 0 and
     coalesce(matches_scored, 0) >= 0 and coalesce(matches_live, 0) >= 0 and
-    coalesce(certificates, 0) >= 0 and coalesce(my_games, 0) >= 0 and
+    coalesce(certificates, 0) >= 0 and
     coalesce(paid_orgs, 0) >= 0 and coalesce(mrr, 0) >= 0 and
     coalesce(segment_college, 0) >= 0 and coalesce(segment_corporate, 0) >= 0 and
     coalesce(segment_school, 0) >= 0 and coalesce(segment_other, 0) >= 0
@@ -74,7 +75,26 @@ create table if not exists growth_milestones (
 
 create index if not exists idx_growth_milestones_due on growth_milestones (due_date);
 
+-- One row per user per India calendar day they used EOS signed in. wrote = they also changed
+-- something that day. Written by the API; "Active users" counts users with wrote in the month.
+create table if not exists user_activity_days (
+  user_id     uuid not null references users(id) on delete cascade,
+  day         date not null,
+  wrote       boolean not null default false,
+  created_at  timestamptz not null default now(),
+  primary key (user_id, day)
+);
+
+create index if not exists idx_user_activity_days_day on user_activity_days (day) where wrote;
+
+-- What kind of body each organisation is (growth dashboard segment mix). Existing orgs start as
+-- 'other' until someone sets their type.
+alter table organizations add column if not exists segment varchar(16) not null default 'other';
+alter table organizations drop constraint if exists organizations_segment_check;
+alter table organizations add constraint organizations_segment_check check (segment in ('college', 'corporate', 'school', 'other'));
+
 -- RLS on with no policy: only the API (table owner) reads and writes them.
 alter table growth_snapshots enable row level security;
 alter table growth_targets enable row level security;
 alter table growth_milestones enable row level security;
+alter table user_activity_days enable row level security;

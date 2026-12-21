@@ -15,6 +15,7 @@ import { makeCrudRouter } from './crud.js';
 import { asyncHandler, makeErrorHandler } from './middleware/error.js';
 import { parsePaging } from './paging.js';
 import { parseAuth, requireAuth, requireSuperAdmin } from './middleware/auth.js';
+import { trackUserActivity } from './middleware/activity.js';
 import { makeGuards } from './middleware/permissions.js';
 import { makeEntitlementGuards } from './middleware/entitlements.js';
 import { makeOrgUnitsRouter } from '../modules/iam/org-units.routes.js';
@@ -163,6 +164,8 @@ export function buildApp(prisma: Prisma) {
 
   // Everything below requires authentication.
   api.use(requireAuth);
+  // Daily activity for the growth dashboard's "Active users".
+  api.use(trackUserActivity(prisma));
 
   const guards = makeGuards(prisma);
 

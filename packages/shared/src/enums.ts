@@ -147,6 +147,13 @@ export type OrganizationMemberRole = (typeof ORGANIZATION_MEMBER_ROLE)[number];
 export const ORG_KIND = ['community', 'institution', 'personal'] as const;
 export type OrgKind = (typeof ORG_KIND)[number];
 
+// What kind of body an organisation is, for the growth dashboard's segment mix.
+export const ORG_SEGMENT = ['college', 'corporate', 'school', 'other'] as const;
+export type OrgSegment = (typeof ORG_SEGMENT)[number];
+export const ORG_SEGMENT_LABELS: Record<OrgSegment, string> = {
+  college: 'College or university', corporate: 'Corporate', school: 'School', other: 'Organiser or other',
+};
+
 // ---------- Auth tokens ----------
 // What a single-use token authorises. 'otp' = a 6-digit sign-in code; the other two
 // are placeholders for the flows that need real email delivery (module 02).

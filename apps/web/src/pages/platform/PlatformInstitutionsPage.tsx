@@ -1,3 +1,4 @@
+import type { OrgSegment } from '@semp/shared';
 import { useState } from 'react';
 import { CreditCard, Landmark, Pencil, Trash2 } from 'lucide-react';
 import { api } from '../../lib/api';
@@ -11,7 +12,7 @@ const PLAN_TONE: Record<string, 'slate' | 'teal' | 'brand' | 'violet'> = { free:
 
 interface Organization {
   id: string; name: string; short_name?: string | null; code?: string | null;
-  city?: string | null; country?: string | null; status?: boolean | null;
+  city?: string | null; country?: string | null; status?: boolean | null; segment?: OrgSegment | null;
   plan?: string | null;
 }
 
@@ -99,7 +100,7 @@ export function PlatformInstitutionsPage() {
       {editing && (
         <InstitutionFormModal
           mode="edit"
-          initial={{ name: editing.name, short_name: editing.short_name ?? '', code: editing.code ?? '', city: editing.city ?? '', country: editing.country ?? 'India' }}
+          initial={{ name: editing.name, short_name: editing.short_name ?? '', code: editing.code ?? '', city: editing.city ?? '', country: editing.country ?? 'India', segment: editing.segment ?? undefined }}
           onClose={() => setEditing(null)}
           onSubmit={async (body: InstitutionFormBody) => {
             // Edits never touch the POC sub-form; send only organization fields.

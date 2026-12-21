@@ -7,6 +7,8 @@ import type { NextFunction, Request, Response } from 'express';
 vi.mock('../../config/env.js', () => ({ env: { NODE_ENV: 'test', JWT_SECRET: 'x'.repeat(48) }, isProduction: false }));
 const auditSpy = vi.fn(async () => undefined);
 vi.mock('../iam/audit.service.js', async (orig) => ({ ...(await orig<typeof import('../iam/audit.service.js')>()), audit: auditSpy }));
+const countSpy = vi.fn(async (_p: unknown, month: string) => ({ host_orgs_total: month === '2026-11' ? 30 : 31, mau: 4 }));
+vi.mock('./growth-fill.service.js', () => ({ countGrowthMonth: countSpy }));
 
 type Row = Record<string, any>;
 let snapshots: Row[] = [];
@@ -174,5 +176,25 @@ describe('milestones', () => {
 
   it('rejects a blank title', async () => {
     expect((await call('POST', '/milestones', { title: ' ', area: 'Events', due_date: '2027-02-01' })).status).toBe(422);
+  });
+});
+
+describe('fill from EOS', () => {
+  it('returns the counted figures for a past month and saves nothing', async () => {
+    const r = await call('GET', '/fill?month=2026-11');
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({ month: '2026-11', counts: { host_orgs_total: 30, mau: 4 }, partial: false });
+    expect(snapshots).toEqual([]);
+  });
+
+  it('marks the current month as partial', async () => {
+    const now = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit' }).format(new Date());
+    expect((await call('GET', `/fill?month=${now}`)).body.partial).toBe(true);
+  });
+
+  it('refuses a bad or future month, and anyone but a super admin', async () => {
+    expect((await call('GET', '/fill?month=2026-13')).status).toBe(422);
+    expect((await call('GET', '/fill?month=2999-01')).status).toBe(422);
+    expect((await call('GET', '/fill?month=2026-11', undefined, { superAdmin: false })).status).toBe(403);
   });
 });

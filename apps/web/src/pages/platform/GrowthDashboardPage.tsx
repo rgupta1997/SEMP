@@ -49,7 +49,18 @@ export function GrowthDashboardPage() {
   const cur = timeline[at];
   const view: GrowthView | null = cur ? { cur, prev: timeline[at - 1], history: timeline.slice(0, at + 1), targets: data.targets } : null;
   const saved = cur ? data.snapshots.find((s) => s.month === cur.month) : undefined;
-  const card = (key: string) => view && <KpiCard key={key} r={readMetric(growthMetric(key)!, view)} defined />;
+  // Active users also shows its share of the month's visitors, instead of a separate card.
+  const activeShare = () => {
+    if (!view) return null;
+    const share = readMetric(growthMetric('change_share')!, view).value;
+    const visited = view.cur.counts.users_visited;
+    return share == null || visited == null ? null : (
+      <p className="mt-1.5 text-[12px] font-semibold text-slate-700 dark:text-slate-200" data-qa="growth-active-share">
+        {Math.round(share * 100)}% <span className="font-normal text-slate-500 dark:text-slate-400">of the {visited.toLocaleString('en-IN')} who visited</span>
+      </p>
+    );
+  };
+  const card = (key: string) => view && <KpiCard key={key} r={readMetric(growthMetric(key)!, view)} defined extra={key === 'mau' ? activeShare() : undefined} />;
   const noMonths = (
     <EmptyState icon={<TrendingUp size={26} />} title="No months entered yet"
       description="Enter the first month's figures. The KPIs, trends, funnel and targets fill in from there."
@@ -83,7 +94,7 @@ export function GrowthDashboardPage() {
             <div className="mt-3 border-t border-slate-100 pt-3 dark:border-slate-800">
               <Headline view={view} />
               <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-[11.5px] text-slate-500 dark:text-slate-400">
-                <span>Source: month-end figures entered by hand</span>
+                <span>Source: monthly figures, filled from EOS and checked by hand</span>
                 {saved && <span>· Saved {fmtDate(saved.updated_at)}</span>}
                 {view.cur.missing
                   ? <span className="font-semibold text-amber-700 dark:text-amber-300" data-qa="growth-carried-note">· Not entered: every figure carried forward from earlier months</span>
@@ -156,8 +167,8 @@ export function GrowthDashboardPage() {
             <div className={CARDS_GRID}>
               {card('player_profiles')}
               {card('multi_event_share')}
+              {card('users_visited')}
               {card('mau')}
-              {card('my_games')}
             </div>
             <ParticipationChart view={view} />
             <SectionTitle>Activity</SectionTitle>

@@ -20,11 +20,11 @@ export const growthMonthsBetween = (a: GrowthMonth, b: GrowthMonth): number => m
 
 // ---------- Raw counts ----------
 
-/** The 20 month-end figures entered by hand (later pre-filled from EOS). */
+/** The 20 month-end figures: filled from EOS, checked and saved by a super admin. */
 export const GROWTH_COUNT_KEYS = [
   'host_orgs_total', 'host_orgs_with_event', 'host_orgs_scored', 'host_orgs_repeat', 'host_orgs_active',
-  'participating_orgs', 'events_run', 'players_total', 'players_multi_event', 'mau',
-  'matches_scored', 'matches_live', 'certificates', 'my_games', 'paid_orgs', 'mrr',
+  'participating_orgs', 'events_run', 'players_total', 'players_multi_event', 'mau', 'users_visited',
+  'matches_scored', 'matches_live', 'certificates', 'paid_orgs', 'mrr',
   'segment_college', 'segment_corporate', 'segment_school', 'segment_other',
 ] as const;
 export type GrowthCountKey = (typeof GROWTH_COUNT_KEYS)[number];
@@ -33,20 +33,20 @@ export type GrowthCountKey = (typeof GROWTH_COUNT_KEYS)[number];
 export type GrowthCounts = Partial<Record<GrowthCountKey, number | null>>;
 
 export const GROWTH_COUNT_LABELS: Record<GrowthCountKey, string> = {
-  host_orgs_total: 'Host orgs on EOS',
-  host_orgs_with_event: 'Host orgs that created an event',
-  host_orgs_scored: 'Host orgs that scored a match',
+  host_orgs_total: 'Organisations on EOS',
+  host_orgs_with_event: 'Orgs that created an event',
+  host_orgs_scored: 'Host orgs (completed a match)',
   host_orgs_repeat: 'Host orgs with 2+ events',
   host_orgs_active: 'Active orgs this month',
   participating_orgs: 'Participating orgs',
   events_run: 'Events run this month',
   players_total: 'Player profiles',
   players_multi_event: 'Players in 2+ events',
-  mau: 'Monthly active users',
+  mau: 'Active users (made a change)',
+  users_visited: 'Users who visited',
   matches_scored: 'Matches scored this month',
   matches_live: 'Matches scored live',
   certificates: 'Certificates issued this month',
-  my_games: 'My games logged this month',
   paid_orgs: 'Paying orgs',
   mrr: 'EOS MRR (₹)',
   segment_college: 'Colleges and universities',
@@ -57,11 +57,11 @@ export const GROWTH_COUNT_LABELS: Record<GrowthCountKey, string> = {
 
 /** How the monthly entry form groups the figures. */
 export const GROWTH_COUNT_GROUPS: ReadonlyArray<{ title: string; keys: readonly GrowthCountKey[] }> = [
-  { title: 'Host organisations', keys: ['host_orgs_total', 'host_orgs_with_event', 'host_orgs_scored', 'host_orgs_repeat', 'host_orgs_active', 'participating_orgs'] },
-  { title: 'Activity this month', keys: ['events_run', 'matches_scored', 'matches_live', 'certificates', 'my_games'] },
-  { title: 'Players', keys: ['players_total', 'players_multi_event', 'mau'] },
+  { title: 'Organisations', keys: ['host_orgs_total', 'host_orgs_with_event', 'host_orgs_scored', 'host_orgs_repeat', 'host_orgs_active', 'participating_orgs'] },
+  { title: 'Activity this month', keys: ['events_run', 'matches_scored', 'matches_live', 'certificates'] },
+  { title: 'Players', keys: ['players_total', 'players_multi_event', 'users_visited', 'mau'] },
   { title: 'Revenue', keys: ['paid_orgs', 'mrr'] },
-  { title: 'Segment mix (host orgs)', keys: ['segment_college', 'segment_corporate', 'segment_school', 'segment_other'] },
+  { title: 'Segment mix (all organisations)', keys: ['segment_college', 'segment_corporate', 'segment_school', 'segment_other'] },
 ];
 
 /** A part can't exceed its whole: [part, whole]. Shown as warnings on entry, not enforced. */
@@ -72,6 +72,7 @@ export const GROWTH_COUNT_CHECKS: ReadonlyArray<[GrowthCountKey, GrowthCountKey]
   ['host_orgs_active', 'host_orgs_total'],
   ['matches_live', 'matches_scored'],
   ['players_multi_event', 'players_total'],
+  ['mau', 'users_visited'],
   ['paid_orgs', 'host_orgs_total'],
 ];
 
@@ -86,9 +87,9 @@ export function growthCountWarnings(counts: GrowthCounts): string[] {
 
 /** Who and what the counts include, from the product note. */
 export const GROWTH_COUNTING_RULES: readonly string[] = [
-  'Organisation counts and the funnel include host orgs only: orgs that run events on EOS.',
-  "Orgs that compete in a host's event are counted separately as participating orgs, as potential converts to host orgs.",
-  'The Sportagon Demo org and test events on staging are excluded from every count.',
+  'Organisations on EOS counts every org with a workspace; the funnel and segment mix start from it.',
+  'A host org is one that hosts an event and has completed at least one match in it.',
+  "Participating orgs are orgs competing in a host's event; they are also counted in Organisations on EOS.",
 ];
 
 // ---------- Metrics ----------
@@ -113,7 +114,7 @@ export const GROWTH_NORTH_STAR = 'active_orgs';
 
 export const GROWTH_METRICS: readonly GrowthMetric[] = [
   { key: 'active_orgs', label: 'Active organisations', type: 'monthly', unit: 'count', count: 'host_orgs_active',
-    definition: 'Host orgs that set up an event this month or paid a subscription fee', why: 'North star: real institutional usage' },
+    definition: 'Orgs that completed a match or paid a subscription fee this month', why: 'North star: real institutional usage' },
   { key: 'orgs_on_eos', label: 'Organisations on EOS', type: 'cumulative', unit: 'count', count: 'host_orgs_total',
     definition: 'Orgs with a workspace', why: 'Reach and top of the funnel' },
   { key: 'events_run', label: 'Events run', type: 'monthly', unit: 'count', count: 'events_run',
@@ -127,13 +128,15 @@ export const GROWTH_METRICS: readonly GrowthMetric[] = [
   { key: 'repeat_rate', label: 'Repeat organisations', type: 'rate', unit: 'percent', ratio: ['host_orgs_repeat', 'host_orgs_scored'],
     definition: 'Orgs with 2+ events ÷ orgs that scored a match', why: 'The honest retention signal for an event product' },
   { key: 'player_profiles', label: 'Player profiles', type: 'cumulative', unit: 'count', count: 'players_total',
-    definition: 'Verified sports profiles', why: 'Size of the participation graph' },
+    definition: 'Users on a team or squad in at least one event', why: 'Size of the participation graph' },
   { key: 'multi_event_share', label: 'Players in 2+ events', type: 'rate', unit: 'percent', ratio: ['players_multi_event', 'players_total'],
     definition: 'Players with 2+ events ÷ all profiles', why: 'Whether the graph is connecting across events' },
-  { key: 'mau', label: 'Monthly active users', type: 'monthly', unit: 'count', count: 'mau',
-    definition: 'Distinct users who signed in this month', why: 'Whether players return between events' },
-  { key: 'my_games', label: 'My games logged', type: 'monthly', unit: 'count', count: 'my_games',
-    definition: 'Personal games scored this month', why: 'First player-led habit loop outside organised events' },
+  { key: 'mau', label: 'Active users (made a change)', type: 'monthly', unit: 'count', count: 'mau',
+    definition: 'Distinct users who saved, created or changed something in EOS this month', why: 'Whether people come back and use EOS, not just look' },
+  { key: 'users_visited', label: 'Users who visited', type: 'monthly', unit: 'count', count: 'users_visited',
+    definition: 'Distinct users who signed in and used EOS this month', why: 'Reach: how many people open EOS at all' },
+  { key: 'change_share', label: '% of Active users', type: 'rate', unit: 'percent', ratio: ['mau', 'users_visited'],
+    definition: 'Active users (made a change) ÷ users who visited', why: 'Separates "not coming" from "coming but only looking"' },
   { key: 'certificates', label: 'Certificates issued', type: 'monthly', unit: 'count', count: 'certificates',
     definition: 'Certificates issued from locked results', why: 'Output organisers value; proof results were locked' },
   { key: 'paid_orgs', label: 'Paying organisations', type: 'point', unit: 'count', count: 'paid_orgs',
@@ -144,11 +147,14 @@ export const GROWTH_METRICS: readonly GrowthMetric[] = [
 
 export const GROWTH_METRIC_KEYS = GROWTH_METRICS.map((m) => m.key);
 
+/** Metrics shown inside another card (% of Active users sits in Active users), so in no group. */
+export const GROWTH_INLINE_METRICS: readonly string[] = ['change_share'];
+
 /** How the scorecard groups the metrics. */
 export const GROWTH_METRIC_GROUPS: ReadonlyArray<{ title: string; keys: readonly string[] }> = [
   { title: 'Organisations', keys: ['active_orgs', 'orgs_on_eos', 'activation', 'repeat_rate'] },
   { title: 'Activity', keys: ['events_run', 'matches_scored', 'live_share', 'certificates'] },
-  { title: 'Players', keys: ['player_profiles', 'multi_event_share', 'mau', 'my_games'] },
+  { title: 'Players', keys: ['player_profiles', 'multi_event_share', 'users_visited', 'mau'] },
   { title: 'Revenue', keys: ['paid_orgs', 'mrr'] },
 ];
 export const growthMetric = (key: string): GrowthMetric | undefined => GROWTH_METRICS.find((m) => m.key === key);
@@ -263,7 +269,7 @@ const FUNNEL: Array<[GrowthCountKey, string]> = [
   ['host_orgs_repeat', 'Ran 2+ events'],
 ];
 
-/** Host-org funnel; conversion is each step over the one before it. */
+/** Organisation funnel; conversion is each step over the one before it. */
 export function growthFunnel(counts: GrowthCounts): GrowthFunnelStep[] {
   return FUNNEL.map(([key, label], i) => {
     const value = counts[key] ?? null;
@@ -274,6 +280,8 @@ export function growthFunnel(counts: GrowthCounts): GrowthFunnelStep[] {
 }
 
 export const GROWTH_SEGMENT_KEYS = ['segment_college', 'segment_corporate', 'segment_school', 'segment_other'] as const;
+/** The figures "Fill from EOS" counts: all of them. */
+export const GROWTH_FILL_KEYS: readonly GrowthCountKey[] = GROWTH_COUNT_KEYS;
 
 export interface GrowthSegment { key: GrowthCountKey; label: string; value: number | null; share: number | null }
 
@@ -329,3 +337,25 @@ export const growthMilestoneSchema = z.object({
 export type GrowthMilestoneInput = z.infer<typeof growthMilestoneSchema>;
 
 export const growthMilestoneStatusSchema = z.object({ status: z.enum(GROWTH_MILESTONE_STATUSES) });
+
+// ---------- User activity (feeds "Active users") ----------
+
+/** Activity days are calendar days in India. */
+export const GROWTH_ACTIVITY_TIME_ZONE = 'Asia/Kolkata';
+
+/** Writes a person did not really make: signing in and reading notifications. Paths are under /api. */
+export const GROWTH_ACTIVITY_NOT_A_CHANGE: readonly RegExp[] = [
+  /^\/auth(\/|$)/,
+  /^\/notifications\/(mark-seen|read-all|realtime-token)$/,
+  /^\/notifications\/[^/]+\/read$/,
+];
+
+const DAY_FMT = new Intl.DateTimeFormat('en-CA', { timeZone: GROWTH_ACTIVITY_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' });
+/** YYYY-MM-DD in India time. */
+export const growthActivityDay = (d: Date): string => DAY_FMT.format(d);
+
+/** Did this successful signed-in request change something the user meant to change? */
+export function isGrowthActivityChange(method: string, path: string): boolean {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase())) return false;
+  return !GROWTH_ACTIVITY_NOT_A_CHANGE.some((re) => re.test(path));
+}

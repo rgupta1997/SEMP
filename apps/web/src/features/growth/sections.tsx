@@ -21,7 +21,7 @@ const metricSeries = (months: GrowthResolvedMonth[], keys: readonly string[]): C
 
 // ---- Monthly table: every month side by side, so a figure can be checked against its neighbours ----
 
-const TABLE_METRICS = ['active_orgs', 'orgs_on_eos', 'events_run', 'matches_scored', 'live_share', 'activation', 'repeat_rate', 'player_profiles', 'mau', 'paid_orgs', 'mrr'];
+const TABLE_METRICS = ['active_orgs', 'orgs_on_eos', 'events_run', 'matches_scored', 'live_share', 'activation', 'repeat_rate', 'player_profiles', 'users_visited', 'mau', 'paid_orgs', 'mrr'];
 
 export function MonthlyTable({ months, picked, onPick }: { months: GrowthResolvedMonth[]; picked: GrowthMonth; onPick: (m: GrowthMonth) => void }) {
   const metrics = TABLE_METRICS.map((k) => growthMetric(k)!);
@@ -87,7 +87,7 @@ export function ParticipatingCard({ view }: { view: GrowthView }) {
         <p className="mt-1 text-[11.5px] leading-snug text-slate-500 dark:text-slate-400">Orgs competing in a host's event: the next hosts to win over</p>
         <Sparkline values={view.history.slice(-SPARK_MONTHS).map((m) => m.counts[k] ?? null)} className="mt-3" />
       </div>
-      <div className="mt-3 border-t border-slate-100 px-4 py-2 text-[11.5px] text-slate-400 dark:border-slate-800">Not counted as host orgs</div>
+      <div className="mt-3 border-t border-slate-100 px-4 py-2 text-[11.5px] text-slate-400 dark:border-slate-800">Also counted in Organisations on EOS</div>
     </div>
   );
 }
@@ -96,7 +96,7 @@ export function OrgsOverTime({ view }: { view: GrowthView }) {
   const months = view.history;
   const series = [...metricSeries(months, ['orgs_on_eos', GROWTH_NORTH_STAR]), ...countSeries(months, ['participating_orgs'])];
   return (
-    <Panel title="Organisations over time" subtitle="Host orgs on EOS, how many were active, and orgs taking part in their events">
+    <Panel title="Organisations over time" subtitle="All organisations, how many were active, and orgs taking part in events">
       <SeriesChart months={months.map((m) => m.month)} series={series} kind="lines" label="Organisations by month" qa="growth-orgs-chart" />
     </Panel>
   );
@@ -105,8 +105,8 @@ export function OrgsOverTime({ view }: { view: GrowthView }) {
 export function SegmentsOverTime({ view }: { view: GrowthView }) {
   const months = view.history;
   return (
-    <Panel title="Segment mix by month" subtitle="Host orgs by segment, stacked to the month's total">
-      <SeriesChart months={months.map((m) => m.month)} series={countSeries(months, GROWTH_SEGMENT_KEYS)} kind="stacked" label="Host orgs by segment, by month" qa="growth-segments-chart" />
+    <Panel title="Segment mix by month" subtitle="Organisations by segment, stacked to the month's total">
+      <SeriesChart months={months.map((m) => m.month)} series={countSeries(months, GROWTH_SEGMENT_KEYS)} kind="stacked" label="Organisations by segment, by month" qa="growth-segments-chart" />
     </Panel>
   );
 }
@@ -117,7 +117,7 @@ export function ParticipationChart({ view }: { view: GrowthView }) {
   const months = view.history;
   return (
     <Panel title="Participation graph" subtitle="Player profiles on EOS, who came back this month, and personal games logged">
-      <SeriesChart months={months.map((m) => m.month)} series={metricSeries(months, ['player_profiles', 'mau', 'my_games'])} kind="lines" label="Players by month" qa="growth-players-chart" />
+      <SeriesChart months={months.map((m) => m.month)} series={metricSeries(months, ['player_profiles', 'users_visited', 'mau'])} kind="lines" label="Players by month" qa="growth-players-chart" />
     </Panel>
   );
 }
