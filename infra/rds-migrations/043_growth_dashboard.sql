@@ -1,5 +1,5 @@
 -- EOS growth dashboard - the RDS twin of
--- supabase/migrations/20261217000000_growth_dashboard.sql.
+-- supabase/migrations/20261221000000_growth_dashboard.sql.
 --
 -- STATUS: NOT APPLIED. Written 2026-12-17. Numbered 043: 041/042 are the city tables, merged first.
 --
@@ -19,6 +19,7 @@ create table if not exists growth_snapshots (
   events_run            integer,
   players_total         integer,
   players_multi_event   integer,
+  new_users             integer,
   mau                   integer,
   users_visited         integer,
   matches_scored        integer,
@@ -40,7 +41,7 @@ create table if not exists growth_snapshots (
     coalesce(host_orgs_active, 0) >= 0 and coalesce(participating_orgs, 0) >= 0 and
     coalesce(events_run, 0) >= 0 and coalesce(players_total, 0) >= 0 and
     coalesce(players_multi_event, 0) >= 0 and coalesce(mau, 0) >= 0 and
-    coalesce(users_visited, 0) >= 0 and
+    coalesce(users_visited, 0) >= 0 and coalesce(new_users, 0) >= 0 and
     coalesce(matches_scored, 0) >= 0 and coalesce(matches_live, 0) >= 0 and
     coalesce(certificates, 0) >= 0 and
     coalesce(paid_orgs, 0) >= 0 and coalesce(mrr, 0) >= 0 and

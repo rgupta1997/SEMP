@@ -88,6 +88,7 @@ async function countOnce(prisma: Prisma, month: GrowthMonth): Promise<GrowthCoun
       (select count(*) from players where events >= 2) players_multi_event,
       (select count(distinct user_id) from user_activity_days a, b where a.day >= b.ds and a.day < b.de and a.wrote) mau,
       (select count(distinct user_id) from user_activity_days a, b where a.day >= b.ds and a.day < b.de) users_visited,
+      (select count(*) from users u, b where u.created_at >= b.s and u.created_at < b.e) new_users,
       (select count(*) from done, b where done.completed_at >= b.s) matches_scored,
       (select count(*) from done, b where done.completed_at >= b.s and done.live_started_at is not null) matches_live,
       (select count(*) from certificates c, b where c.issued_at >= b.s and c.issued_at < b.e and c.revoked_at is null) certificates,

@@ -79,20 +79,34 @@ function TargetNote({ r }: { r: MetricReading }) {
 }
 
 /** One metric as a headline figure: change, recent months and its target. */
-export function KpiCard({ r, defined, extra }: { r: MetricReading; defined?: boolean; extra?: ReactNode }) {
+export function KpiCard({ r, defined, extra, compact }: { r: MetricReading; defined?: boolean; extra?: ReactNode; compact?: boolean }) {
+  const figure = (
+    <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+      <span className={cn(FIGURE, compact ? 'text-[22px]' : 'text-[28px]', 'leading-none')}>{fmtMetric(r.metric, r.value)}</span>
+      {r.carried ? <CarriedTag /> : <Delta text={deltaOf(r)} value={r.change} />}
+    </div>
+  );
+  const definition = defined && <p className="mt-1 text-[11.5px] leading-snug text-slate-500 dark:text-slate-400">{r.metric.definition}</p>;
+  const footer = 'border-t border-slate-100 py-2 text-[11.5px] text-slate-500 dark:border-slate-800 dark:text-slate-400';
+  // Compact cards share their parent's rows (subgrid), so label, text, chart and footer line up across the row.
+  if (compact) return (
+    <div className={cn(PANEL, 'row-span-4 grid min-w-0 grid-rows-subgrid')} data-qa={`growth-kpi-${r.metric.key}`}>
+      <div className="px-3 pt-3.5"><div className={EYEBROW}>{r.metric.label}</div>{figure}</div>
+      <div className="-mt-2 px-3">{extra}{definition}</div>
+      <div className="self-end px-3"><Sparkline values={r.spark} /></div>
+      <div className={cn(footer, 'px-3')}><TargetNote r={r} /></div>
+    </div>
+  );
   return (
-    <div className={cn(PANEL, 'flex flex-col')} data-qa={`growth-kpi-${r.metric.key}`}>
+    <div className={cn(PANEL, 'flex min-w-0 flex-col')} data-qa={`growth-kpi-${r.metric.key}`}>
       <div className="flex-1 px-4 pt-3.5">
         <div className={EYEBROW}>{r.metric.label}</div>
-        <div className="mt-1.5 flex items-baseline gap-2">
-          <span className={cn(FIGURE, 'text-[28px] leading-none')}>{fmtMetric(r.metric, r.value)}</span>
-          {r.carried ? <CarriedTag /> : <Delta text={deltaOf(r)} value={r.change} />}
-        </div>
+        {figure}
         {extra}
-        {defined && <p className="mt-1 text-[11.5px] leading-snug text-slate-500 dark:text-slate-400">{r.metric.definition}</p>}
+        {definition}
         <Sparkline values={r.spark} className="mt-3" />
       </div>
-      <div className="mt-3 border-t border-slate-100 px-4 py-2 text-[11.5px] text-slate-500 dark:border-slate-800 dark:text-slate-400"><TargetNote r={r} /></div>
+      <div className={cn(footer, 'mt-3 px-4')}><TargetNote r={r} /></div>
     </div>
   );
 }

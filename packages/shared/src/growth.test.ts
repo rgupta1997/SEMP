@@ -25,7 +25,7 @@ describe('growth months', () => {
 
 describe('growth metrics', () => {
   it('has 20 raw counts, unique metric keys and active orgs as the north star', () => {
-    expect(GROWTH_COUNT_KEYS).toHaveLength(20);
+    expect(GROWTH_COUNT_KEYS).toHaveLength(21);
     expect(new Set(GROWTH_METRICS.map((m) => m.key)).size).toBe(GROWTH_METRICS.length);
     expect(metric(GROWTH_NORTH_STAR).count).toBe('host_orgs_active');
   });

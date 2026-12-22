@@ -27,6 +27,8 @@ const TAB_PARAM = 'tab';
 const isTab = (v: string | null): v is TabId => TABS.some((t) => t.id === v);
 
 const CARDS_GRID = 'grid gap-3 sm:grid-cols-2 xl:grid-cols-4';
+// Compact cards span 4 rows each (subgrid), so the gap also spaces the parts inside a card.
+const CARDS_GRID_5 = 'grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5';
 
 function SectionTitle({ children }: { children: ReactNode }) {
   return <h2 className={cn(EYEBROW, 'px-1 pt-2')}>{children}</h2>;
@@ -60,7 +62,7 @@ export function GrowthDashboardPage() {
       </p>
     );
   };
-  const card = (key: string) => view && <KpiCard key={key} r={readMetric(growthMetric(key)!, view)} defined extra={key === 'mau' ? activeShare() : undefined} />;
+  const card = (key: string, compact?: boolean) => view && <KpiCard key={key} r={readMetric(growthMetric(key)!, view)} defined compact={compact} extra={key === 'mau' ? activeShare() : undefined} />;
   const noMonths = (
     <EmptyState icon={<TrendingUp size={26} />} title="No months entered yet"
       description="Enter the first month's figures. The KPIs, trends, funnel and targets fill in from there."
@@ -164,11 +166,8 @@ export function GrowthDashboardPage() {
         {tab === 'players' && (view ? (
           <>
             <SectionTitle>Players</SectionTitle>
-            <div className={CARDS_GRID}>
-              {card('player_profiles')}
-              {card('multi_event_share')}
-              {card('users_visited')}
-              {card('mau')}
+            <div className={CARDS_GRID_5}>
+              {['player_profiles', 'multi_event_share', 'new_users', 'users_visited', 'mau'].map((k) => card(k, true))}
             </div>
             <ParticipationChart view={view} />
             <SectionTitle>Activity</SectionTitle>

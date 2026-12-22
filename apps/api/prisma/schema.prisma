@@ -2161,6 +2161,7 @@ model growth_snapshots {
   events_run           Int?
   players_total        Int?
   players_multi_event  Int?
+  new_users            Int?
   mau                  Int?
   users_visited        Int?
   matches_scored       Int?

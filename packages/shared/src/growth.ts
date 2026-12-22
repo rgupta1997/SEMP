@@ -20,10 +20,10 @@ export const growthMonthsBetween = (a: GrowthMonth, b: GrowthMonth): number => m
 
 // ---------- Raw counts ----------
 
-/** The 20 month-end figures: filled from EOS, checked and saved by a super admin. */
+/** The month-end figures: filled from EOS, checked and saved by a super admin. */
 export const GROWTH_COUNT_KEYS = [
   'host_orgs_total', 'host_orgs_with_event', 'host_orgs_scored', 'host_orgs_repeat', 'host_orgs_active',
-  'participating_orgs', 'events_run', 'players_total', 'players_multi_event', 'mau', 'users_visited',
+  'participating_orgs', 'events_run', 'players_total', 'players_multi_event', 'new_users', 'mau', 'users_visited',
   'matches_scored', 'matches_live', 'certificates', 'paid_orgs', 'mrr',
   'segment_college', 'segment_corporate', 'segment_school', 'segment_other',
 ] as const;
@@ -42,6 +42,7 @@ export const GROWTH_COUNT_LABELS: Record<GrowthCountKey, string> = {
   events_run: 'Events run this month',
   players_total: 'Player profiles',
   players_multi_event: 'Players in 2+ events',
+  new_users: 'New users',
   mau: 'Active users (made a change)',
   users_visited: 'Users who visited',
   matches_scored: 'Matches scored this month',
@@ -59,7 +60,7 @@ export const GROWTH_COUNT_LABELS: Record<GrowthCountKey, string> = {
 export const GROWTH_COUNT_GROUPS: ReadonlyArray<{ title: string; keys: readonly GrowthCountKey[] }> = [
   { title: 'Organisations', keys: ['host_orgs_total', 'host_orgs_with_event', 'host_orgs_scored', 'host_orgs_repeat', 'host_orgs_active', 'participating_orgs'] },
   { title: 'Activity this month', keys: ['events_run', 'matches_scored', 'matches_live', 'certificates'] },
-  { title: 'Players', keys: ['players_total', 'players_multi_event', 'users_visited', 'mau'] },
+  { title: 'Players', keys: ['players_total', 'players_multi_event', 'new_users', 'users_visited', 'mau'] },
   { title: 'Revenue', keys: ['paid_orgs', 'mrr'] },
   { title: 'Segment mix (all organisations)', keys: ['segment_college', 'segment_corporate', 'segment_school', 'segment_other'] },
 ];
@@ -131,6 +132,8 @@ export const GROWTH_METRICS: readonly GrowthMetric[] = [
     definition: 'Users on a team or squad in at least one event', why: 'Size of the participation graph' },
   { key: 'multi_event_share', label: 'Players in 2+ events', type: 'rate', unit: 'percent', ratio: ['players_multi_event', 'players_total'],
     definition: 'Players with 2+ events ÷ all profiles', why: 'Whether the graph is connecting across events' },
+  { key: 'new_users', label: 'New users', type: 'monthly', unit: 'count', count: 'new_users',
+    definition: 'Accounts created this month, sign-ups and players added by organisers', why: 'Whether EOS keeps reaching new people' },
   { key: 'mau', label: 'Active users (made a change)', type: 'monthly', unit: 'count', count: 'mau',
     definition: 'Distinct users who saved, created or changed something in EOS this month', why: 'Whether people come back and use EOS, not just look' },
   { key: 'users_visited', label: 'Users who visited', type: 'monthly', unit: 'count', count: 'users_visited',
@@ -154,7 +157,7 @@ export const GROWTH_INLINE_METRICS: readonly string[] = ['change_share'];
 export const GROWTH_METRIC_GROUPS: ReadonlyArray<{ title: string; keys: readonly string[] }> = [
   { title: 'Organisations', keys: ['active_orgs', 'orgs_on_eos', 'activation', 'repeat_rate'] },
   { title: 'Activity', keys: ['events_run', 'matches_scored', 'live_share', 'certificates'] },
-  { title: 'Players', keys: ['player_profiles', 'multi_event_share', 'users_visited', 'mau'] },
+  { title: 'Players', keys: ['player_profiles', 'multi_event_share', 'new_users', 'users_visited', 'mau'] },
   { title: 'Revenue', keys: ['paid_orgs', 'mrr'] },
 ];
 export const growthMetric = (key: string): GrowthMetric | undefined => GROWTH_METRICS.find((m) => m.key === key);
