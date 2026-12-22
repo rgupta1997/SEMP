@@ -128,10 +128,10 @@ describe('the assignment context is reachable', () => {
   });
 
   it('and still gives the same official the match, and only the match', () => {
-    // What is on, what happened, where that leaves the table. An official has no
-    // business in the event's approvals, communications or certificates.
+    // What is on, what happened, where that leaves the table, and the event's stats. An
+    // official has no business in the event's approvals, communications or certificates.
     const items = resolveNav(ctx({ id: 'e1', kind: 'event', roleCodes: ['official'] }), NONE);
-    expect(keys(items)).toEqual(['overview', 'schedule', 'results', 'standings']);
+    expect(keys(items)).toEqual(['overview', 'schedule', 'results', 'standings', 'stats']);
   });
 });
 

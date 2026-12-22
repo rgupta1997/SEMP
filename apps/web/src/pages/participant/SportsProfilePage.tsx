@@ -7,7 +7,7 @@ import { useUrlState } from '../../components/primitives';
 import { AtSign, Award, BarChart3, Check, ChevronDown, ChevronUp, Copy, Download, ExternalLink, Eye, Globe, History, LayoutGrid, Lock, MapPin, Medal, Pencil, Share2, ShieldCheck, Trophy, Users, X } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 import {
-  GENDERS, GENDER_LABEL, INDIAN_STATES, JERSEY_NUMBER_MAX, JERSEY_NUMBER_MIN, PROFILE_AGE_MAX, PROFILE_AGE_MIN, PROFILE_CITY_MAX,
+  GENDERS, GENDER_LABEL, JERSEY_NUMBER_MAX, JERSEY_NUMBER_MIN, PROFILE_AGE_MAX, PROFILE_AGE_MIN,
   isJerseyNumber, isProfileDob, type Gender,
 } from '@semp/shared';
 import { PERSONAL_PLANS_ON } from '@semp/entitlements';
@@ -29,6 +29,7 @@ import { BirthDatePicker } from '../../features/personal/BirthDatePicker';
 import { useSportIcon } from '../../features/personal/SportFilter';
 import { HEX_CLIP, PERSONAL_NAVY, TEAL_TILE } from '../../features/personal/styles';
 import type { CareerStatsData } from '../../components/participant/types';
+import { CityPicker, cityValueOf, type CityValue } from '../../components/CityPicker';
 
 // My Sports Profile (PG-12, F-046..F-050).
 //
@@ -54,7 +55,7 @@ interface Identity {
   email_verified: boolean;
   phone_verified: boolean;
   controlled: { handle: string | null; tagline: string | null; preferred_sports: string[]; jersey_number: number | null; avatar_url: string | null };
-  personal: { gender: Gender | null; date_of_birth: string | null; city: string | null; state: string | null };
+  personal: { gender: Gender | null; date_of_birth: string | null; city: string | null; city_id?: number | null; state: string | null };
   privacy: { public_profile: boolean; public_stats: boolean; discoverable: boolean; verified_records_visible: boolean };
   public_url: string | null;
 }
@@ -322,8 +323,10 @@ function EditProfileModal({ id, onClose, onSaved }: { id: Identity; onClose: () 
   const [jersey, setJersey] = useState(id.controlled.jersey_number?.toString() ?? '');
   const [gender, setGender] = useState<Gender | ''>(id.personal.gender ?? '');
   const [dob, setDob] = useState(id.personal.date_of_birth ?? '');
-  const [city, setCity] = useState(id.personal.city ?? '');
-  const [homeState, setHomeState] = useState(id.personal.state ?? '');
+  // Picked from the city list; the server sets the state from it.
+  const [city, setCity] = useState<CityValue | null>(cityValueOf(id.personal.city, id.personal.city_id));
+  // No city to start with: saving must not send a clear, which would also wipe the saved state.
+  const hadCity = !!(id.personal.city || id.personal.city_id);
   const [busy, setBusy] = useState(false);
   const { data: sportsList } = useApi<Array<{ id: string; name: string }>>('/sports');
   const iconOf = useSportIcon();
@@ -380,8 +383,8 @@ function EditProfileModal({ id, onClose, onSaved }: { id: Identity; onClose: () 
         jersey_number: jerseyNumber,
         gender: gender || null,
         date_of_birth: dob || null,
-        city: city.trim() || null,
-        state: homeState || null,
+        // A picked city sets city and state; clearing one that was there clears both; otherwise untouched.
+        ...(city?.id ? { city_id: city.id } : !city && hadCity ? { city_id: null } : {}),
         ...(trimmedHandle ? { handle: trimmedHandle } : {}),
       });
       onSaved();
@@ -474,14 +477,10 @@ function EditProfileModal({ id, onClose, onSaved }: { id: Identity; onClose: () 
               <span className="mb-1.5 block text-xs font-bold text-slate-600 dark:text-slate-300">Date of birth</span>
               <BirthDatePicker value={dob} onChange={(v) => { setDob(v); setHandleError(null); }} />
             </div>
-            <label className="block min-w-0">
+            <div className="min-w-0">
               <span className="mb-1.5 block text-xs font-bold text-slate-600 dark:text-slate-300">City</span>
-              <input value={city} onChange={(e) => setCity(e.target.value.slice(0, PROFILE_CITY_MAX))} placeholder="e.g. Kochi" className={FIELD} data-qa="profile-city" />
-            </label>
-            <div className="min-w-0 sm:col-span-2">
-              <span className="mb-1.5 block text-xs font-bold text-slate-600 dark:text-slate-300">State</span>
-              <PickList value={homeState} onChange={setHomeState} placeholder="Choose your state" searchPlaceholder="Search states" ariaLabel="State" className={PILL_PICK}
-                options={[{ value: '', label: 'Not set' }, ...INDIAN_STATES.map((st) => ({ value: st, label: st }))]} />
+              <CityPicker value={city} onChange={setCity} placeholder="Search, e.g. Kochi" qa="profile-city" />
+              <span className="mt-1 block text-[11px] text-slate-500 dark:text-slate-400">Your state comes with the city.</span>
             </div>
           </div>
         </ModalSection>
@@ -554,9 +553,6 @@ function MoreSports({ sports }: { sports: string[] }) {
 
 // Small label above a fact on the athlete banner.
 const FACT_LABEL = 'text-[10px] font-bold uppercase tracking-[0.14em] text-white/45';
-
-// Text field in the profile's pop-ups.
-const FIELD = 'h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-800 placeholder:text-slate-400 focus:border-[var(--accent-deep)] focus:outline-none focus:ring-[3px] focus:ring-[var(--accent)]/25 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100';
 
 // Pill buttons for the profile's pop-ups, in the personal workspace's teal.
 const MODAL_PRIMARY = 'inline-flex items-center gap-1.5 rounded-full bg-[var(--accent)] px-5 py-2 text-sm font-black text-slate-950 shadow-lg shadow-[var(--accent)]/20 transition hover:brightness-105 disabled:opacity-60';

@@ -8,6 +8,7 @@ import { makeGuards } from '../../http/middleware/permissions.js';
 import { ConflictError, NotFoundError, ValidationError } from '../../shared/errors.js';
 import { audit, AUDIT_ACTIONS } from '../iam/audit.service.js';
 import { refreshAwardCareerStats, syncScopeAchievements } from './award-achievements.service.js';
+import { awardPerformanceKey, awardPerformances } from './award-performance.service.js';
 import { awardTypeInclude, awardTypeUsage, awardTypeView, setAwardTypeSports } from './award-types.service.js';
 import {
   resolveAwardScope, scopeAwardTypes, scopeParticipants, scopeWhere, toChampionshipAwardRows,
@@ -83,21 +84,38 @@ export function makeChampionshipAwardsRouter(prisma: Prisma): Router {
       prisma.fixture_awards.findMany({
         where: { fixtures: { tournament_disciplines: { tournament_sports: { tournaments: { championship_id: championshipId } } } } },
         select: {
-          id: true, fixture_id: true, award_name: true, recipient_team_id: true,
+          id: true, fixture_id: true, award_name: true, recipient_team_id: true, recipient_user_id: true,
           users: { select: { name: true } }, teams: { select: { name: true } },
+          fixtures: { select: { home_team_id: true, away_team_id: true } },
         },
         orderBy: { created_at: 'asc' },
       }),
     ]);
+    // The player's squad in that match: their shirt number and which side they were on.
+    const userIds = [...new Set(match.map((a) => a.recipient_user_id).filter((x): x is string => !!x))];
+    const teamIds = [...new Set(match.flatMap((a) => [a.fixtures.home_team_id, a.fixtures.away_team_id]).filter((x): x is string => !!x))];
+    const squads = userIds.length ? await prisma.team_members.findMany({
+      where: { user_id: { in: userIds }, team_id: { in: teamIds } },
+      select: { user_id: true, team_id: true, jersey_number: true, teams: { select: { name: true } } },
+    }) : [];
+    const performance = await awardPerformances(prisma, match.flatMap((a) => (a.recipient_user_id ? [{ fixture_id: a.fixture_id, user_id: a.recipient_user_id }] : [])));
+    const squadOf = (a: (typeof match)[number]) => squads.find((m) => m.user_id === a.recipient_user_id
+      && (m.team_id === a.fixtures.home_team_id || m.team_id === a.fixtures.away_team_id));
     res.json({
       event: event.map(awardView),
-      match: match.map((a) => ({
-        id: a.id,
-        fixture_id: a.fixture_id,
-        award_name: a.award_name,
-        recipient_name: a.users?.name ?? a.teams?.name ?? null,
-        team_award: !!a.recipient_team_id,
-      })),
+      match: match.map((a) => {
+        const squad = squadOf(a);
+        return {
+          id: a.id,
+          fixture_id: a.fixture_id,
+          award_name: a.award_name,
+          recipient_name: a.users?.name ?? a.teams?.name ?? null,
+          team_award: !!a.recipient_team_id,
+          jersey_number: squad?.jersey_number ?? null,
+          recipient_team_name: squad?.teams?.name ?? null,
+          performance: a.recipient_user_id ? performance.get(awardPerformanceKey(a.fixture_id, a.recipient_user_id)) ?? [] : [],
+        };
+      }),
     });
   }));
 

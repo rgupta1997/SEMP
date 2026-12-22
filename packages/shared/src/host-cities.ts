@@ -30,3 +30,25 @@ export const hostCitiesFor = (c: { host_cities?: readonly string[] | null; venue
 export function citiesShort(list: readonly string[], max = 2): string {
   return list.length > max ? `${list.slice(0, max).join(', ')} +${list.length - max}` : list.join(', ');
 }
+
+/** A city name as compared: no accents, case or extra spaces ("Aurangābād" = "aurangabad"). */
+const nameKey = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+
+/** One host city: picked ones carry an id and state, older typed ones only a name. */
+export interface HostCity { name: string; id?: number | null; state?: string | null }
+
+/** Same place: by id when both have one, else by name. */
+export const sameHostCity = (a: HostCity, b: HostCity): boolean =>
+  a.id && b.id ? a.id === b.id : nameKey(a.name) === nameKey(b.name);
+
+/** Each place once, first kept. */
+export function uniqueHostCities<T extends HostCity>(list: readonly T[]): T[] {
+  const out: T[] = [];
+  for (const c of list) if (c.name.trim() && !out.some((o) => sameHostCity(o, c))) out.push(c);
+  return out;
+}
+
+/** Display names; two places sharing a name get their state: "Aurangabad (Bihar)". */
+export function hostCityLabels(list: readonly HostCity[]): string[] {
+  return list.map((c) => (c.state && list.filter((o) => nameKey(o.name) === nameKey(c.name)).length > 1 ? `${c.name.trim()} (${c.state})` : c.name.trim()));
+}

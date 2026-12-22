@@ -6,10 +6,12 @@ import { api } from '../../lib/api';
 import { useApi } from '../../lib/hooks';
 import { cn, confirmDialog, EmptyState, toast } from '../../components/ui';
 import { IconAction } from '../../components/CrewPanel';
-import { SportsDecor } from '../../features/schedule/ScheduleParts';
+import { SportsDecor, ViewTabs } from '../../features/schedule/ScheduleParts';
 import { AwardTypeFormModal } from '../../features/awards/AwardTypeFormModal';
 import { inScope, ScopeAwardsEditor, type AwardScopeRef, type ChampionshipAward } from '../../features/awards/ScopeAwardsEditor';
 import { LEVEL_LABEL, RECIPIENT_LABEL, type AwardType, type AwardTypeBody } from '../../features/awards/types';
+import { MatchAwardsTab } from '../../features/awards/MatchAwardsPanel';
+import type { AwardsBoardData } from '../../features/awards/AwardsBoard';
 import { useEvent } from './EventLayout';
 import { useEventPlan } from '../../lib/eventPlan';
 import { CapabilityLock } from '../../components/CapabilityLock';
@@ -20,7 +22,7 @@ const scopeKey = (s: AwardScopeRef) => `${s.level}|${s.tournament_id ?? ''}|${s.
 
 // Awards above match level for one event: per sport within a tournament, per
 // tournament, and for the whole event - plus award types that exist only here.
-// Match awards stay on the match console, where the scorer gives them.
+// Match awards are given on the match console; each sport lists them here, read-only.
 export function EventAwardsPage() {
   // An overall organiser gives awards at every level; a sport organiser only within
   // the sports they run (the server enforces the same).
@@ -35,6 +37,9 @@ export function EventAwardsPage() {
   const sportIcon = (sportId?: string) => catalogue.find((c) => c.id === sportId)?.icon || '🏅';
   const ownTypesPath = `/championships/${eventId}/award-types`;
   const { data: ownTypes = [] } = useApi<AwardType[]>(canManage ? ownTypesPath : null);
+  // Same queries Results uses, so the match awards here match the match rows there.
+  const { data: board } = useApi<AwardsBoardData>(organises ? `/championships/${eventId}/awards/board` : null);
+  const { data: fixtures = [] } = useApi<any[]>(organises ? `/championships/${eventId}/fixtures` : null);
 
   const scopes = useMemo<Array<AwardScopeRef & { sport_id?: string }>>(() => {
     const multi = tournaments.length > 1;
@@ -70,6 +75,7 @@ export function EventAwardsPage() {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const selected = scopes.find((s) => scopeKey(s) === selectedKey) ?? scopes[0];
 
+  const [tab, setTab] = useState<'give' | 'match'>('give');
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<AwardType | null>(null);
 
@@ -119,6 +125,10 @@ export function EventAwardsPage() {
   }
 
   const countIn = (s: AwardScopeRef) => awards.filter((a) => inScope(a, s)).length;
+  // A sport organiser sees only their sports' matches, as everywhere else on this page.
+  const myFixtures = fixtures.filter((f) => canManage || canManageSport(f.sport_id));
+  const mine = new Set(myFixtures.map((f) => f.id));
+  const matchAwards = (board?.match ?? []).filter((a) => mine.has(a.fixture_id));
 
   if (!awardsOk) return <CapabilityLock capability="event_awards" />;
 
@@ -154,6 +164,12 @@ export function EventAwardsPage() {
         </div>
       </section>
 
+      <ViewTabs value={tab} onChange={setTab} options={[
+        { value: 'give', label: 'Give awards', icon: Trophy },
+        { value: 'match', label: 'Match awards', icon: Medal, badge: matchAwards.length ? <span className="rounded-full bg-amber-100 px-1.5 text-[11px] font-bold text-amber-700 dark:bg-amber-500/20 dark:text-amber-300">{matchAwards.length}</span> : undefined },
+      ]} />
+
+      {tab === 'match' ? <MatchAwardsTab fixtures={myFixtures} awards={matchAwards} /> : (<>
       {/* Phone and tablet: where to give awards, as chips. */}
       <nav aria-label="Where the award is given" className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 [scrollbar-width:thin] lg:hidden">
         {scopes.map((s) => {
@@ -248,6 +264,7 @@ export function EventAwardsPage() {
           )}
         </section>
       )}
+      </>)}
 
       {creating && (
         <AwardTypeFormModal

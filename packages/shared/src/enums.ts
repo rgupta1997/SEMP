@@ -455,6 +455,9 @@ export const CHAMPIONSHIP_STATUS_TRANSITIONS: Record<ChampionshipStatus, Champio
   CHAMPIONSHIP_STATUS.map((from) => [from, CHAMPIONSHIP_STATUS.filter((to) => to !== from)]),
 ) as Record<ChampionshipStatus, ChampionshipStatus[]>;
 
+/** Statuses in which matches cannot be scored (the fixtures routes refuse them). */
+export const SCORING_CLOSED_STATUSES: readonly ChampionshipStatus[] = ['draft', 'registration_open'];
+
 /** Moving an event to an earlier stage, e.g. Completed back to Ongoing. */
 export const isStatusRollback = (from: ChampionshipStatus, to: ChampionshipStatus): boolean =>
   CHAMPIONSHIP_STATUS.indexOf(to) < CHAMPIONSHIP_STATUS.indexOf(from);

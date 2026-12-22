@@ -3,7 +3,8 @@ import { ORG_SEGMENT, ORG_SEGMENT_LABELS, type OrgSegment } from '@semp/shared';
 import { suggestShort } from '../lib/format';
 import { useQueryClient } from '@tanstack/react-query';
 import { BRAND } from '../lib/brand';
-import { AlertCircle, Check, Globe, Landmark, MapPin } from 'lucide-react';
+import { AlertCircle, Check, Landmark, MapPin } from 'lucide-react';
+import { CityPicker, cityValueLabel, cityValueOf, type CityValue } from './CityPicker';
 import { Button, Field, FieldError, Input, Modal, Toggle, cn } from './ui';
 import { TeamAvatar } from '../features/schedule/ScheduleParts';
 import { PERSONAL_NAVY, PILL_BRAND, PILL_TEAL } from '../features/personal/styles';
@@ -18,6 +19,8 @@ export interface InstitutionFormBody {
   short_name?: string;
   code?: string;
   city?: string;
+  /** The picked city; the server fills city and country from it. */
+  city_id?: number | null;
   country?: string;
   segment?: OrgSegment;
   logo_url?: string;
@@ -55,8 +58,10 @@ export function InstitutionFormModal({ mode = 'create', initial, onClose, onSubm
   const [name, setName] = useState(initial?.name ?? '');
   const [shortName, setShortName] = useState(initial?.short_name ?? '');
   const [code, setCode] = useState(initial?.code ?? '');
-  const [city, setCity] = useState(initial?.city ?? '');
-  const [country, setCountry] = useState(initial?.country ?? 'India');
+  // Picked from the city list; the country comes with it.
+  const [city, setCity] = useState<CityValue | null>(cityValueOf(initial?.city, initial?.city_id));
+  const country = city?.country ?? initial?.country ?? 'India';
+  const place = city ? cityValueLabel(city) : '';
   // Asked on create; an existing org opens with its saved type.
   const [segment, setSegment] = useState<OrgSegment | null>(initial?.segment ?? null);
   const [withPoc, setWithPoc] = useState(false);
@@ -93,7 +98,7 @@ export function InstitutionFormModal({ mode = 'create', initial, onClose, onSubm
     // duplicate). Only enforced there - an existing organization predating this
     // rule can still have its other fields edited without being forced to backfill
     // a city first.
-    if (!isEdit && !city.trim()) errs.city = 'City is required';
+    if (!isEdit && !city) errs.city = 'City is required: search for it and pick it from the list';
     if (!segment) errs.segment = 'Pick what type of organization it is';
     if (!isEdit && withPoc && !found) {
       if (!pocName.trim()) errs.pocName = 'Point-of-contact name is required';
@@ -110,8 +115,8 @@ export function InstitutionFormModal({ mode = 'create', initial, onClose, onSubm
       name: name.trim(),
       short_name: resolvedShortName.trim().toUpperCase(),
       code: code.trim() || undefined,
-      city: city.trim() || undefined,
-      country: country.trim() || 'India',
+      ...(city?.id ? { city: city.name, city_id: city.id } : {}),
+      country,
       segment,
     };
     if (!isEdit && withPoc) {
@@ -187,13 +192,13 @@ export function InstitutionFormModal({ mode = 'create', initial, onClose, onSubm
         {/* How it will show on standings, certificates and phone screens, as it is typed. */}
         {!teal ? (
           <ModalPreview badge={previewShort} title={name.trim() || 'Your organization'}
-            sub={<span className="inline-flex items-center gap-1"><MapPin size={11} aria-hidden />{[city.trim(), country.trim()].filter(Boolean).join(', ') || 'City, Country'}</span>} />
+            sub={<span className="inline-flex items-center gap-1"><MapPin size={11} aria-hidden />{place || 'City'}</span>} />
         ) : (
         <div className="flex items-center gap-3 rounded-2xl bg-slate-50 px-3 py-3 dark:bg-slate-800/50">
           <TeamAvatar name={name || 'Organization'} short={previewShort} />
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm font-black text-slate-900 dark:text-slate-100">{name.trim() || 'Your organization'}</span>
-            <span className="flex items-center gap-1 truncate text-xs text-slate-500 dark:text-slate-400"><MapPin size={12} aria-hidden />{[city.trim(), country.trim()].filter(Boolean).join(', ') || 'City, Country'}</span>
+            <span className="flex items-center gap-1 truncate text-xs text-slate-500 dark:text-slate-400"><MapPin size={12} aria-hidden />{place || 'City'}</span>
           </span>
           <span className="shrink-0 text-[10px] font-black uppercase tracking-[0.14em] text-slate-400">Preview</span>
         </div>
@@ -234,21 +239,13 @@ export function InstitutionFormModal({ mode = 'create', initial, onClose, onSubm
           {SHOW_CODE_FIELD && (
             <label className="block"><span className={LABEL}>Code</span><input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Optional" className={FIELD} /></label>
           )}
-          <label className="block" data-invalid={!!fieldErrors.city}>
+          <div className="sm:col-span-2" data-invalid={!!fieldErrors.city}>
             <span className={LABEL}>City{isEdit ? '' : ' *'}</span>
-            <span className="relative block">
-              <MapPin size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden />
-              <input value={city} onChange={(e) => { setCity(e.target.value); clearFieldError('city'); }} placeholder="e.g. Mumbai" aria-invalid={!!fieldErrors.city} className={cn(FIELD, 'pl-9', fieldErrors.city && INVALID)} />
-            </span>
-            <FieldError>{fieldErrors.city}</FieldError>
-          </label>
-          <label className="block">
-            <span className={LABEL}>Country</span>
-            <span className="relative block">
-              <Globe size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden />
-              <input value={country} onChange={(e) => setCountry(e.target.value)} className={cn(FIELD, 'pl-9')} />
-            </span>
-          </label>
+            <CityPicker value={city} onChange={(v) => { setCity(v); clearFieldError('city'); }} clearable={false} placeholder="Search for your city, e.g. Mumbai" qa="org-city" />
+            {fieldErrors.city
+              ? <FieldError>{fieldErrors.city}</FieldError>
+              : <span className="mt-1 block text-[11.5px] text-slate-500 dark:text-slate-400">The state and country come with the city.</span>}
+          </div>
         </div>
 
         {!isEdit && SHOW_POC_ASSIGNMENT && (

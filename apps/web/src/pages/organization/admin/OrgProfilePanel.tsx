@@ -33,7 +33,7 @@ const PILL_DANGER = 'inline-flex h-9 items-center gap-1.5 rounded-full bg-white 
 
 interface Org {
   id: string; name: string; kind: string; verified: boolean;
-  city: string | null; code: string | null;
+  city: string | null; city_id?: number | null; code: string | null;
   short_name?: string | null; country?: string | null; logo_url?: string | null; segment?: OrgSegment | null;
 }
 
@@ -43,6 +43,7 @@ const asFormInitial = (o: Org) => ({
   short_name: o.short_name ?? undefined,
   code: o.code ?? undefined,
   city: o.city ?? undefined,
+  city_id: o.city_id ?? null,
   country: o.country ?? undefined,
   segment: o.segment ?? undefined,
   logo_url: o.logo_url ?? undefined,

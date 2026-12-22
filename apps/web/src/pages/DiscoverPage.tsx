@@ -16,6 +16,7 @@ import { ViewTabs } from '../features/schedule/ScheduleParts';
 import { SportFilterButton, SportFilterPanel, useSportIcon, useSportOptions } from '../features/personal/SportFilter';
 import { PosterSkeleton } from '../features/personal/EventSkeletons';
 import { PERSONAL_NAVY, PILL_BRAND, PILL_TEAL } from '../features/personal/styles';
+import { CityPicker, type CityValue } from '../components/CityPicker';
 
 interface Championship {
   id: string; name: string; slug: string; status: string;
@@ -89,27 +90,29 @@ function ApplyModal({ championship, onClose }: { championship: Championship; onC
   const [mode, setMode] = useState<'pick' | 'create'>(myOrgs.length ? 'pick' : 'create');
   const [orgId, setOrgId] = useState(myOrgs[0]?.organization_id ?? '');
   const [newName, setNewName] = useState('');
-  const [newCity, setNewCity] = useState('');
+  const [newCity, setNewCity] = useState<CityValue | null>(null);
   const [newSegment, setNewSegment] = useState<OrgSegment | ''>('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // New-org field errors show under their fields; `error` is for the rest.
   const [nameError, setNameError] = useState<string | null>(null);
   const [typeError, setTypeError] = useState<string | null>(null);
+  const [cityError, setCityError] = useState<string | null>(null);
 
   const submit = async () => {
     setError(null);
     if (mode === 'create') {
       const nameErr = newName.trim() ? null : 'Organization name is required';
       const typeErr = newSegment ? null : 'Pick what type of organization it is';
-      setNameError(nameErr); setTypeError(typeErr);
-      if (nameErr || typeErr) return;
+      const cityErr = newCity?.id ? null : 'City is required: search for it and pick it from the list';
+      setNameError(nameErr); setTypeError(typeErr); setCityError(cityErr);
+      if (nameErr || typeErr || cityErr) return;
     }
     setBusy(true);
     try {
       let applyOrgId = orgId;
       if (mode === 'create') {
-        const org: any = await api('POST', '/organizations', { name: newName.trim(), city: newCity || undefined, segment: newSegment });
+        const org: any = await api('POST', '/organizations', { name: newName.trim(), city: newCity!.name, city_id: newCity!.id, segment: newSegment });
         applyOrgId = org.id;
         await refresh(); // pick the new org up in context (so the user can manage it)
       }
@@ -160,7 +163,8 @@ function ApplyModal({ championship, onClose }: { championship: Championship; onC
               <PickList value={newSegment} onChange={(v) => { setNewSegment(v as OrgSegment); setTypeError(null); }} ariaLabel="Type of organization" className={cn(PILL_PICK, typeError && 'border-rose-400 dark:border-rose-500/70')} placeholder="Pick a type"
                 options={ORG_SEGMENT.map((x) => ({ value: x, label: ORG_SEGMENT_LABELS[x] }))} />
               <FieldError>{typeError}</FieldError></div>
-            <label className="block"><span className={MODAL_LABEL}>City (optional)</span><Input className={MODAL_FIELD_PILL} value={newCity} onChange={(e) => setNewCity(e.target.value)} placeholder="Mumbai" /></label>
+            <div><span className={MODAL_LABEL}>City</span><CityPicker value={newCity} onChange={(v) => { setNewCity(v); setCityError(null); }} placeholder="Search for your city" qa="discover-org-city" />
+              <FieldError>{cityError}</FieldError></div>
           </div>
         </>
       )}

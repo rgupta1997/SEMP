@@ -409,6 +409,9 @@ export function useSeenOnce<T extends Element>() {
 }
 
 /** Smooth lines over ordered steps (days). Emphasised series get markers and an end label (hover it to follow that line); others are thin context. Draws in on first view. */
+/** Least share of the y-axis kept clear above the highest value. */
+const LINE_HEADROOM = 0.1;
+
 export function LineChart({ x, series, height = 260, unit = '' }: {
   x: Array<{ label: string; sub?: string }>; series: LineSeries[]; height?: number; unit?: string;
 }) {
@@ -429,7 +432,11 @@ export function LineChart({ x, series, height = 260, unit = '' }: {
   const labelRoom = compact ? '0.5rem' : LINE_LABEL_W;
   const toggle = (id: string) => setFocus((f) => (f === id ? null : id));
   const n = x.length;
-  const { top, step } = niceScale(Math.max(0, ...series.flatMap((s) => s.values)));
+  // A peak at (or near) the top gets one more step, so a flat or peaking line never rides the top edge.
+  const peak = Math.max(0, ...series.flatMap((s) => s.values));
+  const scale = niceScale(peak);
+  const step = scale.step;
+  const top = peak > 0 && scale.top - peak < scale.top * LINE_HEADROOM ? scale.top + step : scale.top;
   const xp = (i: number) => (n === 1 ? 50 : (i / (n - 1)) * 100);
   const yp = (v: number) => 100 - (v / top) * 100;
   const ticks = Array.from({ length: top / step + 1 }, (_, i) => i * step);
@@ -466,7 +473,7 @@ export function LineChart({ x, series, height = 260, unit = '' }: {
 
   return (
     <div ref={ref} className="select-none"><div ref={box}>
-      <div className="relative" style={{ height, marginLeft: '2.25rem', marginRight: labelRoom }}>
+      <div className="relative mt-4" style={{ height, marginLeft: '2.25rem', marginRight: labelRoom }}>
         {/* Alternate faint bands, so each step between days reads as its own stretch. */}
         {Array.from({ length: Math.max(0, n - 1) }, (_, i) => i).filter((i) => i % 2 === 1).map((i) => (
           <span key={`band-${i}`} className="absolute inset-y-0 bg-slate-50 dark:bg-slate-800/25" style={{ left: `${xp(i)}%`, width: `${xp(i + 1) - xp(i)}%` }} aria-hidden />

@@ -22,7 +22,7 @@ import { StageConfigWizard } from '../../components/StageConfigWizard';
 import { describeTieBlocked, isTieBlockedFor, resolveBranchLabels, slotTextFor, SLOT_CHANGED_NOTE } from '../../lib/stageTree';
 import { isPoolShapedFormat, titleCase } from '../../lib/format';
 import { LockMark, useEventPlan } from '../../lib/eventPlan';
-import { AllPlayedPill, BannerSkeleton, MatchCardSkeleton, PageSkeleton, SportSectionSkeleton, countPhases, DrawSteps, EventPulse, MatchCard, matchPhase, PillButton, ProgressRing, realMatch, SportChips, sortByCategory, TeamChips, ViewTabs, type CardSide, type PhaseFilter, type TeamSide } from '../../features/schedule/ScheduleParts';
+import { AllPlayedPill, BannerSkeleton, MatchCardSkeleton, PageSkeleton, SportSectionSkeleton, countPhases, DrawSteps, EventPulse, MatchCard, matchPhase, PillButton, ProgressRing, realMatch, refreshWhileLive, SportChips, sortByCategory, TeamChips, ViewTabs, type CardSide, type PhaseFilter, type TeamSide } from '../../features/schedule/ScheduleParts';
 
 /**
  * The scoring entry point, on Schedule.
@@ -1208,7 +1208,7 @@ export function SchedulePage() {
   // One championship-wide fixtures request feeds the timeline AND every manage-view
   // DrawCard (sliced per draw), instead of a fixtures request per draw.
   const fixturesPath = `/championships/${eventId}/fixtures`;
-  const { data: rawFixtures = [], isLoading: fixturesLoading } = useApi<any[]>(fixturesPath);
+  const { data: rawFixtures = [], isLoading: fixturesLoading } = useApi<any[]>(fixturesPath, true, { refetchInterval: refreshWhileLive });
   // All draws for the championship in one request - feeds the timeline rows and each
   // manage-view SportBlock (replaces one disciplines query per sport).
   const { data: allDraws = [] } = useApi<any[]>(`/championships/${eventId}/draws`);

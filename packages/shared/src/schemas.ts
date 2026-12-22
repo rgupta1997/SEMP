@@ -379,6 +379,8 @@ export const createOrganizationSchema = z.object({
   // duplicate-organization check (same name + same city = reject), so there has
   // to be one to check against.
   city: z.string().min(1, 'City is required'),
+  // The picked city (geo_cities). The server copies its name and country into city/country.
+  city_id: z.number().int().positive().optional(),
   status: z.boolean().optional(),
   country: z.string().default('India'),
   // College, corporate, school or other; the database defaults to other.
@@ -434,6 +436,8 @@ export const createChampionshipSchema = z.object({
   // Where it is played: one or more cities, each seeded as a venue. At least one is
   // required - checked on the server, which also accepts the older single `venue`.
   host_cities: z.array(z.string().max(80)).max(HOST_CITIES_MAX).optional(),
+  // The same cities as picked from geo_cities; when sent, the server names them from these ids.
+  host_city_ids: z.array(z.number().int().positive()).max(HOST_CITIES_MAX).optional(),
   // Legacy single host city. Still accepted; the server derives it from host_cities.
   venue: z.string().optional(),
   start_date: z.coerce.date(),
@@ -496,6 +500,8 @@ export const createVenueSchema = z.object({
   name: z.string().min(1),
   address: z.string().optional(),
   city: z.string().optional(),
+  // The picked city (geo_cities); the server copies its name and country. null clears it.
+  city_id: z.number().int().positive().nullable().optional(),
   country: z.string().default('India'),
   latitude: z.number().optional(),
   longitude: z.number().optional(),
