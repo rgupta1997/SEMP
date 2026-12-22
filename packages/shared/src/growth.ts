@@ -49,7 +49,7 @@ export const GROWTH_COUNT_LABELS: Record<GrowthCountKey, string> = {
   matches_live: 'Matches scored live',
   certificates: 'Certificates issued this month',
   paid_orgs: 'Paying orgs',
-  mrr: 'EOS MRR (₹)',
+  mrr: 'EOS MRR (₹, incl. GST)',
   segment_college: 'Colleges and universities',
   segment_corporate: 'Corporates',
   segment_school: 'Schools',
@@ -144,8 +144,8 @@ export const GROWTH_METRICS: readonly GrowthMetric[] = [
     definition: 'Certificates issued from locked results', why: 'Output organisers value; proof results were locked' },
   { key: 'paid_orgs', label: 'Paying organisations', type: 'point', unit: 'count', count: 'paid_orgs',
     definition: 'Orgs on a paid EOS plan', why: 'First monetisation signal' },
-  { key: 'mrr', label: 'EOS MRR', type: 'point', unit: 'inr', count: 'mrr',
-    definition: 'Monthly recurring EOS revenue', why: 'Ties usage to the ₹10 Cr ARR ambition' },
+  { key: 'mrr', label: 'EOS MRR (incl. GST)', type: 'point', unit: 'inr', count: 'mrr',
+    definition: 'Monthly recurring EOS revenue as paid, GST included', why: 'Ties usage to the ₹10 Cr ARR ambition' },
 ];
 
 export const GROWTH_METRIC_KEYS = GROWTH_METRICS.map((m) => m.key);

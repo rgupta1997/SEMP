@@ -11,6 +11,9 @@ describe('Fill from EOS: dropped connections', () => {
     expect(isConnectionDrop({ errorCode: 'P1001' })).toBe(true);
     expect(isConnectionDrop({ code: 'P2002' })).toBe(false);
     expect(isConnectionDrop(new Error('boom'))).toBe(false);
+    // Unreachable server: no code, only the error type.
+    const unreachable = Object.assign(new Error("Can't reach database server"), { name: 'PrismaClientInitializationError', errorCode: undefined });
+    expect(isConnectionDrop(unreachable)).toBe(true);
   });
 
   it('tries once more after a dropped connection', async () => {

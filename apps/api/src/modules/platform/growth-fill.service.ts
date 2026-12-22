@@ -6,9 +6,12 @@ const DEAD_ENTRY = ['rejected', 'withdrawn'];
 const PAID_STATUSES = ['active', 'pending_downgrade'];
 // Prisma codes for a dropped or unreachable connection; worth one more try.
 const CONNECTION_DROP_CODES = ['P1001', 'P1017', 'P2024'];
+// "Can't reach database server" can arrive as this error with no code at all.
+const CONNECTION_DROP_ERRORS = ['PrismaClientInitializationError'];
 const RETRY_DELAY_MS = 400;
 
 export function isConnectionDrop(err: unknown): boolean {
+  if (err instanceof Error && CONNECTION_DROP_ERRORS.includes(err.name)) return true;
   const code = (err as { code?: unknown; errorCode?: unknown } | null)?.code ?? (err as { errorCode?: unknown } | null)?.errorCode;
   return typeof code === 'string' && CONNECTION_DROP_CODES.includes(code);
 }

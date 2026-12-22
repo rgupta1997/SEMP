@@ -2,6 +2,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Building2, CalendarDays, ClipboardList, LayoutDashboard, Target, TrendingUp, Users } from 'lucide-react';
 import { GROWTH_COUNT_LABELS, GROWTH_NORTH_STAR, buildGrowthTimeline, growthMetric } from '@semp/shared';
+import { GST_RATE_BP } from '@semp/entitlements';
 import { fmtDate, useApi } from '../../lib/hooks';
 import { EmptyState, MODAL_BTN_PRIMARY, Spinner, cn } from '../../components/ui';
 import { PickList } from '../../components/PickList';
@@ -62,7 +63,20 @@ export function GrowthDashboardPage() {
       </p>
     );
   };
-  const card = (key: string, compact?: boolean) => view && <KpiCard key={key} r={readMetric(growthMetric(key)!, view)} defined compact={compact} extra={key === 'mau' ? activeShare() : undefined} />;
+  // MRR is counted as paid, so it carries GST; show how much of it is GST and what's left.
+  const gstPart = () => {
+    const mrr = view?.cur.counts.mrr;
+    if (mrr == null || mrr <= 0) return null;
+    const gst = Math.round((mrr * GST_RATE_BP) / (10000 + GST_RATE_BP));
+    const inr = (n: number) => `₹${n.toLocaleString('en-IN')}`;
+    return (
+      <p className="mt-1.5 text-[12px] text-slate-500 dark:text-slate-400" data-qa="growth-mrr-gst">
+        Includes <span className="font-semibold text-slate-700 dark:text-slate-200">{inr(gst)}</span> GST ({GST_RATE_BP / 100}%) · {inr(mrr - gst)} without GST
+      </p>
+    );
+  };
+  const extraFor = (key: string) => (key === 'mau' ? activeShare() : key === 'mrr' ? gstPart() : undefined);
+  const card = (key: string, compact?: boolean) => view && <KpiCard key={key} r={readMetric(growthMetric(key)!, view)} defined compact={compact} extra={extraFor(key)} />;
   const noMonths = (
     <EmptyState icon={<TrendingUp size={26} />} title="No months entered yet"
       description="Enter the first month's figures. The KPIs, trends, funnel and targets fill in from there."

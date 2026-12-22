@@ -9,7 +9,7 @@ import { api } from '../lib/api';
 import { useApi, useTableControls, fmtDateRange } from '../lib/hooks';
 import { usePageTitle } from '../lib/pageTitle';
 import { eventStatusLook } from '../lib/eventStatus';
-import { EmptyState, Input, MODAL_BTN_GHOST, MODAL_FIELD_PILL, Modal, PILL_PICK, PillPagination, SearchInput, cn, toast } from '../components/ui';
+import { EmptyState, FieldError, Input, MODAL_BTN_GHOST, MODAL_FIELD_PILL, Modal, PILL_PICK, PillPagination, SearchInput, cn, toast } from '../components/ui';
 import { MODAL_LABEL } from '../features/organization/ModalParts';
 import { PickList } from '../components/PickList';
 import { ViewTabs } from '../features/schedule/ScheduleParts';
@@ -93,15 +93,22 @@ function ApplyModal({ championship, onClose }: { championship: Championship; onC
   const [newSegment, setNewSegment] = useState<OrgSegment | ''>('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // New-org field errors show under their fields; `error` is for the rest.
+  const [nameError, setNameError] = useState<string | null>(null);
+  const [typeError, setTypeError] = useState<string | null>(null);
 
   const submit = async () => {
     setError(null);
+    if (mode === 'create') {
+      const nameErr = newName.trim() ? null : 'Organization name is required';
+      const typeErr = newSegment ? null : 'Pick what type of organization it is';
+      setNameError(nameErr); setTypeError(typeErr);
+      if (nameErr || typeErr) return;
+    }
     setBusy(true);
     try {
       let applyOrgId = orgId;
       if (mode === 'create') {
-        if (!newName.trim()) { setError('Organization name is required'); setBusy(false); return; }
-        if (!newSegment) { setError('Pick what type of organization it is'); setBusy(false); return; }
         const org: any = await api('POST', '/organizations', { name: newName.trim(), city: newCity || undefined, segment: newSegment });
         applyOrgId = org.id;
         await refresh(); // pick the new org up in context (so the user can manage it)
@@ -148,10 +155,11 @@ function ApplyModal({ championship, onClose }: { championship: Championship; onC
       ) : (
         <>
           <div className="space-y-3">
-            <label className="block"><span className={MODAL_LABEL}>Organization name</span><Input className={MODAL_FIELD_PILL} value={newName} autoFocus onChange={(e) => setNewName(e.target.value)} placeholder="e.g. Rohit Sports Club" /></label>
+            <label className="block"><span className={MODAL_LABEL}>Organization name</span><Input className={cn(MODAL_FIELD_PILL, nameError && 'border-rose-400 dark:border-rose-500/70')} aria-invalid={!!nameError} value={newName} autoFocus onChange={(e) => { setNewName(e.target.value); setNameError(null); }} placeholder="e.g. Rohit Sports Club" /><FieldError>{nameError}</FieldError></label>
             <div><span className={MODAL_LABEL}>Type</span>
-              <PickList value={newSegment} onChange={(v) => setNewSegment(v as OrgSegment)} ariaLabel="Type of organization" className={PILL_PICK} placeholder="Pick a type"
-                options={ORG_SEGMENT.map((x) => ({ value: x, label: ORG_SEGMENT_LABELS[x] }))} /></div>
+              <PickList value={newSegment} onChange={(v) => { setNewSegment(v as OrgSegment); setTypeError(null); }} ariaLabel="Type of organization" className={cn(PILL_PICK, typeError && 'border-rose-400 dark:border-rose-500/70')} placeholder="Pick a type"
+                options={ORG_SEGMENT.map((x) => ({ value: x, label: ORG_SEGMENT_LABELS[x] }))} />
+              <FieldError>{typeError}</FieldError></div>
             <label className="block"><span className={MODAL_LABEL}>City (optional)</span><Input className={MODAL_FIELD_PILL} value={newCity} onChange={(e) => setNewCity(e.target.value)} placeholder="Mumbai" /></label>
           </div>
         </>
