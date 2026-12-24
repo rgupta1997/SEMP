@@ -115,7 +115,7 @@ export function OfficialFixturesPage() {
                       {isRankingEvent(f) ? (
                         <div className="mt-1 flex items-center gap-2 text-lg font-bold text-slate-900 dark:text-slate-100">
                           <span className="leading-tight">{disciplineLabel(f)}</span>
-                          <span className="rounded bg-violet-100 px-1.5 py-0.5 text-xs font-semibold text-violet-700 dark:bg-violet-500/15 dark:text-violet-300">Ranking event</span>
+                          <span className="rounded bg-violet-100 px-1.5 py-0.5 text-xs font-semibold text-violet-700 dark:bg-violet-500/15 dark:text-violet-300">{f.athletics_heats ? 'Race' : 'Ranking event'}</span>
                         </div>
                       ) : (
                         <div className="mt-1 flex items-center gap-2 text-lg font-bold text-slate-900 dark:text-slate-100">

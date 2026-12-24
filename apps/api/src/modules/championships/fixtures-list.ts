@@ -5,7 +5,13 @@ import { poolNamesOf } from '../fixtures/domain/stage-tree.js';
 // All fixtures across a championship, flattened with team / org / ground / sport
 // names. Shared by the authed Schedule view and the public share page (no contact
 // data is included, so it's safe for unauthenticated viewers).
-export async function listChampionshipFixtures(prisma: Prisma, championshipId: string) {
+//
+// Athletics races of a round still in draft are the organiser's working copy: kept only
+// for viewers `canSeeDrafts` says yes to (the sport's organisers). The public sees none.
+export async function listChampionshipFixtures(
+  prisma: Prisma, championshipId: string,
+  opts: { canSeeDrafts?: (sportId: string) => Promise<boolean> } = {},
+) {
   const fixtures = await prisma.fixtures.findMany({
     where: { tournament_disciplines: { tournament_sports: { tournaments: { championship_id: championshipId } } } },
     include: {
@@ -28,6 +34,7 @@ export async function listChampionshipFixtures(prisma: Prisma, championshipId: s
         },
       },
       venue_grounds: { select: { id: true, name: true, venues: { select: { name: true } } } },
+      athletics_heats: { select: { athletics_rounds: { select: { status: true, round_type: true } } } },
       tournament_disciplines: {
         select: {
           entry_type: true,
@@ -48,6 +55,12 @@ export async function listChampionshipFixtures(prisma: Prisma, championshipId: s
     // Unnumbered fixtures fall back to the old ordering, at the end.
     orderBy: [{ match_no: { sort: 'asc', nulls: 'last' } }, { scheduled_at: 'asc' }, { created_at: 'asc' }],
   });
+  const draftSports = new Set(fixtures.filter((f) => f.athletics_heats?.athletics_rounds.status === 'draft')
+    .map((f) => f.tournament_disciplines?.tournament_sports?.sport_id).filter((id): id is string => !!id));
+  const seesDrafts = new Set<string>();
+  for (const id of draftSports) if (opts.canSeeDrafts && await opts.canSeeDrafts(id)) seesDrafts.add(id);
+  const visible = fixtures.filter((f) => f.athletics_heats?.athletics_rounds.status !== 'draft'
+    || seesDrafts.has(f.tournament_disciplines?.tournament_sports?.sport_id ?? ''));
   // One namer per draw: "Pool A" in a first stage, "League" / "Super league A" in a later one.
   // Every draw's config: pool names, and whether its matches are ties of several rubbers.
   const drawIds = [...new Set(fixtures.map((f) => f.tournament_discipline_id).filter((id): id is string => !!id))];
@@ -58,7 +71,7 @@ export async function listChampionshipFixtures(prisma: Prisma, championshipId: s
   const tieSizes = new Map(configs.map((d) => [d.id, tieSizeOf(d.format_config)]));
   const poolNameOf = (f: (typeof fixtures)[number]) =>
     (f.pool_number == null ? null : (namers.get(f.tournament_discipline_id ?? '') ?? poolNamesOf(null))(f.stage_sequence ?? 1, f.pool_number));
-  return fixtures.map((f) => ({
+  return visible.map((f) => ({
     id: f.id,
     /** Sequential within the championship. How a person refers to this match. */
     match_no: f.match_no,
@@ -106,6 +119,12 @@ export async function listChampionshipFixtures(prisma: Prisma, championshipId: s
     scorecard_url: (f.live_state as any)?.scorecard_url ?? null,
     home: f.teams_fixtures_home_team_idToteams,
     away: f.teams_fixtures_away_team_idToteams,
+    // An athletics race: no sides, its results live in the athletics tables.
+    athletics: f.athletics_heats ? {
+      round_type: f.athletics_heats.athletics_rounds.round_type,
+      round_status: f.athletics_heats.athletics_rounds.status,
+      under_review: f.lock_version > 0 && f.scorecard_status !== 'locked',
+    } : null,
   }));
 }
 

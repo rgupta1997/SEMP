@@ -22,6 +22,7 @@ import { BrandMark } from '../BrandMark';
 import { RoundRobinGrid } from '../RoundRobinGrid';
 import { LiveDot, TeamAvatar, ViewTabs } from '../../features/schedule/ScheduleParts';
 import { SportFilterButton, SportFilterPanel } from '../../features/personal/SportFilter';
+import { AthleticsResultsModal, athleticsResultsPath } from '../../features/athletics/AthleticsResultsModal';
 
 // A flattened fixture from GET /championships/:id/fixtures.
 interface TeamRef {
@@ -40,6 +41,9 @@ interface FixtureRow {
   sport: string | null; sport_icon: string | null; sport_id?: string | null;
   tournament: { id: string; name: string } | null; discipline: string | null;
   scorecard_url: string | null;
+  scorecard_status?: string | null;
+  /** An athletics race: results open in the athletics dialog. */
+  athletics?: { round_type: string; round_status: string; under_review: boolean } | null;
   home: TeamRef | null;
   away: TeamRef | null;
   /** Read here for how a match ended (retired / disqualified / conceded), and by the bracket. */
@@ -94,7 +98,8 @@ const shortOf = (t: TeamRef | null) => t?.short_name || t?.organizations?.short_
 
 // Ranking events (powerlifting/swimming/athletics) get one team-less 'Event' fixture
 // with no opponent to decide, so show the discipline + a Ranking tag, not "TBD v TBD".
-function isRankingEvent(f: FixtureRow) { return f.round === 'Event' && !f.home && !f.away; }
+// Athletics races ("Heat 1", "Final") are team-less too.
+function isRankingEvent(f: FixtureRow) { return (f.round === 'Event' || !!f.athletics) && !f.home && !f.away; }
 
 const clock = (iso: string) => {
   const d = new Date(iso);
@@ -157,6 +162,8 @@ export function ChampionshipFixtures({ championshipId, mode, apiBase, tally }: {
   const [status, setStatus] = useState('');
   // Groups shown as a bracket instead of a list (Schedule only), by group key.
   const [viewOf, setViewOf] = useState<Record<string, 'list' | 'pools' | 'bracket'>>({});
+  /** The athletics event whose results dialog is open. */
+  const [athleticsOpen, setAthleticsOpen] = useState<{ tdId: string; title: string } | null>(null);
 
   // Team names by id, for the bracket - it is drawn from ids, not the row objects.
   const teamsById = useMemo(() => {
@@ -245,6 +252,9 @@ export function ChampionshipFixtures({ championshipId, mode, apiBase, tally }: {
         <SportFilterPanel id={`${mode}-sports`} sports={sportOptions} value={sports} onChange={setSports} allTotal={inMode.length} />
       )}
 
+      {athleticsOpen && (
+        <AthleticsResultsModal title={athleticsOpen.title} path={athleticsResultsPath(athleticsOpen.tdId, apiBase)} onClose={() => setAthleticsOpen(null)} />
+      )}
       {askSignIn && (
         <Modal title="Sign in to see the point tally" onClose={() => setAskSignIn(null)}
           footer={(
@@ -365,7 +375,21 @@ export function ChampionshipFixtures({ championshipId, mode, apiBase, tally }: {
                     {isRankingEvent(f) ? (
                       <div className="flex items-center justify-center gap-2 text-center">
                         <span className="truncate font-bold text-slate-700 dark:text-slate-200" title={f.discipline ?? f.sport ?? undefined}>{f.discipline ?? f.sport ?? 'Event'}</span>
-                        <span className="rounded-md bg-violet-100 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-violet-800 dark:bg-violet-500/15 dark:text-violet-200">Ranking event</span>
+                        {f.athletics ? (
+                          <>
+                            {f.athletics.under_review
+                              ? <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-amber-800 dark:bg-amber-500/15 dark:text-amber-200">Under review</span>
+                              : f.scorecard_status === 'locked' && <span className="rounded-md bg-emerald-100 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-200">Official</span>}
+                            {f.tournament_discipline_id && (
+                              <button type="button" className="text-xs font-bold text-[var(--accent-deep)] hover:underline dark:text-[var(--accent)]"
+                                onClick={() => setAthleticsOpen({ tdId: f.tournament_discipline_id!, title: f.discipline ?? 'Athletics' })}>
+                                {f.scorecard_status === 'locked' ? 'Results' : 'Start list'}
+                              </button>
+                            )}
+                          </>
+                        ) : (
+                          <span className="rounded-md bg-violet-100 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-violet-800 dark:bg-violet-500/15 dark:text-violet-200">Ranking event</span>
+                        )}
                       </div>
                     ) : (
                       <>

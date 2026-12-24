@@ -9,7 +9,7 @@ import { validateBody } from '../../http/middleware/validate.js';
 import { makeGuards } from '../../http/middleware/permissions.js';
 import { BusinessRuleError, NotFoundError } from '../../shared/errors.js';
 import { AUDIT_ACTIONS, audit } from '../iam/audit.service.js';
-import { readStandings, readStandingsBreakdown, recomputeStandingsAtomic, countCompletedMatches } from './standings.service.js';
+import { readStandings, readStandingsBreakdown, recomputeStandingsAtomic, countCompletedMatches, standingsUpdatedAt } from './standings.service.js';
 import { readTitleTally } from './title-tally.service.js';
 import { readEventStats } from './event-stats.service.js';
 import { readSportStats } from './event-sport-stats.service.js';
@@ -36,7 +36,9 @@ export function makeStandingsRouter(prisma: Prisma): Router {
     }
     const standings = await readStandings(prisma, req.params.id, scope, scopeId);
     const completed_matches = await countCompletedMatches(prisma, req.params.id, scope, scopeId);
-    res.json({ scope, scope_id: scopeId, standings, completed_matches });
+    // When the table was last recomputed (every lock or reopen rebuilds it).
+    const updated_at = await standingsUpdatedAt(prisma, req.params.id);
+    res.json({ scope, scope_id: scopeId, standings, completed_matches, updated_at });
   }));
 
   // Ranking sports' master tally: per title, each club's place in every event, the

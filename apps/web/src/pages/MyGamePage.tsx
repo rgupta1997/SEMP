@@ -351,7 +351,12 @@ export function MyGamePage() {
                     <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-slate-50 text-xl dark:bg-slate-800/60" aria-hidden>{iconOf(p.sport)}</span>
                     <span className="min-w-0 flex-1">
                       <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                        <span className="truncate text-sm font-black text-slate-900 dark:text-slate-100">{p.my_team?.name ?? 'TBC'} <span className="font-semibold text-slate-400">vs</span> {p.opponent?.name ?? 'TBC'}</span>
+                        <span className="truncate text-sm font-black text-slate-900 dark:text-slate-100">
+                          {/* A race or ranking event has no two sides: name it by event and round. */}
+                          {!p.my_team && !p.opponent
+                            ? [p.discipline ?? p.sport, p.round].filter(Boolean).join(' · ')
+                            : <>{p.my_team?.name ?? 'TBC'} <span className="font-semibold text-slate-400">vs</span> {p.opponent?.name ?? 'TBC'}</>}
+                        </span>
                       </span>
                       <MatchMeta m={p} iconOf={() => ''} />
                       <span className="mt-1 inline-flex items-center gap-1 rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-amber-800 dark:bg-amber-500/15 dark:text-amber-200">{p.reason ?? 'Needs your attention'}</span>

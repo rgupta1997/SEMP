@@ -515,6 +515,8 @@ export function makeMeRouter(prisma: Prisma): Router {
           },
         },
         venue_grounds: { include: { venues: true } },
+        // Marks an athletics race, which has no two sides.
+        athletics_heats: { select: { id: true } },
       },
       orderBy: [{ scheduled_at: 'asc' }, { created_at: 'asc' }],
     });

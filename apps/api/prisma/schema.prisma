@@ -25,6 +25,7 @@ datasource db {
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model disciplines {
+  athletics_disciplines  athletics_disciplines?
   id                     String                   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   sport_id               String                   @db.Uuid
   name                   String                   @db.VarChar
@@ -76,6 +77,7 @@ model championship_organizations {
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model championships {
+  athletics_settings         athletics_settings?
   id                         String                       @id(map: "events_pkey") @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   name                       String                       @db.VarChar
   slug                       String                       @unique(map: "events_slug_key") @db.VarChar
@@ -132,6 +134,7 @@ model championships {
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model fixtures {
+  athletics_heats                      athletics_heats?
   id                                   String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   tournament_discipline_id             String                 @db.Uuid
   home_team_id                         String?                @db.Uuid
@@ -410,6 +413,7 @@ model teams {
 }
 
 model team_entries {
+  athletics_entries            athletics_entries[]
   id                           String                     @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   team_id                      String                     @db.Uuid
   organization_id              String                     @db.Uuid
@@ -434,6 +438,8 @@ model team_entries {
 
 /// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
 model tournament_disciplines {
+  athletics_entries     athletics_entries[]
+  athletics_rounds      athletics_rounds[]
   id                    String                  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   tournament_sport_id   String                  @db.Uuid
   discipline_id         String?                 @db.Uuid
@@ -537,6 +543,9 @@ model user_championship_roles {
 }
 
 model users {
+  athletics_settings                                                       athletics_settings[]
+  athletics_entries                                                        athletics_entries[]
+  athletics_relay_legs                                                     athletics_relay_legs[]
   id                                                                       String                       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   name                                                                     String                       @db.VarChar
   email                                                                    String                       @unique @db.VarChar
@@ -2278,4 +2287,132 @@ model geo_city_aliases {
   geo_cities geo_cities @relation(fields: [city_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@id([city_id, alias])
+}
+
+/// Athletics module (044_athletics_module). Values are integers: ms, cm, wind in tenths of m/s.
+model athletics_disciplines {
+  discipline_id   String      @id @db.Uuid
+  event_key       String?     @db.VarChar(20)
+  scoring_type    String      @db.VarChar(20)
+  event_group     String      @db.VarChar(10)
+  lane_based      Boolean     @default(false)
+  wind_applicable Boolean     @default(false)
+  single_final    Boolean     @default(false)
+  field_size      Int?
+  created_at      DateTime    @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime    @default(now()) @db.Timestamptz(6)
+  disciplines     disciplines @relation(fields: [discipline_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+}
+
+model athletics_settings {
+  championship_id String        @id @db.Uuid
+  config          Json          @default("{}")
+  updated_by      String?       @db.Uuid
+  created_at      DateTime      @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime      @default(now()) @db.Timestamptz(6)
+  championships   championships @relation(fields: [championship_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users           users?        @relation(fields: [updated_by], references: [id], onUpdate: NoAction)
+}
+
+/// Unique (draw, user) for athletes and (draw, team entry) for relays: partial indexes in the SQL only.
+model athletics_entries {
+  id                       String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tournament_discipline_id String                 @db.Uuid
+  team_entry_id            String                 @db.Uuid
+  user_id                  String?                @db.Uuid
+  seed_value               Int?
+  bib                      String?                @db.VarChar(12)
+  status                   String                 @default("entered") @db.VarChar(12)
+  created_at               DateTime               @default(now()) @db.Timestamptz(6)
+  updated_at               DateTime               @default(now()) @db.Timestamptz(6)
+  tournament_disciplines   tournament_disciplines @relation(fields: [tournament_discipline_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  team_entries             team_entries           @relation(fields: [team_entry_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users                    users?                 @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  athletics_results        athletics_results[]
+
+  @@index([team_entry_id], map: "idx_athletics_entries_team_entry")
+}
+
+model athletics_rounds {
+  id                       String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tournament_discipline_id String                 @db.Uuid
+  sequence                 Int
+  round_type               String                 @db.VarChar(12)
+  races                    Int                    @default(1)
+  capacity                 Int
+  q_by_place               Int                    @default(0)
+  q_by_performance         Int                    @default(0)
+  qualifying_mark_cm       Int?
+  seeding_mode             String?                @db.VarChar(10)
+  status                   String                 @default("draft") @db.VarChar(12)
+  created_at               DateTime               @default(now()) @db.Timestamptz(6)
+  updated_at               DateTime               @default(now()) @db.Timestamptz(6)
+  tournament_disciplines   tournament_disciplines @relation(fields: [tournament_discipline_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  athletics_heats          athletics_heats[]
+
+  @@unique([tournament_discipline_id, sequence])
+}
+
+model athletics_heats {
+  id                String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  round_id          String              @db.Uuid
+  fixture_id        String              @unique @db.Uuid
+  heat_no           Int
+  heights_cm        Int[]
+  wind_tenths       Int?
+  created_at        DateTime            @default(now()) @db.Timestamptz(6)
+  athletics_rounds  athletics_rounds    @relation(fields: [round_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  fixtures          fixtures            @relation(fields: [fixture_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  athletics_results athletics_results[]
+
+  @@unique([round_id, heat_no])
+}
+
+/// Unique (heat, lane) when a lane is set: partial index in the SQL only.
+model athletics_results {
+  id                   String                 @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  heat_id              String                 @db.Uuid
+  entry_id             String                 @db.Uuid
+  lane                 Int?
+  start_order          Int?
+  value                Int?
+  status               String?                @db.VarChar(4)
+  status_note          String?                @db.VarChar(120)
+  place                Int?
+  qualified            String?                @db.Char(1)
+  wind_tenths          Int?
+  created_at           DateTime               @default(now()) @db.Timestamptz(6)
+  updated_at           DateTime               @default(now()) @db.Timestamptz(6)
+  athletics_heats      athletics_heats        @relation(fields: [heat_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  athletics_entries    athletics_entries      @relation(fields: [entry_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  athletics_attempts   athletics_attempts[]
+  athletics_relay_legs athletics_relay_legs[]
+
+  @@unique([heat_id, entry_id])
+  @@index([entry_id], map: "idx_athletics_results_entry")
+}
+
+model athletics_attempts {
+  id                String            @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  result_id         String            @db.Uuid
+  seq               Int
+  outcome           String            @db.VarChar(4)
+  cm                Int?
+  height_cm         Int?
+  wind_tenths       Int?
+  created_at        DateTime          @default(now()) @db.Timestamptz(6)
+  athletics_results athletics_results @relation(fields: [result_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([result_id, seq])
+}
+
+model athletics_relay_legs {
+  result_id         String            @db.Uuid
+  leg_no            Int
+  user_id           String            @db.Uuid
+  athletics_results athletics_results @relation(fields: [result_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  users             users             @relation(fields: [user_id], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([result_id, leg_no])
+  @@unique([result_id, user_id])
 }

@@ -36,6 +36,8 @@ import {
   retractScorecard, submitScorecard, unlockScorecard,
 } from './lock.service.js';
 import { assignMatchNos, championshipOfDiscipline } from './match-no.js';
+import { ATHLETICS_GENERATE_MESSAGE } from '../athletics/athletics.service.js';
+import { isAthleticsDraw } from '@semp/shared';
 import { assertScoreShape } from './score-shape.js';
 import { liveWriteAffectsStandings, type FixtureStandingsView } from './standings-trigger.js';
 import { DECIDED_STATUSES, resultWinner, UNFINISHED_STATUSES } from './result-winner.js';
@@ -170,6 +172,7 @@ export function makeFixturesRouter(prisma: Prisma): Router {
         },
       });
       if (!td) throw new NotFoundError('Tournament discipline');
+      if (isAthleticsDraw(td.tournament_sports.sports?.name, td.disciplines?.name)) throw new BusinessRuleError(ATHLETICS_GENERATE_MESSAGE);
 
       const formatName = td.tournament_formats?.name ?? td.tournament_sports.tournament_formats?.name;
       if (!formatName) throw new BusinessRuleError('No format configured for this draw');
@@ -380,6 +383,7 @@ export function makeFixturesRouter(prisma: Prisma): Router {
         },
       });
       if (!td) throw new NotFoundError('Tournament discipline');
+      if (isAthleticsDraw(td.tournament_sports.sports?.name, td.disciplines?.name)) throw new BusinessRuleError(ATHLETICS_GENERATE_MESSAGE);
 
       // Registration order, not shuffled: the wizard tells the organiser unpinned
       // slots fill "in registration order," and applyManualAllocation places the
@@ -1009,7 +1013,7 @@ export function makeFixturesRouter(prisma: Prisma): Router {
       const fx = await prisma.fixtures.findUnique({
         where: { id: req.params.id },
         select: {
-          id: true, official_id: true, scheduled_at: true,
+          id: true, official_id: true, scheduled_at: true, round: true,
           teams_fixtures_home_team_idToteams: { select: { name: true } },
           teams_fixtures_away_team_idToteams: { select: { name: true } },
           venue_grounds: { select: { name: true, venues: { select: { name: true } } } },

@@ -218,6 +218,12 @@ function eventStateOf(liveState: unknown): EventState | null {
 function eventRanksOf(
   fx: Pick<DerivableFixture, 'format_config' | 'live_state' | 'sport_name' | 'discipline_id' | 'discipline_name' | 'discipline_result_type'>,
 ): Array<{ competitor_id: string; rank: number; sub_event: string }> {
+  // Athletics finals write their places at lock (see athletics/progression.service.ts).
+  const athletics = (fx.live_state as { athletics?: { ranks?: unknown } } | null)?.athletics?.ranks;
+  if (Array.isArray(athletics)) {
+    return athletics.filter((r): r is { competitor_id: string; rank: number; sub_event: string } =>
+      typeof r?.competitor_id === 'string' && Number.isInteger(r?.rank) && typeof r?.sub_event === 'string');
+  }
   const raw = eventSpecOf(fx.format_config, fx.sport_name);
   const state = eventStateOf(fx.live_state);
   if (!raw || !state || state.participants.length === 0) return [];

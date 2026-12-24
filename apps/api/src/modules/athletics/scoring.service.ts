@@ -1,0 +1,212 @@
+// Scoring one heat or flight: the view the official's screen reads, and the batched save.
+import {
+  attemptsAllowed, ATHLETICS_RELAY, fieldCut, heightEntryErrors, rankHeat, readAthleticsSettings, storedValue, toHeightRows,
+  type AthleticsRoundType, type AthleticsStatus, type HeatRow, type HeatSave, type HeatScoringView, type StoredAttempt,
+} from '@semp/shared';
+import type { Prisma } from '../../infra/prisma.js';
+import { BusinessRuleError, NotFoundError, ValidationError } from '../../shared/errors.js';
+import { loadDraw, type DrawContext } from './athletics.service.js';
+import { loadRows, rankOptions, stripResultId, toHeatRow } from './heat-rows.js';
+
+type HeatCtxRow = {
+  heat_id: string; heat_no: number; wind_tenths: number | null; heights_cm: number[] | null;
+  round_id: string; round_type: string; round_status: string; td_id: string;
+  fixture_id: string; label: string | null; fixture_status: string; scorecard_status: string | null; scheduled_at: Date | null;
+  lock_version: number; sequence: number; is_last: boolean;
+  championship_status: string; archived: boolean;
+};
+
+async function loadHeat(prisma: Prisma, fixtureId: string) {
+  const [h] = await prisma.$queryRaw<HeatCtxRow[]>`
+    select h.id as heat_id, h.heat_no, h.wind_tenths, h.heights_cm, ar.id as round_id, ar.round_type, ar.status as round_status,
+           ar.tournament_discipline_id as td_id, f.id as fixture_id, f.round as label, f.status as fixture_status,
+           f.scorecard_status, f.scheduled_at, f.lock_version, ar.sequence,
+           not exists (select 1 from athletics_rounds nx where nx.tournament_discipline_id = ar.tournament_discipline_id and nx.sequence > ar.sequence) as is_last,
+           c.status as championship_status, c.archived_at is not null as archived
+      from athletics_heats h
+      join athletics_rounds ar on ar.id = h.round_id
+      join fixtures f on f.id = h.fixture_id
+      join tournament_disciplines td on td.id = ar.tournament_discipline_id
+      join tournament_sports ts on ts.id = td.tournament_sport_id
+      join tournaments t on t.id = ts.tournament_id
+      join championships c on c.id = t.championship_id
+     where h.fixture_id = ${fixtureId}::uuid`;
+  if (!h) throw new NotFoundError('Athletics heat');
+  return h;
+}
+
+/** Why this heat can't be scored right now, or null. */
+function readonlyReason(h: HeatCtxRow): string | null {
+  if (h.archived) return 'This event is archived, so results can no longer change.';
+  if (h.championship_status === 'draft' || h.championship_status === 'registration_open') return 'Results can be entered once the event is set to ongoing.';
+  if (h.round_status === 'draft') return 'Publish the start lists before entering results.';
+  if (h.scorecard_status === 'locked') return 'This race is locked. An organiser can reopen it.';
+  return null;
+}
+
+type Squad = Array<{ team_id: string; user_id: string; name: string }>;
+
+/** Everything a heat needs, in two round trips: the heat, then the rest in parallel. */
+async function loadAll(prisma: Prisma, fixtureId: string) {
+  const h = await loadHeat(prisma, fixtureId);
+  const [ctx, settingsRow, data, squads] = await Promise.all([
+    loadDraw(prisma, h.td_id),
+    prisma.$queryRaw<Array<{ config: unknown }>>`
+      select s.config from athletics_settings s
+        join tournaments t on t.championship_id = s.championship_id
+        join tournament_sports ts on ts.tournament_id = t.id
+        join tournament_disciplines td on td.tournament_sport_id = ts.id
+       where td.id = ${h.td_id}::uuid limit 1`,
+    loadRows(prisma, h.heat_id),
+    // Relay squads, to pick legs from. Cheap for other events: no relay rows match.
+    prisma.$queryRaw<Squad>`
+      select tm.team_id, tm.user_id, u.name
+        from athletics_results r
+        join athletics_entries e on e.id = r.entry_id and e.user_id is null
+        join team_entries te on te.id = e.team_entry_id
+        join team_members tm on tm.team_id = te.team_id and tm.is_active and tm.left_at is null
+        join users u on u.id = tm.user_id
+       where r.heat_id = ${h.heat_id}::uuid order by u.name`,
+  ]);
+  return { h, ctx, settings: readAthleticsSettings(settingsRow[0]?.config), data, squads };
+}
+type Loaded = Awaited<ReturnType<typeof loadAll>>;
+
+function buildView({ h, ctx, settings, data, squads }: Loaded): HeatScoringView {
+  const event = ctx.event!;
+  const heatRows = data.rows.map((r) => toHeatRow(r, (data.attempts.get(r.result_id) ?? []).map(stripResultId)));
+  const placings = rankHeat(event, heatRows, { timing: settings.timing, thousandths: settings.thousandths, jumpOff: settings.jumpOff });
+  const roundType = h.round_type as AthleticsRoundType;
+  return {
+    event, settings, discipline_name: ctx.disciplineName, championship_id: ctx.championshipId, td_id: ctx.id,
+    round: { id: h.round_id, sequence: h.sequence, round_type: roundType, status: h.round_status as HeatScoringView['round']['status'], is_last: h.is_last },
+    heat: { id: h.heat_id, heat_no: h.heat_no, label: h.label ?? '', wind_tenths: h.wind_tenths, heights_cm: h.heights_cm ?? [] },
+    fixture: {
+      id: h.fixture_id, status: h.fixture_status, scorecard_status: h.scorecard_status, scheduled_at: h.scheduled_at?.toISOString() ?? null,
+      under_review: h.lock_version > 0 && h.scorecard_status !== 'locked',
+    },
+    can_reopen: false,
+    readonly_reason: readonlyReason(h),
+    cut: event.scoringType === 'DISTANCE_BEST' && roundType === 'final' ? fieldCut(heatRows, data.rows.map((r) => r.entry_id)) : null,
+    rows: data.rows.map((r, i) => ({
+      result_id: r.result_id, entry_id: r.entry_id, name: r.user_name ?? r.team_name, org_name: r.org_name, bib: r.bib,
+      lane: r.lane, start_order: r.start_order, value: r.value, status: r.status as AthleticsStatus | null, status_note: r.status_note,
+      wind_tenths: r.wind_tenths, attempts: heatRows[i].attempts, qualified: h.scorecard_status === 'locked' ? r.qualified : null, legs: (data.legs.get(r.result_id) ?? []).map(({ leg_no, user_id }) => ({ leg_no, user_id })),
+      squad: squads.filter((x) => x.team_id === r.team_id).map(({ user_id, name }) => ({ user_id, name })),
+      placing: placings.get(r.entry_id)!,
+    })),
+  };
+}
+
+export async function heatView(prisma: Prisma, fixtureId: string): Promise<HeatScoringView> {
+  return buildView(await loadAll(prisma, fixtureId));
+}
+
+
+/** Checks a row's new attempts against the event's rules. Throws with the first problem. */
+function checkAttempts(ctx: DrawContext, roundType: AthleticsRoundType, heights: number[], name: string, attempts: NonNullable<HeatSave['rows'][number]['attempts']>) {
+  const event = ctx.event!;
+  if (event.group === 'track') throw new ValidationError(`${name}: races take a time, not attempts`);
+  if (event.scoringType === 'DISTANCE_BEST') {
+    if (attempts.length > attemptsAllowed(roundType)) throw new ValidationError(`${name}: at most ${attemptsAllowed(roundType)} attempts in this round`);
+    for (const a of attempts) {
+      if (!['mark', 'foul', 'pass'].includes(a.outcome)) throw new ValidationError(`${name}: an attempt is a mark, a foul or a pass`);
+      if (a.outcome === 'mark' && !a.cm) throw new ValidationError(`${name}: a mark needs a distance`);
+    }
+    return;
+  }
+  for (const a of attempts) {
+    if (!['O', 'X', '-'].includes(a.outcome) || !a.height_cm) throw new ValidationError(`${name}: each try is O, X or - at a bar height`);
+    if (heights.length && !heights.includes(a.height_cm)) throw new ValidationError(`${name}: ${a.height_cm} cm isn't one of this competition's heights`);
+  }
+  const errors = heightEntryErrors(toHeightRows(attempts.map((a, i) => ({ seq: i + 1, outcome: a.outcome, cm: null, height_cm: a.height_cm ?? null, wind_tenths: null }))));
+  if (errors.length) throw new ValidationError(`${name}: ${errors[0]}`);
+}
+
+/**
+ * Applies the changed rows and heat fields, re-ranks in memory, writes it all in one
+ * transaction, and answers with the new view without reading it back.
+ */
+export async function saveHeat(prisma: Prisma, fixtureId: string, body: HeatSave): Promise<HeatScoringView> {
+  const loaded = await loadAll(prisma, fixtureId);
+  const { h, ctx, settings, data, squads } = loaded;
+  const reason = readonlyReason(h);
+  if (reason) throw new BusinessRuleError(reason);
+  const event = ctx.event!;
+  const relay = event.scoringType === 'TIME_ASC_TEAM';
+  const roundType = h.round_type as AthleticsRoundType;
+  const byId = new Map(data.rows.map((r) => [r.result_id, r]));
+  const heights = body.heat?.heights_cm ?? h.heights_cm ?? [];
+
+  // Validate everything before writing anything.
+  for (const r of body.rows) {
+    const row = byId.get(r.result_id);
+    if (!row) throw new NotFoundError('Result in this race');
+    const name = row.user_name ?? row.team_name;
+    if (r.value !== undefined && event.group !== 'track') throw new ValidationError(`${name}: field events are scored by attempts`);
+    if (r.status === 'NM' && event.group === 'track') throw new ValidationError(`${name}: NM is for field events`);
+    if (r.attempts) checkAttempts(ctx, roundType, heights, name, r.attempts);
+    if (r.legs) {
+      if (!relay) throw new ValidationError(`${name}: legs are for relays`);
+      const legNos = new Set(r.legs.map((l) => l.leg_no));
+      const users = new Set(r.legs.map((l) => l.user_id));
+      if (legNos.size !== r.legs.length || users.size !== r.legs.length) throw new ValidationError(`${name}: each leg needs a different runner`);
+      if (r.legs.length > ATHLETICS_RELAY.legs) throw new ValidationError(`${name}: a relay has ${ATHLETICS_RELAY.legs} legs`);
+      const squad = new Set(squads.filter((x) => x.team_id === row.team_id).map((x) => x.user_id));
+      if (r.legs.some((l) => !squad.has(l.user_id))) throw new ValidationError(`${name}: a runner isn't in this squad`);
+    }
+  }
+
+  // Apply in memory: this is both what gets written and what is returned.
+  for (const r of body.rows) {
+    const row = byId.get(r.result_id)!;
+    if (r.attempts) {
+      const list = r.attempts.map((a, i) => ({
+        result_id: r.result_id, seq: i + 1, outcome: a.outcome,
+        cm: a.outcome === 'mark' ? a.cm ?? null : null, height_cm: a.height_cm ?? null, wind_tenths: a.wind_tenths ?? null,
+      }));
+      data.attempts.set(r.result_id, list);
+      row.value = storedValue(event, { entryId: row.entry_id, value: null, status: null, attempts: list.map(stripResultId) });
+    }
+    if (r.value !== undefined) row.value = r.value;
+    if (r.status !== undefined) { row.status = r.status; if (!r.status) row.status_note = null; }
+    if (r.status_note !== undefined) row.status_note = r.status_note || null;
+    if (r.wind_tenths !== undefined) row.wind_tenths = r.wind_tenths;
+    if (r.legs) data.legs.set(r.result_id, r.legs.map((l) => ({ result_id: r.result_id, ...l })));
+  }
+  if (body.heat?.wind_tenths !== undefined) h.wind_tenths = body.heat.wind_tenths;
+  if (body.heat?.heights_cm) h.heights_cm = [...new Set(body.heat.heights_cm)].sort((a, b) => a - b);
+  const heatRows = data.rows.map((x) => toHeatRow(x, (data.attempts.get(x.result_id) ?? []).map(stripResultId)));
+  const placings = rankHeat(event, heatRows, { timing: settings.timing, thousandths: settings.thousandths, jumpOff: settings.jumpOff });
+  const started = data.rows.some((x) => x.value != null || x.status != null) || heatRows.some((x) => x.attempts.length);
+  const goLive = started && h.fixture_status === 'scheduled';
+  if (goLive) h.fixture_status = 'live';
+
+  const ids = data.rows.map((x) => x.result_id);
+  const places = data.rows.map((x) => placings.get(x.entry_id)?.place ?? null);
+  const changed = body.rows.map((r) => byId.get(r.result_id)!);
+  await prisma.$transaction([
+    ...(body.heat ? [prisma.athletics_heats.update({ where: { id: h.heat_id }, data: { wind_tenths: h.wind_tenths, heights_cm: h.heights_cm ?? [] } })] : []),
+    ...body.rows.flatMap((r) => [
+      ...(r.attempts ? [
+        prisma.athletics_attempts.deleteMany({ where: { result_id: r.result_id } }),
+        prisma.athletics_attempts.createMany({ data: (data.attempts.get(r.result_id) ?? []).map(({ result_id, seq, outcome, cm, height_cm, wind_tenths }) => ({ result_id, seq, outcome, cm, height_cm, wind_tenths })) }),
+      ] : []),
+      ...(r.legs ? [
+        prisma.athletics_relay_legs.deleteMany({ where: { result_id: r.result_id } }),
+        prisma.athletics_relay_legs.createMany({ data: r.legs.map((l) => ({ result_id: r.result_id, ...l })) }),
+      ] : []),
+    ]),
+    ...changed.map((row) => prisma.athletics_results.update({
+      where: { id: row.result_id },
+      data: { value: row.value, status: row.status, status_note: row.status_note, wind_tenths: row.wind_tenths, updated_at: new Date() },
+    })),
+    prisma.$executeRaw`
+      update athletics_results r set place = v.place
+        from unnest(${ids}::uuid[], ${places}::int[]) as v(id, place)
+       where r.id = v.id and r.place is distinct from v.place`,
+    // The race is under way once anything is recorded.
+    ...(goLive ? [prisma.fixtures.update({ where: { id: h.fixture_id }, data: { status: 'live' } })] : []),
+  ]);
+  return buildView(loaded);
+}

@@ -790,6 +790,12 @@ export async function readStandingsBreakdown(
 // `organization` is still returned beside it. A campus row belongs to an
 // institution, and the certificate, the logo and the drill-down all still need to
 // know which.
+/** When the championship's tables were last rebuilt, or null before any result counts. */
+export async function standingsUpdatedAt(prisma: Db, championshipId: string): Promise<string | null> {
+  const row = await prisma.standings.aggregate({ where: { championship_id: championshipId }, _max: { computed_at: true } });
+  return row._max.computed_at?.toISOString() ?? null;
+}
+
 export async function readStandings(prisma: Db, championshipId: string, scope: StandingsAggScope, scopeId: string | null) {
   const rows = await prisma.standings.findMany({
     where: { championship_id: championshipId, scope_type: scope, scope_id: scopeId },

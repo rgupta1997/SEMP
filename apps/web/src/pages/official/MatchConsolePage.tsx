@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { isAthleticsDraw } from '@semp/shared';
+import { AthleticsScoringPage } from '../../features/athletics/AthleticsScoringPage';
 import { ArrowLeft, Hourglass, Plus, Trash2, Users, type LucideIcon } from 'lucide-react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../../lib/api';
@@ -104,6 +106,10 @@ export function MatchConsolePage() {
 
   if (isLoading) return <Spinner />;
   if (!fixture) return <EmptyState icon="⚑" title="Match not found" description="This fixture isn't available to you." action={<Button onClick={() => navigate(back)}>Back</Button>} />;
+  // Athletics heats and flights have their own scoring screen.
+  if (isAthleticsDraw(fixture.tournament_disciplines?.tournament_sports?.sports?.name, fixture.tournament_disciplines?.disciplines?.name)) {
+    return <AthleticsScoringPage fixtureId={fixture.id} back={back} backLabel={backLabel} />;
+  }
 
   /**
    * ONCE THE MATCH IS OVER, THE CONSOLE GOES BACK TO BEING A PAGE.

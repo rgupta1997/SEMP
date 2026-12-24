@@ -68,3 +68,4 @@ export * from './event-stats.js';
 export * from './goal-scorers.js';
 export * from './growth.js';
 export * from './geo.js';
+export * from './athletics/index.js';

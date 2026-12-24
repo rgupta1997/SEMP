@@ -31,7 +31,7 @@ interface StandingRow {
   detail: Record<string, number>;
   rank: number | null;
 }
-interface StandingsResponse { scope: string; scope_id: string | null; standings: StandingRow[]; completed_matches: number }
+interface StandingsResponse { scope: string; scope_id: string | null; standings: StandingRow[]; completed_matches: number; updated_at?: string | null }
 
 // A draw row (subset of GET /:id/draws): the sport list, and the adjustments form.
 interface DrawRow {
@@ -250,7 +250,8 @@ export function StandingsPage() {
   };
 
   const counted = data?.completed_matches ?? 0;
-  const meta = `${counted} match${counted === 1 ? '' : 'es'} counted · ${rows.length} ${entrants.toLowerCase()} scoring`;
+  const updated = data?.updated_at ? new Date(data.updated_at).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : null;
+  const meta = `${counted} match${counted === 1 ? '' : 'es'} counted · ${rows.length} ${entrants.toLowerCase()} scoring${updated ? ` · updated ${updated}` : ''}`;
   const scopeName = sport ? sport.name : 'Championship';
 
   // Both views feed the same hero and leaderboard.

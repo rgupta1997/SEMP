@@ -13,7 +13,7 @@ import { useApi } from '../../lib/hooks';
 import {
   Button, Card, EmptyState, Modal, Segmented, Select, Spinner, cn, confirmDialog, toast,
 } from '../../components/ui';
-import { MODAL_BTN_DANGER, MODAL_BTN_GHOST, MODAL_TEXTAREA } from '../../components/ui';
+import { UnlockModal } from '../../components/UnlockModal';
 import { GroupTables, TallyTieBadge } from '../../components/GroupTables';
 import { EventTallyTable, TitleTallyCard, hasTally as sportHasTally, titleTallyPath, type TitleTallyResponse } from '../../components/TitleTally';
 import { useUrlState, usePreserveScroll } from '../../components/primitives';
@@ -23,6 +23,8 @@ import { SLOT_CHANGED_NOTE } from '../../lib/stageTree';
 
 // A flattened fixture row from GET /championships/:id/fixtures.
 interface ResultRow {
+  /** Set on an athletics race (no two sides). */
+  athletics?: { round_type: string; round_status: string; under_review: boolean } | null;
   /** Catalogue sport - which organisers may act on this match. */
   sport_id?: string | null;
   /** The draw (sport discipline) this match belongs to. */
@@ -179,54 +181,6 @@ const PHONE_FILL = 'min-w-0 max-sm:[&>div]:w-full max-sm:[&_select]:w-full';
 
 const teamShort = (t: Side | null) =>
   t?.short_name || t?.org_units?.code || t?.organizations?.short_name || teamLabel(t);
-
-/**
- * Unlocking is a correction, and a correction has to say what it is correcting.
- *
- * A plain confirm would not do: the server refuses a reason under five characters
- * because the audit trail is the only reason unlocking is allowed at all, and a
- * dialog that cannot collect one would just relay a rejection the user could not act
- * on.
- */
-function UnlockModal({ label, busy, onClose, onConfirm }: {
-  label: string;
-  busy: boolean;
-  onClose: () => void;
-  onConfirm: (reason: string) => void;
-}) {
-  const [reason, setReason] = useState('');
-  const tooShort = reason.trim().length < 5;
-  return (
-    <Modal
-      title="Unlock this result?"
-      onClose={onClose}
-      banner={<span className="text-lg font-bold text-white">Unlock this result?</span>}
-      footer={(
-        <div className="flex justify-end gap-2">
-          <button type="button" className={MODAL_BTN_GHOST} onClick={onClose}>Cancel</button>
-          <button type="button" className={MODAL_BTN_DANGER} disabled={busy || tooShort} onClick={() => onConfirm(reason.trim())}>
-            {busy ? 'Unlocking…' : 'Unlock'}
-          </button>
-        </div>
-      )}
-    >
-      <p className="mb-3 text-sm text-slate-600 dark:text-slate-300">
-        {label} is official. Unlocking takes it back to submitted, recomputes the standings, and
-        supersedes the records and certificates it produced. Your reason is recorded against the result.
-      </p>
-      <textarea
-        autoFocus
-        rows={3}
-        value={reason}
-        onChange={(e) => setReason(e.target.value)}
-        aria-label="Reason"
-        className={MODAL_TEXTAREA}
-        placeholder="e.g. Away score was entered against the wrong side"
-      />
-      {tooShort && <p className="mt-2 text-xs text-slate-400">Give at least a few words - this goes on the record.</p>}
-    </Modal>
-  );
-}
 
 export function ResultsPage() {
   const { eventId, organises, canManageSport, championship } = useEvent();
@@ -400,7 +354,7 @@ export function ResultsPage() {
   // or a ranking event (whose completeness only the server can judge, from marks).
   const lockable = (f: ResultRow) => !locked(f) && (
     f.status === 'walkover' || f.status === 'bye'
-    || (f.round === 'Event' && !f.home && !f.away)
+    || ((f.round === 'Event' || !!f.athletics) && !f.home && !f.away)
     || ((f.status === 'completed' || f.status === 'confirmed') && f.home_score != null && f.away_score != null)
   );
   /**
@@ -612,7 +566,8 @@ export function ResultsPage() {
   }, [fixtures, tournamentId, pickedSide]);
 
   // The live strip (moved here from Schedule): matches in play, within the current filters.
-  const stripItems = rows.filter((f) => f.status === 'live').map((f) => ({
+  // Races and ranking events have no two sides to show live, so they stay off the strip.
+  const stripItems = rows.filter((f) => f.status === 'live' && (f.home || f.away)).map((f) => ({
     f, sport: f.sport ?? 'Sport', icon: f.sport_icon, draw: f.discipline ?? '',
     home: teamLabel(f.home) || TBD_LABEL, away: teamLabel(f.away) || TBD_LABEL, homeShort: teamCode(f.home), awayShort: teamCode(f.away),
   }));
@@ -811,7 +766,7 @@ export function ResultsPage() {
                         {g.rows.map((f) => {
                           // Ranking events (swimming/powerlifting) have no head-to-head:
                           // one team-less fixture with round 'Event'.
-                          const rankingEvent = f.round === 'Event' && !f.home && !f.away;
+                          const rankingEvent = (f.round === 'Event' || !!f.athletics) && !f.home && !f.away;
                           const walkover = f.status === 'walkover';
                           const completed = f.status === 'completed' || f.status === 'confirmed' || walkover;
                           const isLocked = locked(f);

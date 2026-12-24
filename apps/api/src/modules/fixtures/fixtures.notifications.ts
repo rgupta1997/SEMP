@@ -50,15 +50,19 @@ export async function notifyNewAwards(
     const withNames = await prisma.fixtures.findUnique({
       where: { id: fixtureId },
       select: {
+        round: true,
         teams_fixtures_home_team_idToteams: { select: { name: true } },
         teams_fixtures_away_team_idToteams: { select: { name: true } },
-        tournament_disciplines: { select: { tournament_sports: { select: { tournaments: { select: { championship_id: true } } } } } },
+        tournament_disciplines: { select: { disciplines: { select: { name: true } }, tournament_sports: { select: { tournaments: { select: { championship_id: true } } } } } },
       },
     });
     const championshipId = withNames?.tournament_disciplines?.tournament_sports?.tournaments?.championship_id ?? undefined;
     const home = withNames?.teams_fixtures_home_team_idToteams?.name ?? 'TBD';
     const away = withNames?.teams_fixtures_away_team_idToteams?.name ?? 'TBD';
-    const label = `${home} vs ${away}`;
+    const teamless = !withNames?.teams_fixtures_home_team_idToteams && !withNames?.teams_fixtures_away_team_idToteams;
+    const label = teamless
+      ? [withNames?.tournament_disciplines?.disciplines?.name, withNames?.round].filter(Boolean).join(' · ') || `${home} vs ${away}`
+      : `${home} vs ${away}`;
     // A team award tells every member of that team.
     const teamIds = [...new Set(newAwards.map((a) => a.recipient_team_id).filter((id): id is string => !!id))];
     const members = teamIds.length
@@ -92,6 +96,8 @@ export interface OfficialAssignmentFixture {
   id: string;
   official_id: string | null;
   scheduled_at: Date | string | null;
+  /** "Heat 1": names a race, which has no two sides. */
+  round?: string | null;
   teams_fixtures_home_team_idToteams?: { name: string } | null;
   teams_fixtures_away_team_idToteams?: { name: string } | null;
   venue_grounds?: { name: string; venues?: { name: string } | null } | null;
@@ -120,7 +126,9 @@ export async function notifyOfficialAssignment(
     .filter(Boolean).join(' · ');
   const where = fx.venue_grounds ? [fx.venue_grounds.venues?.name, fx.venue_grounds.name].filter(Boolean).join(' · ') : null;
   const when = fx.scheduled_at ? new Date(fx.scheduled_at).toISOString() : null;
-  const label = [`${home} vs ${away}`, sport].filter(Boolean).join(' - ');
+  // A race or ranking event has no sides: "Athletics · 100m Sprint · Heat 1".
+  const teamless = !fx.teams_fixtures_home_team_idToteams && !fx.teams_fixtures_away_team_idToteams;
+  const label = teamless ? [sport, fx.round].filter(Boolean).join(' · ') : [`${home} vs ${away}`, sport].filter(Boolean).join(' - ');
 
   if (newOfficialId) {
     const details = [when ? `Scheduled for ${when}.` : 'Not scheduled yet.', where ? `At ${where}.` : null]

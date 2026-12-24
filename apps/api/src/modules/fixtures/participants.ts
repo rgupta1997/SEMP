@@ -1,6 +1,7 @@
 import type { Db } from '../../infra/prisma.js';
 import { RELAY_ROW_PREFIX } from '@semp/shared';
 import { phoneLast10 } from '../iam/users.helpers.js';
+import { athleticsParticipants } from '../athletics/participants.js';
 
 // Who a result belongs to (J4-E1-S3).
 //
@@ -64,6 +65,9 @@ export async function resolveFixtureParticipants(db: Db, fixtureId: string): Pro
     select: { home_team_id: true, away_team_id: true, live_state: true, tournament_discipline_id: true },
   });
   if (!fixture) return { resolved: [], unmatched: [] };
+  // An athletics race keeps its athletes in its own tables, already linked to accounts.
+  const athletics = await athleticsParticipants(db, fixtureId);
+  if (athletics) return athletics;
 
   const resolved = new Map<string, ResolvedParticipant>();
   const unmatched: UnmatchedCompetitor[] = [];
