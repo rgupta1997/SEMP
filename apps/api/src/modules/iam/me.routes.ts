@@ -569,11 +569,17 @@ export function makeMeRouter(prisma: Prisma): Router {
       return;
     }
 
-    const fixtures = await prisma.fixtures.findMany({
-      where: myFixturesWhere(memberships),
-      select: matchSelect,
-      orderBy: [{ scheduled_at: 'desc' }, { created_at: 'desc' }],
-    });
+    // Races have no home or away team: the official ones the athlete ran come from their entries.
+    const races = await myRaces(prisma, req.user!.id, memberships);
+    const ranIds = [...races].filter(([, r]) => r.official && r.ran !== false).map(([id]) => id);
+    const [fixtures, raceRows] = await Promise.all([
+      prisma.fixtures.findMany({
+        where: myFixturesWhere(memberships),
+        select: matchSelect,
+        orderBy: [{ scheduled_at: 'desc' }, { created_at: 'desc' }],
+      }),
+      ranIds.length ? prisma.fixtures.findMany({ where: { id: { in: ranIds } }, select: matchSelect }) : Promise.resolve([]),
+    ]);
 
     // Championship cards from the rosters' entries; counts attributed by each
     // fixture's own championship.
@@ -629,16 +635,16 @@ export function makeMeRouter(prisma: Prisma): Router {
     const { wins, losses, draws } = tally(fixtures, teamIds);
     // Latest form is results only, newest played first: an unscheduled match dates from its lock.
     const playedAt = (f: { scheduled_at: Date | null; locked_at: Date | null }) => (f.scheduled_at ?? f.locked_at)?.getTime() ?? 0;
-    const recentRows = fixtures.filter((f) => PLAYED_STATUSES.includes(f.status))
+    const recentRows = [...fixtures.filter((f) => PLAYED_STATUSES.includes(f.status)), ...raceRows]
       .sort((a, b) => playedAt(b) - playedAt(a)).slice(0, LATEST_FORM_SIZE);
     const [recentPens, recentJerseys] = await Promise.all([loadShootouts(recentRows), loadMyJerseys(recentRows, req.user!.id)]);
-    const recent_matches = recentRows.map((f) => ({ ...summariseLean(f, teamIds, recentPens), my_jersey: recentJerseys.get(f.id) ?? null }));
+    const recent_matches = recentRows.map((f) => ({ ...summariseLean(f, teamIds, recentPens), my_jersey: recentJerseys.get(f.id) ?? null, race: races.get(f.id) ?? null }));
 
     // Achievements - awards this user has received, newest first, with match context.
     const achievements = await loadMyAwards(req.user!.id, teamIds);
 
     res.json({
-      stats: { total_events: eventMap.size, total_matches: fixtures.length, wins, losses, draws },
+      stats: { total_events: eventMap.size, total_matches: fixtures.length + raceRows.length, wins, losses, draws },
       championships,
       recent_matches,
       achievements,
