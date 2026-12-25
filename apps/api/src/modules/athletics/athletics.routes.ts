@@ -8,7 +8,7 @@ import type { Prisma } from '../../infra/prisma.js';
 import { asyncHandler } from '../../http/middleware/error.js';
 import { validateBody } from '../../http/middleware/validate.js';
 import { makeGuards } from '../../http/middleware/permissions.js';
-import { BusinessRuleError, NotFoundError } from '../../shared/errors.js';
+import { BusinessRuleError, ForbiddenError, NotFoundError } from '../../shared/errors.js';
 import { assertNotArchived } from '../championships/championship-archive.service.js';
 import { AUDIT_ACTIONS, audit } from '../iam/audit.service.js';
 import {
@@ -158,8 +158,23 @@ export function makeAthleticsRouter(prisma: Prisma): Router {
   }));
 
   router.put('/fixtures/:id/athletics', guards.fixtureScorer, validateBody(heatSaveSchema), asyncHandler(async (req, res) => {
-    const [view, reopen] = await Promise.all([saveHeat(prisma, req.params.id, req.body), canReopen(req)]);
+    const [view, reopen] = await Promise.all([saveHeat(prisma, req.params.id, req.body, req), canReopen(req)]);
     res.json({ ...view, can_reopen: reopen });
+  }));
+
+  // Corrections after a lock: reopens with their reason, each changed field, and re-locks. Admins only.
+  router.get('/fixtures/:id/athletics/history', guards.fixtureScorer, asyncHandler(async (req, res) => {
+    if (!(await canReopen(req))) throw new ForbiddenError('Only the organisers can see the correction history.');
+    const rows = await prisma.audit_log.findMany({
+      where: { target_type: 'fixtures', target_id: req.params.id, action: { in: [AUDIT_ACTIONS.fixtureUnlocked, AUDIT_ACTIONS.fixtureLocked, AUDIT_ACTIONS.athleticsResultCorrected] } },
+      orderBy: { at: 'desc' }, take: 200, select: { id: true, at: true, actor_label: true, action: true, diff: true },
+    });
+    const kind = (a: string) => (a === AUDIT_ACTIONS.fixtureUnlocked ? 'reopened' : a === AUDIT_ACTIONS.fixtureLocked ? 'locked' : 'corrected');
+    res.json(rows.map((r) => {
+      const d = (r.diff ?? {}) as { reason?: { to?: unknown }; changes?: { to?: unknown } };
+      const reason = d.reason?.to, changes = d.changes?.to;
+      return { id: String(r.id), at: r.at, by: r.actor_label ?? 'System', kind: kind(r.action), reason: typeof reason === 'string' ? reason : null, changes: Array.isArray(changes) ? changes : [] };
+    }));
   }));
 
   // One event's own points (counts, table) and settings (attempts, jump-off, wind, timing). Missing

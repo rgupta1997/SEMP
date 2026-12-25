@@ -11,3 +11,4 @@ export * from './api.js';
 export * from './heat.js';
 export * from './progression.js';
 export * from './plausible.js';
+export * from './history.js';

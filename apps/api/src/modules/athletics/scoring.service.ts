@@ -1,12 +1,14 @@
 // Scoring one heat or flight: the view the official's screen reads, and the batched save.
 import {
-  applyJumpOff, attemptsAllowed, cutOptions, jumpOffSchema, ATHLETICS_RELAY, formatMetres, statusConflict, fieldCut, heightEntryErrors, rankHeat, readAthleticsSettings, settingsForEvent, storedValue, toHeightRows,
+  applyJumpOff, attemptsAllowed, heatChanges, type HeatSnapshot, cutOptions, jumpOffSchema, ATHLETICS_RELAY, formatMetres, statusConflict, fieldCut, heightEntryErrors, rankHeat, readAthleticsSettings, settingsForEvent, storedValue, toHeightRows,
   type AthleticsRoundType, type AthleticsSettings, type AthleticsStatus, type HeatRow, type HeatSave, type HeatScoringView, type StoredAttempt,
 } from '@semp/shared';
+import type { Request } from 'express';
 import type { Prisma } from '../../infra/prisma.js';
+import { AUDIT_ACTIONS, audit } from '../iam/audit.service.js';
 import { BusinessRuleError, NotFoundError, ValidationError } from '../../shared/errors.js';
 import { loadDraw, type DrawContext } from './athletics.service.js';
-import { loadRows, rankOptions, stripResultId, toHeatRow } from './heat-rows.js';
+import { loadRows, rankOptions, stripResultId, toHeatRow, type HeatData } from './heat-rows.js';
 
 type HeatCtxRow = {
   heat_id: string; heat_no: number; wind_tenths: number | null; heights_cm: number[] | null;
@@ -139,11 +141,37 @@ function checkAttempts(ctx: DrawContext, roundType: AthleticsRoundType, settings
  * Applies the changed rows and heat fields, re-ranks in memory, writes it all in one
  * transaction, and answers with the new view without reading it back.
  */
-export async function saveHeat(prisma: Prisma, fixtureId: string, body: HeatSave): Promise<HeatScoringView> {
+/** A copy of what the race holds, to compare before and after a save. */
+function snapshotHeat(data: HeatData, h: HeatCtxRow): HeatSnapshot {
+  return {
+    rows: data.rows.map((r) => ({
+      resultId: r.result_id, entryId: r.entry_id, name: r.user_name ?? r.team_name,
+      value: r.value, status: r.status, statusNote: r.status_note, windTenths: r.wind_tenths,
+      attempts: (data.attempts.get(r.result_id) ?? []).map(stripResultId),
+      legs: (data.legs.get(r.result_id) ?? []).map(({ leg_no, user_id }) => ({ leg_no, user_id })),
+    })),
+    windTenths: h.wind_tenths, heightsCm: [...(h.heights_cm ?? [])], jumpOff: jumpOffOf(h.live_state),
+  };
+}
+
+/** The reason given when this race was last reopened. */
+async function lastReopenReason(prisma: Prisma, fixtureId: string): Promise<string | null> {
+  const row = await prisma.audit_log.findFirst({
+    where: { target_type: 'fixtures', target_id: fixtureId, action: AUDIT_ACTIONS.fixtureUnlocked },
+    orderBy: { at: 'desc' }, select: { diff: true },
+  });
+  const reason = (row?.diff as { reason?: { to?: unknown } } | null)?.reason?.to;
+  return typeof reason === 'string' ? reason : null;
+}
+
+/** `req`: who is saving; once the race has been locked, every change is put on the record. */
+export async function saveHeat(prisma: Prisma, fixtureId: string, body: HeatSave, req?: Request): Promise<HeatScoringView> {
   const loaded = await loadAll(prisma, fixtureId);
   const { h, ctx, settings, data, squads } = loaded;
   const reason = readonlyReason(h);
   if (reason) throw new BusinessRuleError(reason);
+  // Entry before the first lock is live scoring; after a lock it's a correction, kept field by field.
+  const before = h.lock_version > 0 ? snapshotHeat(data, h) : null;
   const event = ctx.event!;
   const relay = event.scoringType === 'TIME_ASC_TEAM';
   const roundType = h.round_type as AthleticsRoundType;
@@ -249,5 +277,17 @@ export async function saveHeat(prisma: Prisma, fixtureId: string, body: HeatSave
     // The race is under way once anything is recorded.
     ...(goLive ? [prisma.fixtures.update({ where: { id: h.fixture_id }, data: { status: 'live' } })] : []),
   ]);
+  if (before && req) {
+    const runner = (userId: string) => squads.find((x) => x.user_id === userId)?.name ?? 'Runner';
+    const changes = heatChanges(event, before, snapshotHeat(data, h), runner);
+    if (changes.length) {
+      const label = `${ctx.disciplineName} ${h.label ?? ''}`.trim();
+      await audit(prisma, req, {
+        action: AUDIT_ACTIONS.athleticsResultCorrected, target: { type: 'fixtures', id: h.fixture_id, label }, championshipId: ctx.championshipId,
+        summary: `Corrected ${label}: ${changes.length} change${changes.length === 1 ? '' : 's'}`,
+        diff: { changes: { from: null, to: changes }, reason: { from: null, to: await lastReopenReason(prisma, h.fixture_id) } },
+      });
+    }
+  }
   return buildView(loaded);
 }

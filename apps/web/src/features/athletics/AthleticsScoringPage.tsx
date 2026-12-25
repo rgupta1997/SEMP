@@ -2,11 +2,12 @@
 // big tap targets, saves in the background, places update as results go in.
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertTriangle, ArrowLeft, Check, CheckCircle2, Circle, CloudOff, Loader2, Lock, LockOpen, Plus, ShieldCheck, Undo2, Wind, X, ArrowUp, ArrowUpFromLine, Pencil, Info } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
+import { AlertTriangle, ArrowLeft, Check, CheckCircle2, Circle, CloudOff, Loader2, Lock, LockOpen, Plus, ShieldCheck, Undo2, Wind, X, ArrowUp, ArrowUpFromLine, Pencil, Info, History, ChevronDown } from 'lucide-react';
 import {
   ATHLETICS_RELAY, ATHLETICS_STATUS_LABEL, attemptsAllowed, cutOptions, fieldCut, formatMetres, formatRaceTime, formatWind, isWindAssisted,
   applyJumpOff, barWarning, bestMarkWind, jumpOffContenders, jumpOffPlaces, nextJumpOffHeight, type JumpOff, currentBarIndex, heightTryBlock, lockProblems, statusConflict, markWarning, parseMetres, timeWarning, typicalMark, typicalStartHeight, parseRaceTime, parseWind, rankHeat, roundRaceTime, ROUND_LABEL,
-  type AthleticsStatus, type HeatPlacing, type HeatRowSave, type HeatScoringRow, type HeatScoringView, type StoredAttempt,
+  type AthleticsStatus, type HeatHistoryEntry, type HeatPlacing, type HeatRowSave, type HeatScoringRow, type HeatScoringView, type StoredAttempt,
 } from '@semp/shared';
 import { api } from '../../lib/api';
 import { useApi, useApiMutation } from '../../lib/hooks';
@@ -91,6 +92,7 @@ export function AthleticsScoringPage({ fixtureId, back, backLabel }: { fixtureId
 
       <Standings view={view} placings={placings} />
       <LockCard view={view} path={path} busy={saver.state !== 'saved'} placings={placings} />
+      {view.can_reopen && (view.fixture.scorecard_status === 'locked' || view.fixture.under_review) && <HistoryCard path={path} state={saver.state} status={view.fixture.scorecard_status} />}
     </div>
   );
 }
@@ -823,6 +825,99 @@ function HeightGrid({ view, placings, readOnly, queue }: { view: HeatScoringView
         </ol>
       )}
     </div>
+  );
+}
+
+// ---------- Correction history ----------
+
+const HISTORY_TIME: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' };
+/** "Priya Menon (priya@x.com)" -> "Priya Menon": the audit label carries the email too. */
+const personName = (label: string) => label.replace(/\s*\([^)]*@[^)]*\)\s*$/, '');
+
+/** What changed after the race was locked: each reopen with its reason, every field changed, each re-lock. */
+function HistoryCard({ path, state, status }: { path: string; state: SaveState; status: string | null }) {
+  const hp = `${path}/history`;
+  const qc = useQueryClient();
+  const { data } = useApi<HeatHistoryEntry[]>(hp);
+  const [open, setOpen] = useState(false);
+  // Corrections land with each save, and reopen/lock change the list too.
+  useEffect(() => { if (state === 'saved') qc.invalidateQueries({ queryKey: [hp] }); }, [state, status, hp, qc]);
+  if (!data || !data.some((e) => e.kind === 'reopened')) return null;
+  const changes = data.reduce((n, e) => n + e.changes.length, 0);
+  // Back-to-back saves by the same person read as one correction.
+  const items = data.reduce<HeatHistoryEntry[]>((out, e) => {
+    const prev = out[out.length - 1];
+    if (prev && prev.kind === 'corrected' && e.kind === 'corrected' && prev.by === e.by) prev.changes = [...prev.changes, ...e.changes];
+    else out.push({ ...e, changes: [...e.changes] });
+    return out;
+  }, []);
+  return (
+    <section className="rounded-2xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900">
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open}
+        className="flex w-full items-center justify-between gap-3 px-3 py-3 text-left sm:px-4">
+        <span className="flex min-w-0 items-center gap-2.5">
+          <History size={16} className="shrink-0 text-slate-400" aria-hidden />
+          <span className="min-w-0">
+            <span className="block text-sm font-black text-slate-900 dark:text-slate-100">Correction history</span>
+            <span className="block text-xs text-slate-500 dark:text-slate-400">{changes} change{changes === 1 ? '' : 's'} after this race was locked. Only organisers see this.</span>
+          </span>
+        </span>
+        <ChevronDown size={16} className={cn('shrink-0 text-slate-400 transition-transform', open && 'rotate-180')} aria-hidden />
+      </button>
+      {open && (
+        <ol className="border-t border-slate-100 px-3 py-3 dark:border-slate-800 sm:px-4">
+          {items.map((e, idx) => {
+            const Icon = e.kind === 'reopened' ? LockOpen : e.kind === 'locked' ? Lock : Pencil;
+            const title = e.kind === 'reopened' ? 'Race reopened' : e.kind === 'locked' ? 'Locked, results official' : `${e.changes.length} change${e.changes.length === 1 ? '' : 's'}`;
+            const last = idx === items.length - 1;
+            return (
+              <li key={e.id} className="relative flex gap-3 pb-4 last:pb-0">
+                {!last && <span className="absolute left-[13px] top-7 bottom-0 w-px bg-slate-200 dark:bg-slate-700" aria-hidden />}
+                <span className={cn('relative grid h-7 w-7 shrink-0 place-items-center rounded-full',
+                  e.kind === 'reopened' ? 'bg-amber-50 text-amber-600 dark:bg-amber-500/15 dark:text-amber-300' : e.kind === 'locked' ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15 dark:text-emerald-300' : 'bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-300')}>
+                  <Icon size={13} aria-hidden />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                    <span className="text-sm font-bold text-slate-900 dark:text-slate-100">{title}</span>
+                    <span className="text-xs text-slate-500 dark:text-slate-400">{personName(e.by)} · {new Date(e.at).toLocaleString([], HISTORY_TIME)}</span>
+                  </div>
+                  {e.kind === 'reopened' && e.reason && (
+                    <p className="mt-1 rounded-lg bg-amber-50/60 px-2.5 py-1.5 text-sm text-slate-700 dark:bg-amber-500/10 dark:text-slate-200">
+                      <span className="font-semibold">Reason:</span> {e.reason}
+                    </p>
+                  )}
+                  {e.changes.length > 0 && (
+                    <div className="mt-1.5 overflow-x-auto rounded-lg border border-slate-100 dark:border-slate-800">
+                      <table className="w-full text-sm">
+                        <thead>
+                          <tr className="bg-slate-50 text-left text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:bg-slate-800/60 dark:text-slate-400">
+                            <th className="px-2.5 py-1.5 font-bold">Athlete</th>
+                            <th className="px-2.5 py-1.5 font-bold">What</th>
+                            <th className="px-2.5 py-1.5 text-right font-bold">Before</th>
+                            <th className="px-2.5 py-1.5 text-right font-bold">After</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                          {e.changes.map((c, i) => (
+                            <tr key={i}>
+                              <td className="px-2.5 py-1.5 font-semibold text-slate-800 dark:text-slate-100">{c.athlete ?? 'Race'}</td>
+                              <td className="px-2.5 py-1.5 text-slate-600 dark:text-slate-300">{c.field}</td>
+                              <td className="whitespace-nowrap px-2.5 py-1.5 text-right font-mono text-slate-500 dark:text-slate-400">{c.from}</td>
+                              <td className="whitespace-nowrap px-2.5 py-1.5 text-right font-mono font-bold text-slate-900 dark:text-slate-100">{c.to}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </section>
   );
 }
 
