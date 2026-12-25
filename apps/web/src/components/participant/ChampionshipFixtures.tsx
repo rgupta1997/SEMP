@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { Calendar, Flag, ListOrdered, LogIn, MapPin, Medal, Table2, Undo2 } from 'lucide-react';
 import { ModalPreview } from '../../features/organization/ModalParts';
@@ -22,7 +22,7 @@ import { BrandMark } from '../BrandMark';
 import { RoundRobinGrid } from '../RoundRobinGrid';
 import { LiveDot, TeamAvatar, ViewTabs } from '../../features/schedule/ScheduleParts';
 import { SportFilterButton, SportFilterPanel } from '../../features/personal/SportFilter';
-import { AthleticsResultsModal, athleticsResultsPath } from '../../features/athletics/AthleticsResultsModal';
+import { AthleticsInlineResults, AthleticsResultsModal, athleticsResultsPath } from '../../features/athletics/AthleticsResultsModal';
 
 // A flattened fixture from GET /championships/:id/fixtures.
 interface TeamRef {
@@ -164,6 +164,10 @@ export function ChampionshipFixtures({ championshipId, mode, apiBase, tally }: {
   const [viewOf, setViewOf] = useState<Record<string, 'list' | 'pools' | 'bracket'>>({});
   /** The athletics event whose results dialog is open. */
   const [athleticsOpen, setAthleticsOpen] = useState<{ tdId: string; title: string } | null>(null);
+  // The public page shows a race's results inline, under its row, rather than in a dialog.
+  const inline = !!apiBase;
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const toggleRace = (id: string) => setExpanded((cur) => { const next = new Set(cur); if (next.has(id)) next.delete(id); else next.add(id); return next; });
 
   // Team names by id, for the bracket - it is drawn from ids, not the row objects.
   const teamsById = useMemo(() => {
@@ -363,7 +367,8 @@ export function ChampionshipFixtures({ championshipId, mode, apiBase, tally }: {
               return (
                 // "v" dead centre, whatever the names: equal side columns around the match on
                 // wider screens, and two equal name columns around the score inside it.
-                <div key={f.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-slate-100 px-4 py-3 first-of-type:border-t-0 dark:border-slate-800 sm:grid sm:grid-cols-[minmax(0,1fr)_minmax(0,3fr)_minmax(0,1fr)]">
+                <Fragment key={f.id}>
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-slate-100 px-4 py-3 first-of-type:border-t-0 dark:border-slate-800 sm:grid sm:grid-cols-[minmax(0,1fr)_minmax(0,3fr)_minmax(0,1fr)]">
                   <div className="w-28 shrink-0 sm:w-auto">
                     <span className="block truncate text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400" title={f.round ?? undefined}>{f.round || '-'}</span>
                   </div>
@@ -371,24 +376,20 @@ export function ChampionshipFixtures({ championshipId, mode, apiBase, tally }: {
                   <span className="ml-auto sm:hidden"><StatusPill status={f.status} /></span>
 
                   <div className={cn('basis-full text-sm sm:basis-auto',
-                    isRankingEvent(f) ? 'flex items-center justify-center' : 'grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3')}>
+                    isRankingEvent(f) ? 'flex min-w-0 items-center justify-center' : 'grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3')}>
                     {isRankingEvent(f) ? (
                       <div className="flex items-center justify-center gap-2 text-center">
                         <span className="truncate font-bold text-slate-700 dark:text-slate-200" title={f.discipline ?? f.sport ?? undefined}>{f.discipline ?? f.sport ?? 'Event'}</span>
-                        {f.athletics ? (
-                          <>
-                            {f.athletics.under_review
-                              ? <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-amber-800 dark:bg-amber-500/15 dark:text-amber-200">Under review</span>
-                              : f.scorecard_status === 'locked' && <span className="rounded-md bg-emerald-100 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-200">Official</span>}
-                            {f.tournament_discipline_id && (
-                              <button type="button" className="text-xs font-bold text-[var(--accent-deep)] hover:underline dark:text-[var(--accent)]"
-                                onClick={() => setAthleticsOpen({ tdId: f.tournament_discipline_id!, title: f.discipline ?? 'Athletics' })}>
-                                {f.scorecard_status === 'locked' ? 'Results' : 'Start list'}
-                              </button>
-                            )}
-                          </>
-                        ) : (
-                          <span className="rounded-md bg-violet-100 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-violet-800 dark:bg-violet-500/15 dark:text-violet-200">Ranking event</span>
+                        {f.athletics?.under_review
+                          ? <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-amber-800 dark:bg-amber-500/15 dark:text-amber-200">Under review</span>
+                          : <span className="rounded-md bg-violet-100 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-violet-800 dark:bg-violet-500/15 dark:text-violet-200">Ranking event</span>}
+                        {/* The results sit with the race, so the right column matches every other sport's. */}
+                        {f.athletics && f.tournament_discipline_id && (
+                          <button type="button" aria-expanded={inline ? expanded.has(f.id) : undefined}
+                            onClick={() => (inline ? toggleRace(f.id) : setAthleticsOpen({ tdId: f.tournament_discipline_id!, title: f.discipline ?? 'Athletics' }))}
+                            className="shrink-0 text-xs font-bold text-[var(--accent-deep)] hover:underline dark:text-[var(--accent)]">
+                            {f.scorecard_status === 'locked' ? 'Results' : 'Start list'}{inline ? (expanded.has(f.id) ? ' ▴' : ' ▾') : ' ↗'}
+                          </button>
                         )}
                       </div>
                     ) : (
@@ -436,6 +437,12 @@ export function ChampionshipFixtures({ championshipId, mode, apiBase, tally }: {
                     <span className="hidden sm:inline-flex"><StatusPill status={f.status} /></span>
                   </div>
                 </div>
+                {inline && f.athletics && f.tournament_discipline_id && expanded.has(f.id) && (
+                  <div className="border-t border-slate-100 bg-slate-50/60 px-3 py-3 dark:border-slate-800 dark:bg-slate-800/30 sm:px-4">
+                    <AthleticsInlineResults path={athleticsResultsPath(f.tournament_discipline_id, apiBase)} fixtureId={f.id} />
+                  </div>
+                )}
+                </Fragment>
               );
             })}
           </div>

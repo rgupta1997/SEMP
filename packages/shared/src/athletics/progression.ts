@@ -6,17 +6,27 @@ import { athleticsPlacePoints, type PointsRule } from './points.js';
 import { rankHeight } from './rank.js';
 import { drawLanes, serpentine, shuffle } from './seeding.js';
 import type { StartSlot } from './startlists.js';
+import { ATHLETICS_RELAY } from './catalogue.js';
 import type { QualifierMark, Rng } from './types.js';
 
-export interface NamedHeatRow extends HeatRow { name: string }
+export interface NamedHeatRow extends HeatRow {
+  name: string;
+  /** Relays: runners picked for the legs. */
+  legs?: number;
+}
 
 /** Why a race can't lock yet, one line each. Empty when it can. */
 export function lockProblems(event: AthleticsEventDef, rows: NamedHeatRow[]): string[] {
   const missing = rows.filter((r) => !r.status && (event.group === 'track' ? r.value == null : r.attempts.length === 0));
   if (rows.length && missing.length === rows.length) return ['Nobody has a result yet, so there is nothing to make official.'];
-  if (!missing.length) return [];
-  const names = missing.slice(0, 3).map((r) => r.name).join(', ') + (missing.length > 3 ? ` and ${missing.length - 3} more` : '');
-  return [`No result for ${names}. Enter one, or mark them DNS or DQ.`];
+  const list = (rs: NamedHeatRow[]) => rs.slice(0, 3).map((r) => r.name).join(', ') + (rs.length > 3 ? ` and ${rs.length - 3} more` : '');
+  const out = missing.length ? [`No result for ${list(missing)}. Enter one, or mark them DNS or DQ.`] : [];
+  // A relay's place is credited to its runners, so a team that ran needs all its legs named.
+  if (event.scoringType === 'TIME_ASC_TEAM') {
+    const short = rows.filter((r) => !r.status && r.value != null && (r.legs ?? 0) < ATHLETICS_RELAY.legs);
+    if (short.length) out.push(`Pick all ${ATHLETICS_RELAY.legs} runners for ${list(short)}.`);
+  }
+  return out;
 }
 
 /** Places once the race is over: a jumper or thrower with no valid mark is NM. */

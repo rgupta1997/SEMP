@@ -1,6 +1,6 @@
 // Ranking per scoring type: rank(results) -> places + tie flags. Runs on every save;
 // places only become official when the heat is locked.
-import { roundRaceTime } from './marks.js';
+import { formatMetres, roundRaceTime } from './marks.js';
 import { ATHLETICS_DEFAULTS, type AthleticsStatus, type AthleticsTiming, type DistanceAttempt, type HeightTry } from './types.js';
 
 export interface Placing {
@@ -146,11 +146,14 @@ export function heightEntryErrors(rows: HeightRow[], opts: { triesPerHeight?: nu
   let run = 0;
   let out = false;
   for (const h of [...rows].sort((a, b) => a.cm - b.cm)) {
-    if (h.tries.length > per) errors.push(`More than ${per} tries at ${h.cm} cm`);
+    const at = `${formatMetres(h.cm)} m`;
+    if (h.tries.length > per) errors.push(`More than ${per} tries at ${at}`);
     const o = h.tries.indexOf('O');
-    if (o >= 0 && o < h.tries.length - 1) errors.push(`A try after clearing ${h.cm} cm`);
+    if (o >= 0 && o < h.tries.length - 1) errors.push(`A try after clearing ${at}`);
+    const pass = h.tries.indexOf('-');
+    if (pass >= 0 && pass < h.tries.length - 1) errors.push(`A try after passing ${at}`);
     for (const t of h.tries) {
-      if (out && t !== '-') { errors.push(`A try at ${h.cm} cm after being eliminated`); break; }
+      if (out && t !== '-') { errors.push(`A try at ${at} after being eliminated`); break; }
       if (t === 'O') run = 0;
       else if (t === 'X' && ++run >= limit) out = true;
     }

@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import type { AthleticsEventDef } from './catalogue.js';
 import type { SuggestedRound } from './rounds.js';
-import type { AthleticsSettings } from './settings.js';
+import type { AthleticsEventOwnSettings, AthleticsEventSettingKey, AthleticsSettings } from './settings.js';
 import { ATHLETICS_ENTRY_STATUSES, ATHLETICS_ROUND_TYPES, type AthleticsEntryStatus, type AthleticsRoundStatus, type AthleticsRoundType } from './types.js';
 
 const count = z.number().int().min(0).max(500);
@@ -52,6 +52,10 @@ export interface AthleticsSlotView {
   place: number | null; status: string | null; qualified: 'Q' | 'q' | null;
   /** Official time (ms) or best mark (cm). */
   mark: number | null;
+  /** Jumps: wind of the best jump (tenths of m/s), once official. */
+  mark_wind: number | null;
+  /** Field events, once official: every attempt in order (marks, fouls, passes, or tries at each height). */
+  attempts: Array<{ seq: number; outcome: string; cm: number | null; height_cm: number | null; wind_tenths: number | null }>;
   /** Later rounds: this athlete's official result in the round before, which seeded this one. */
   prev: { mark: number | null; qualified: 'Q' | 'q' | null } | null;
 }
@@ -68,6 +72,8 @@ export interface AthleticsHeatView {
   under_review: boolean;
   /** Race wind (tenths of m/s), once official. */
   wind_tenths: number | null;
+  /** High jump and pole vault: the bar heights, in order. */
+  heights_cm: number[];
   slots: AthleticsSlotView[];
 }
 
@@ -95,5 +101,9 @@ export interface AthleticsDrawView {
   /** Squad athletes (or relay squads) not entered yet. */
   notEntered: number;
   rounds: AthleticsRoundView[];
+  /** This event's own points settings (organisers only use it). */
+  event_points: { counts: boolean; table: number[] | null };
+  /** This event's own settings (missing keys: same as all events), and the keys that apply to it. */
+  event_settings: { own: AthleticsEventOwnSettings; keys: AthleticsEventSettingKey[]; championship: Pick<AthleticsSettings, AthleticsEventSettingKey> };
   suggested: SuggestedRound[];
 }

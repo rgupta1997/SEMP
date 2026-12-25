@@ -17,6 +17,11 @@ describe('lockProblems', () => {
     expect(lockProblems(ev('100m'), [{ ...t('a', 10500), name: 'A' }, { ...t('b', null), name: 'B' }])[0]).toContain('No result for B');
     expect(lockProblems(ev('lj'), [{ ...f('a', []), name: 'A' }])[0]).toContain('Nobody has a result');
   });
+  it('a relay with a time needs all 4 runners picked', () => {
+    const relay = ev('4x100');
+    expect(lockProblems(relay, [{ ...t('a', 42100), name: 'ASH', legs: 3 }])[0]).toContain('Pick all 4 runners for ASH');
+    expect(lockProblems(relay, [{ ...t('a', 42100), name: 'ASH', legs: 4 }, { ...t('b', null, 'DQ'), name: 'KBC', legs: 0 }])).toEqual([]);
+  });
   it('three fouls is a result: NM once locked', () => {
     expect(lockProblems(ev('lj'), [{ ...f('a', [foul(1), foul(2), foul(3)]), name: 'A' }])).toEqual([]);
     expect(finalPlacings(ev('lj'), [f('a', [foul(1), foul(2), foul(3)])], opts).get('a')!.status).toBe('NM');

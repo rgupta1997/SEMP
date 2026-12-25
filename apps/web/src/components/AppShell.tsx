@@ -23,7 +23,8 @@ import { Sheet } from './primitives';
 import { useFilterBar, FilterProvider } from '../lib/filters';
 import { useTheme } from '../lib/theme';
 import { sidebarRailed } from '../lib/browserStorage';
-import { Avatar, Button, cn } from './ui';
+import { Avatar, Button, cn, PILL_PICK } from './ui';
+import { PickList } from './PickList';
 import { BrandMark } from './BrandMark';
 import { NotificationBell } from './NotificationBell';
 import { notificationHooks } from '../lib/notification';
@@ -108,8 +109,6 @@ function RoleSwitcher() {
   );
 }
 
-const HEADER_SELECT = 'rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-brand-400 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200';
-
 // Hidden, not removed: everyone is granted Elite by default for now (see
 // organizations.routes.ts / the users table default), so there is nothing to
 // upgrade to and no reason to surface a plan picker that would only confuse
@@ -127,30 +126,31 @@ function HeaderFilters() {
   const { eventId, setEventId, tournamentId, setTournamentId, sportId, setSportId, config } = useFilterBar();
   if (!config.championships && !config.tournaments && !config.sports) return null;
 
+  // Drawn with the app's PickList, like every other dropdown.
   const controls = (
     <>
       {config.championships && (
-        <select value={eventId} onChange={(e) => setEventId(e.target.value)} className={HEADER_SELECT} aria-label="Filter by championship">
-          <option value="">All championships</option>
-          {config.championships.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-        </select>
+        <div className="min-w-0 max-sm:flex-1 sm:w-64">
+          <PickList value={eventId} onChange={setEventId} ariaLabel="Filter by championship" className={PILL_PICK} searchPlaceholder="Find a championship"
+            options={[{ value: '', label: 'All championships' }, ...config.championships.map((o) => ({ value: o.id, label: o.name }))]} />
+        </div>
       )}
       {config.tournaments && (
-        <select value={tournamentId} onChange={(e) => setTournamentId(e.target.value)} className={HEADER_SELECT} aria-label="Filter by tournament">
-          {!config.tournamentRequired && <option value="">All tournaments</option>}
-          {config.tournaments.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-        </select>
+        <div className="min-w-0 max-sm:flex-1 sm:w-48">
+          <PickList value={tournamentId} onChange={setTournamentId} ariaLabel="Filter by tournament" className={PILL_PICK} searchPlaceholder="Find a tournament"
+            options={[...(config.tournamentRequired ? [] : [{ value: '', label: 'All tournaments' }]), ...config.tournaments.map((o) => ({ value: o.id, label: o.name }))]} />
+        </div>
       )}
       {config.sports && (
-        <select value={sportId} onChange={(e) => setSportId(e.target.value)} className={HEADER_SELECT} aria-label="Filter by sport">
-          <option value="">All sports</option>
-          {config.sports.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-        </select>
+        <div className="min-w-0 max-sm:flex-1 sm:w-44">
+          <PickList value={sportId} onChange={setSportId} ariaLabel="Filter by sport" className={PILL_PICK} searchPlaceholder="Find a sport"
+            options={[{ value: '', label: 'All sports' }, ...config.sports.map((o) => ({ value: o.id, label: o.name }))]} />
+        </div>
       )}
     </>
   );
 
-  return <div className="mb-4 flex flex-wrap items-center justify-end gap-2 max-sm:[&_select]:min-w-0 max-sm:[&_select]:flex-1">{controls}</div>;
+  return <div className="mb-4 flex flex-wrap items-center justify-end gap-2">{controls}</div>;
 }
 
 /** A row in the phone account sheet. */

@@ -58,6 +58,8 @@ export const ATHLETICS_DEFAULTS = {
   /** Field events: attempts for everyone, then the extra ones for the finalists. */
   attemptsBeforeCut: 3,
   attemptsTotal: 6,
+  /** Typo guard on the organiser's attempts setting, not a rule. */
+  attemptsMax: 12,
   triesPerHeight: 3,
   /** Consecutive failures, counted across heights, that end a vertical jump. */
   failuresToEliminate: 3,

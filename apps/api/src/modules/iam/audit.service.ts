@@ -106,6 +106,7 @@ export const AUDIT_ACTIONS = {
   athleticsSettingsChanged: 'athletics.settings.changed',
   athleticsQualifiersDrawnByLot: 'athletics.qualifiers.lots',
   athleticsNextRoundDrawn: 'athletics.next_round.drawn',
+  athleticsEventSettingsChanged: 'athletics.event_settings.changed',
   roleAssigned: 'role.assigned',
   roleRevoked: 'role.revoked',
   rolePermissionsChanged: 'permission.role_changed',

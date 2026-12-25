@@ -12,7 +12,7 @@ type Pending = { rows: Map<string, HeatRowSave>; heat?: HeatSave['heat'] };
 function applyLocal(view: HeatScoringView, row?: HeatRowSave, heat?: HeatSave['heat']): HeatScoringView {
   return {
     ...view,
-    heat: heat ? { ...view.heat, ...(heat.wind_tenths !== undefined ? { wind_tenths: heat.wind_tenths } : {}), ...(heat.heights_cm ? { heights_cm: heat.heights_cm } : {}) } : view.heat,
+    heat: heat ? { ...view.heat, ...(heat.wind_tenths !== undefined ? { wind_tenths: heat.wind_tenths } : {}), ...(heat.heights_cm ? { heights_cm: heat.heights_cm } : {}), ...(heat.jump_off !== undefined ? { jump_off: heat.jump_off } : {}) } : view.heat,
     rows: row ? view.rows.map((r) => (r.result_id !== row.result_id ? r : {
       ...r,
       ...(row.value !== undefined ? { value: row.value } : {}),

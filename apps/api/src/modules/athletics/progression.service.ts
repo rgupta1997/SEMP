@@ -1,13 +1,13 @@
 // The athletics side of locking and reopening a race. Both run inside the scorecard
 // lock transactions in fixtures/lock.service.ts, so they commit or roll back with it.
 import {
-  ROUND_LABEL, finalEventStandings, finalPlacings, lockProblems, roundQualifiers, athleticsPointsRule,
-  type AthleticsEventDef, type AthleticsRoundType, type AthleticsSettings, type HeatPlacing,
-} from '@semp/shared';
+  ROUND_LABEL, applyJumpOff, eventPoints, eventPointsRule, finalEventStandings, finalPlacings, lockProblems, roundQualifiers,
+  type AthleticsEventDef, type AthleticsRoundType, type AthleticsSettings, type HeatPlacing, settingsForEvent } from '@semp/shared';
 import type { Db } from '../../infra/prisma.js';
 import { BusinessRuleError } from '../../shared/errors.js';
 import { loadDraw, requireEvent } from './athletics.service.js';
 import { heatRowsOf, loadRows, rankOptions, settingsOf, type HeatData } from './heat-rows.js';
+import { heatRankOptions, jumpOffOf } from './scoring.service.js';
 
 export type HeatRef = {
   heat_id: string; round_id: string; td_id: string; sequence: number; round_type: AthleticsRoundType; round_status: string;
@@ -49,14 +49,23 @@ function roomFor(event: AthleticsEventDef, next: { races: number; capacity: numb
  */
 export async function lockAthleticsHeat(db: Db, fixtureId: string, ref: HeatRef): Promise<AthleticsLockOutcome> {
   if (ref.round_status === 'draft') throw new BusinessRuleError('Publish the start lists before locking a race.');
-  const [ctx, data] = await Promise.all([loadDraw(db, ref.td_id), loadRows(db, ref.heat_id)]);
+  const [ctx, data, fx] = await Promise.all([
+    loadDraw(db, ref.td_id), loadRows(db, ref.heat_id), db.fixtures.findUnique({ where: { id: fixtureId }, select: { live_state: true } }),
+  ]);
   const event = requireEvent(ctx);
-  const settings = await settingsOf(db, ctx.championshipId);
-  const rows = heatRowsOf(data);
-  const problems = lockProblems(event, rows.map((r, i) => ({ ...r, name: data.rows[i].user_name ?? data.rows[i].team_name })));
+  const settings = settingsForEvent(await settingsOf(db, ctx.championshipId), ctx.id, ctx.event);
+  const opts = heatRankOptions(settings, ref.round_type);
+  const rows = applyJumpOff(event, heatRowsOf(data), jumpOffOf(fx?.live_state), opts);
+  const problems = lockProblems(event, rows.map((r, i) => ({
+    ...r, name: data.rows[i].user_name ?? data.rows[i].team_name, legs: data.legs.get(data.rows[i].result_id)?.length ?? 0,
+  })));
   if (problems.length) throw new BusinessRuleError(problems.join(' '));
 
-  const placings = finalPlacings(event, rows, rankOptions(settings));
+  const placings = finalPlacings(event, rows, opts);
+  // A tie for 1st with jump-offs on waits for the jump-off; turned off, 1st is shared.
+  if ([...placings.values()].some((p) => p.jumpOffDue)) {
+    throw new BusinessRuleError('Tied for 1st: record the jump-off before locking, or turn off jump-offs in Athletics settings to share 1st.');
+  }
   await writePlaces(db, data, placings);
 
   const outcome: AthleticsLockOutcome = { roundDone: false, nextRoundId: null, qualifiers: 0, byLots: [], lostLots: [], final: false };
@@ -86,7 +95,7 @@ export async function lockAthleticsHeat(db: Db, fixtureId: string, ref: HeatRef)
        where r.id = v.id and r.qualified is distinct from v.q`;
     Object.assign(outcome, { nextRoundId: next.id, qualifiers: q.marks.size, byLots: q.byLots, lostLots: q.lostLots });
   } else if (ref.round_type === 'final') {
-    await writeFinal(db, fixtureId, event, ctx.disciplineName, data, placings, settings);
+    await writeFinal(db, fixtureId, ref.td_id, event, ctx.disciplineName, data, placings, settings);
     outcome.final = true;
   }
   return outcome;
@@ -109,11 +118,14 @@ async function writePlaces(db: Db, data: HeatData, placings: Map<string, HeatPla
  * read live_state.athletics.ranks (a relay's runners each take the team's place).
  */
 async function writeFinal(
-  db: Db, fixtureId: string, event: AthleticsEventDef, label: string, data: HeatData,
+  db: Db, fixtureId: string, tdId: string, event: AthleticsEventDef, label: string, data: HeatData,
   placings: Map<string, HeatPlacing>, settings: AthleticsSettings,
 ) {
-  const eventStandings = finalEventStandings(event, placings,
-    data.rows.map((r) => ({ entryId: r.entry_id, orgId: r.org_id, unitId: r.unit_id })), athleticsPointsRule(settings));
+  // An event that doesn't count for the championship adds no points or medals to the tables;
+  // its athletes still get their medals on their records.
+  const eventStandings = eventPoints(settings, tdId).counts
+    ? finalEventStandings(event, placings, data.rows.map((r) => ({ entryId: r.entry_id, orgId: r.org_id, unitId: r.unit_id })), eventPointsRule(settings, tdId))
+    : [];
   const ranks = data.rows.flatMap((r) => {
     const p = placings.get(r.entry_id);
     if (!p || p.place == null || p.status) return [];
@@ -123,6 +135,30 @@ async function writeFinal(
   const fx = await db.fixtures.findUnique({ where: { id: fixtureId }, select: { live_state: true } });
   const live = (fx?.live_state && typeof fx.live_state === 'object' ? fx.live_state : {}) as Record<string, unknown>;
   await db.fixtures.update({ where: { id: fixtureId }, data: { live_state: { ...live, eventStandings, athletics: { ranks } } as object } });
+}
+
+/**
+ * Re-scores this event's final when its own points settings change, if the final is
+ * already official. Only this event is touched. True when a final was re-scored.
+ */
+export async function rescoreEventFinal(db: Db, tdId: string): Promise<boolean> {
+  const [final] = await db.$queryRaw<Array<{ heat_id: string; fixture_id: string }>>`
+    select h.id as heat_id, h.fixture_id
+      from athletics_rounds ar
+      join athletics_heats h on h.round_id = ar.id
+      join fixtures f on f.id = h.fixture_id and f.scorecard_status = 'locked'
+     where ar.tournament_discipline_id = ${tdId}::uuid and ar.round_type = 'final'
+       and not exists (select 1 from athletics_rounds nx where nx.tournament_discipline_id = ar.tournament_discipline_id and nx.sequence > ar.sequence)`;
+  if (!final) return false;
+  const [ctx, data, fx] = await Promise.all([
+    loadDraw(db, tdId), loadRows(db, final.heat_id), db.fixtures.findUnique({ where: { id: final.fixture_id }, select: { live_state: true } }),
+  ]);
+  const event = requireEvent(ctx);
+  const settings = settingsForEvent(await settingsOf(db, ctx.championshipId), ctx.id, ctx.event);
+  const opts = heatRankOptions(settings, 'final');
+  const rows = applyJumpOff(event, heatRowsOf(data), jumpOffOf(fx?.live_state), opts);
+  await writeFinal(db, final.fixture_id, tdId, event, ctx.disciplineName, data, finalPlacings(event, rows, opts), settings);
+  return true;
 }
 
 /** Undoes what the lock set in motion. Refused once the next round has started. */

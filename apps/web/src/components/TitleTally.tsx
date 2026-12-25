@@ -34,11 +34,23 @@ const MEDAL: Record<'gold' | 'silver' | 'bronze', string> = { gold: '🥇', silv
 /** A sport has something to show once any of its titles has a club in it. */
 export const hasTally = (s?: SportTally) => !!s && s.titles.some((t) => t.rows.length > 0);
 
+/** Per-visit memory of a tally card's state (sessionStorage; silently off when unavailable). */
+function readTallyState(key: string): { open: boolean; active: string } | null {
+  try { return JSON.parse(sessionStorage.getItem(key) ?? 'null'); } catch { return null; }
+}
+function writeTallyState(key: string, v: { open: boolean; active: string }) {
+  try { sessionStorage.setItem(key, JSON.stringify(v)); } catch { /* storage off: the card still works */ }
+}
+
 export function TitleTallyCard({ tally }: { tally: SportTally }) {
   const titles = tally.titles.filter((t) => t.rows.length > 0 || t.events.length > 0);
-  const [active, setActive] = useState(titles[0]?.name ?? '');
-  // The viewer can fold the table away; it starts open.
-  const [open, setOpen] = useState(true);
+  // Open or folded, and the title picked, survive switching events: the card is rebuilt then.
+  const key = `tally-card:${tally.sport}`;
+  const saved = readTallyState(key);
+  const [active, setActiveState] = useState(saved?.active && titles.some((t) => t.name === saved.active) ? saved.active : titles[0]?.name ?? '');
+  const [open, setOpenState] = useState(saved?.open ?? true);
+  const setActive = (v: string) => { setActiveState(v); writeTallyState(key, { open, active: v }); };
+  const setOpen = (f: (o: boolean) => boolean) => setOpenState((o) => { const next = f(o); writeTallyState(key, { open: next, active }); return next; });
   const title = titles.find((t) => t.name === active) ?? titles[0];
   if (!title) return null;
   return (

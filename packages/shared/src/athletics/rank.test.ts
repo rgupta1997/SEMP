@@ -160,9 +160,9 @@ describe('high jump and pole vault', () => {
   });
 
   it('flags impossible entries', () => {
-    expect(heightEntryErrors([h(170, 'XXXX')])).toContain('More than 3 tries at 170 cm');
-    expect(heightEntryErrors([h(170, 'OX')])).toEqual(['A try after clearing 170 cm']);
-    expect(heightEntryErrors([h(170, 'XXX'), h(175, 'O')])).toEqual(['A try at 175 cm after being eliminated']);
+    expect(heightEntryErrors([h(170, 'XXXX')])).toContain('More than 3 tries at 1.70 m');
+    expect(heightEntryErrors([h(170, 'OX')])).toEqual(['A try after clearing 1.70 m']);
+    expect(heightEntryErrors([h(170, 'XXX'), h(175, 'O')])).toEqual(['A try at 1.75 m after being eliminated']);
     expect(heightEntryErrors([h(170, 'X-'), h(175, 'XO')])).toEqual([]);
   });
 });

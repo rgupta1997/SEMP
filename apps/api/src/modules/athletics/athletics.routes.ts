@@ -2,7 +2,7 @@ import { Router, type Request } from 'express';
 import { z } from 'zod';
 import {
   ATHLETICS_EVENTS, athleticsDrawSchema, athleticsEntryPatchSchema, athleticsEventTypeSchema, athleticsPublishSchema,
-  athleticsRoundsSchema, athleticsSettingsSchema, heatSaveSchema, readAthleticsSettings, ROUND_LABEL, type AthleticsRoundType,
+  athleticsEventOwnSettingsSchema, athleticsEventPointsSchema, athleticsRoundsSchema, eventOwnSettings, eventSettingKeys, type AthleticsEventSettingKey, athleticsSettingsSchema, eventPoints, heatSaveSchema, readAthleticsSettings, ROUND_LABEL, type AthleticsRoundType,
 } from '@semp/shared';
 import type { Prisma } from '../../infra/prisma.js';
 import { asyncHandler } from '../../http/middleware/error.js';
@@ -12,13 +12,16 @@ import { BusinessRuleError, NotFoundError } from '../../shared/errors.js';
 import { assertNotArchived } from '../championships/championship-archive.service.js';
 import { AUDIT_ACTIONS, audit } from '../iam/audit.service.js';
 import {
-  clearRound, drawRound, drawView, loadDraw, loadRound, saveRounds, setPublished, swapSlots, syncEntries, viewerDrawView,
+  clearRound, drawRound, drawView, loadDraw, loadRound, requireEvent, saveRounds, setPublished, swapSlots, syncEntries, viewerDrawView,
 } from './athletics.service.js';
 import { heatView, saveHeat } from './scoring.service.js';
+import { rescoreEventFinal } from './progression.service.js';
+import { recomputeStandings } from '../standings/standings.service.js';
 
 const swapSchema = z.object({ a: z.string().uuid(), b: z.string().uuid() });
 // Only the fields sent change; the rest keep their stored values.
 const settingsPatchSchema = athleticsSettingsSchema.partial();
+const eventSettingsBody = athleticsEventPointsSchema.extend({ settings: athleticsEventOwnSettingsSchema.default({}) });
 
 export function makeAthleticsRouter(prisma: Prisma): Router {
   const router = Router();
@@ -159,6 +162,43 @@ export function makeAthleticsRouter(prisma: Prisma): Router {
     res.json({ ...view, can_reopen: reopen });
   }));
 
+  // One event's own points (counts, table) and settings (attempts, jump-off, wind, timing). Missing
+  // settings follow the championship. Re-scores this event's final if it's official.
+  router.put('/tournament-disciplines/:id/athletics/event-settings', drawOrganiser, validateBody(eventSettingsBody), asyncHandler(async (req, res) => {
+    const ctx = await loadDraw(prisma, req.params.id);
+    const event = requireEvent(ctx);
+    await assertNotArchived(prisma, ctx.championshipId);
+    // Standings freeze once the event is completed; the organiser reopens its status first.
+    const champ = await prisma.championships.findUnique({ where: { id: ctx.championshipId }, select: { status: true } });
+    if (champ?.status === 'completed') throw new BusinessRuleError('This event is marked completed. Change its status in event settings before changing these.');
+    const row = await prisma.athletics_settings.findUnique({ where: { championship_id: ctx.championshipId }, select: { config: true } });
+    const settings = readAthleticsSettings(row?.config);
+    const keys = eventSettingKeys(event);
+    const body = req.body as z.infer<typeof eventSettingsBody>;
+    const own = Object.fromEntries(Object.entries(body.settings).filter(([k, v]) => v !== undefined && keys.includes(k as AthleticsEventSettingKey)));
+    const before = { ...eventPoints(settings, ctx.id), settings: eventOwnSettings(settings, ctx.id, event) };
+    const next = { counts: body.counts, table: body.table ?? null, settings: own };
+    const config = { ...settings, events: { ...settings.events, [ctx.id]: next } };
+    const rescored = await prisma.$transaction(async (tx) => {
+      await tx.athletics_settings.upsert({
+        where: { championship_id: ctx.championshipId },
+        create: { championship_id: ctx.championshipId, config, updated_by: req.user!.id },
+        update: { config, updated_by: req.user!.id, updated_at: new Date() },
+      });
+      const done = await rescoreEventFinal(tx as unknown as Prisma, ctx.id);
+      if (done) await recomputeStandings(tx as unknown as Prisma, ctx.championshipId);
+      return done;
+    }, { timeout: 30_000, maxWait: 5_000 });
+    const diff = Object.fromEntries((['counts', 'table', 'settings'] as const)
+      .filter((k) => JSON.stringify(before[k]) !== JSON.stringify(next[k]))
+      .map((k) => [k, { from: before[k], to: next[k] }]));
+    await audit(prisma, req, {
+      action: AUDIT_ACTIONS.athleticsEventSettingsChanged, target: target(ctx), championshipId: ctx.championshipId,
+      summary: `Changed the settings for ${ctx.disciplineName}${rescored ? ' and re-scored its final' : ''}`, diff,
+    });
+    res.json(await drawView(prisma, ctx));
+  }));
+
   router.get('/championships/:eventId/athletics-settings', asyncHandler(async (req, res) => {
     const row = await prisma.athletics_settings.findUnique({ where: { championship_id: req.params.eventId }, select: { config: true } });
     res.json(readAthleticsSettings(row?.config));
@@ -168,7 +208,9 @@ export function makeAthleticsRouter(prisma: Prisma): Router {
     const championshipId = req.params.eventId;
     await assertNotArchived(prisma, championshipId);
     const before = readAthleticsSettings((await prisma.athletics_settings.findUnique({ where: { championship_id: championshipId }, select: { config: true } }))?.config);
-    const config = readAthleticsSettings({ ...before, ...req.body });
+    // Per-event entries have their own routes; a stale modal must not overwrite them.
+    const { events: _events, ...patch } = req.body;
+    const config = readAthleticsSettings({ ...before, ...patch, events: before.events });
     await prisma.athletics_settings.upsert({
       where: { championship_id: championshipId },
       create: { championship_id: championshipId, config, updated_by: req.user!.id },

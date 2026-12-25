@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { ATHLETICS_EVENTS, athleticsEventByName } from './catalogue.js';
 import { ATHLETICS_ATTEMPT_OUTCOMES, ATHLETICS_ROUND_STATUSES, ATHLETICS_ROUND_TYPES, ATHLETICS_SCORING_TYPES, ATHLETICS_STATUSES } from './types.js';
-import { athleticsPointsRule, readAthleticsSettings } from './settings.js';
+import { athleticsPointsRule, eventPoints, eventPointsRule, readAthleticsSettings } from './settings.js';
 
 describe('athletics catalogue', () => {
   it('has unique keys and names', () => {
@@ -43,3 +43,14 @@ describe('athletics settings', () => {
     expect(readAthleticsSettings({ lanes: 99 }).lanes).toBe(8);
   });
 });
+
+describe('per-event points', () => {
+  it('uses the event table when set, else the championship one, and keeps both apart', () => {
+    const s = readAthleticsSettings({ points: { table: [5, 3, 1] }, events: { pv: { counts: true, table: [10, 7, 5] }, hj: { counts: false, table: null } } });
+    expect(eventPointsRule(s, 'pv').table).toEqual([10, 7, 5]);
+    expect(eventPointsRule(s, 'm100').table).toEqual([5, 3, 1]);
+    expect(eventPoints(s, 'hj').counts).toBe(false);
+    expect(eventPoints(s, 'unknown')).toEqual({ counts: true, table: null });
+  });
+});
+

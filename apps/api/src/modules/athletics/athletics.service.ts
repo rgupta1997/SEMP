@@ -2,7 +2,7 @@
 // A race (heat, semi, final, field group) is one fixtures row linked by athletics_heats.
 import {
   ATHLETICS_DEFAULTS, ATHLETICS_EVENTS, athleticsEventByName, drawFirstRound, drawLaterRound, isAthleticsDraw,
-  raceLabel, readAthleticsSettings, roundPlanErrors, roundQualifiers, suggestFormat,
+  eventOwnSettings, eventPoints, eventSettingKeys, raceLabel, readAthleticsSettings, settingsForEvent, roundPlanErrors, roundQualifiers, suggestFormat,
   type AthleticsDrawView, type AthleticsSettings, type StartSlot, type AthleticsEventDef, type AthleticsRoundType, type CapacityKind, type RoundPlan,
 } from '@semp/shared';
 import type { Db, Prisma } from '../../infra/prisma.js';
@@ -113,12 +113,12 @@ export async function syncEntries(prisma: Prisma, ctx: DrawContext): Promise<{ a
 // ---------- Read ----------
 
 type EntryRow = { id: string; user_id: string | null; team_entry_id: string; seed_value: number | null; bib: string | null; status: string; user_name: string | null; team_name: string; org_name: string };
-type SlotRow = { round_id: string; heat_id: string; heat_no: number; fixture_id: string; label: string | null; scheduled_at: Date | null; scorecard_status: string | null; fixture_status: string; lock_version: number; wind_tenths: number | null; value: number | null; result_id: string | null; entry_id: string | null; lane: number | null; start_order: number | null; place: number | null; status: string | null; qualified: 'Q' | 'q' | null };
+type SlotRow = { round_id: string; heat_id: string; heat_no: number; fixture_id: string; label: string | null; scheduled_at: Date | null; scorecard_status: string | null; fixture_status: string; lock_version: number; wind_tenths: number | null; heights_cm: number[] | null; value: number | null; mark_wind: number | null; result_id: string | null; entry_id: string | null; lane: number | null; start_order: number | null; place: number | null; status: string | null; qualified: 'Q' | 'q' | null };
 
 /** Everything the organiser screen shows. Flat queries in parallel: this is read on every change. */
 export async function drawView(prisma: Prisma, ctx: DrawContext): Promise<AthleticsDrawView> {
   const relay = ctx.event?.scoringType === 'TIME_ASC_TEAM';
-  const [settingsRow, entryRows, roundRows, slotRows, wanted] = await Promise.all([
+  const [settingsRow, entryRows, roundRows, slotRows, wanted, attemptRows] = await Promise.all([
     prisma.athletics_settings.findUnique({ where: { championship_id: ctx.championshipId }, select: { config: true } }),
     prisma.$queryRaw<EntryRow[]>`
       select e.id, e.user_id, e.team_entry_id, e.seed_value, e.bib, e.status, u.name as user_name, tm.name as team_name, o.name as org_name
@@ -131,7 +131,9 @@ export async function drawView(prisma: Prisma, ctx: DrawContext): Promise<Athlet
     prisma.athletics_rounds.findMany({ where: { tournament_discipline_id: ctx.id }, orderBy: { sequence: 'asc' } }),
     prisma.$queryRaw<SlotRow[]>`
       select h.round_id, h.id as heat_id, h.heat_no, h.fixture_id, f.round as label, f.scheduled_at, f.scorecard_status, f.status as fixture_status,
-             f.lock_version, h.wind_tenths, r.value, r.id as result_id, r.entry_id, r.lane, r.start_order, r.place, r.status, r.qualified
+             f.lock_version, h.wind_tenths, h.heights_cm, r.value, r.id as result_id,
+             (select a.wind_tenths from athletics_attempts a
+               where a.result_id = r.id and a.outcome = 'mark' and a.cm = r.value order by a.seq limit 1) as mark_wind, r.entry_id, r.lane, r.start_order, r.place, r.status, r.qualified
         from athletics_heats h
         join athletics_rounds ar on ar.id = h.round_id
         join fixtures f on f.id = h.fixture_id
@@ -139,8 +141,21 @@ export async function drawView(prisma: Prisma, ctx: DrawContext): Promise<Athlet
        where ar.tournament_discipline_id = ${ctx.id}::uuid
        order by h.heat_no, r.start_order nulls last`,
     ctx.event ? squadEntrants(prisma, ctx.id, relay) : Promise.resolve([]),
+    // The attempt series of official field races, for the results sheet.
+    ctx.event?.group === 'field' ? prisma.$queryRaw<Array<{ result_id: string; seq: number; outcome: string; cm: number | null; height_cm: number | null; wind_tenths: number | null }>>`
+      select a.result_id, a.seq, a.outcome, a.cm, a.height_cm, a.wind_tenths
+        from athletics_attempts a
+        join athletics_results r on r.id = a.result_id
+        join athletics_heats h on h.id = r.heat_id
+        join athletics_rounds ar on ar.id = h.round_id
+        join fixtures f on f.id = h.fixture_id and f.scorecard_status = 'locked'
+       where ar.tournament_discipline_id = ${ctx.id}::uuid
+       order by a.seq` : Promise.resolve([]),
   ]);
-  const settings = readAthleticsSettings(settingsRow?.config);
+  const attemptsBy = new Map<string, AthleticsDrawView['rounds'][number]['heats'][number]['slots'][number]['attempts']>();
+  for (const a of attemptRows) (attemptsBy.get(a.result_id) ?? attemptsBy.set(a.result_id, []).get(a.result_id)!).push({ seq: a.seq, outcome: a.outcome, cm: a.cm, height_cm: a.height_cm, wind_tenths: a.wind_tenths });
+  const champSettings = readAthleticsSettings(settingsRow?.config);
+  const settings = settingsForEvent(champSettings, ctx.id, ctx.event);
   const entries = entryRows.map((e) => ({
     id: e.id, user_id: e.user_id, team_entry_id: e.team_entry_id,
     name: e.user_name ?? e.team_name, team_name: e.team_name, org_name: e.org_name,
@@ -165,7 +180,7 @@ export async function drawView(prisma: Prisma, ctx: DrawContext): Promise<Athlet
         id: row.heat_id, heat_no: row.heat_no, fixture_id: row.fixture_id, label: row.label ?? '',
         scheduled_at: row.scheduled_at?.toISOString() ?? null, scorecard_status: row.scorecard_status, status: row.fixture_status,
         under_review: row.lock_version > 0 && row.scorecard_status !== 'locked',
-        wind_tenths: row.scorecard_status === 'locked' ? row.wind_tenths : null, slots: [],
+        wind_tenths: row.scorecard_status === 'locked' ? row.wind_tenths : null, heights_cm: row.heights_cm ?? [], slots: [],
       };
       list.push(heat);
     }
@@ -176,6 +191,8 @@ export async function drawView(prisma: Prisma, ctx: DrawContext): Promise<Athlet
       result_id: row.result_id, entry_id: row.entry_id!, lane: row.lane, start_order: row.start_order,
       place: official ? row.place : null, status: official ? row.status : null, qualified: official ? row.qualified : null,
       mark: official ? row.value : null,
+      mark_wind: official ? row.mark_wind : null,
+      attempts: official ? attemptsBy.get(row.result_id) ?? [] : [],
       prev: officialBy.get(`${(seqOf.get(row.round_id) ?? 1) - 1}|${row.entry_id}`) ?? null,
     });
   }
@@ -186,6 +203,12 @@ export async function drawView(prisma: Prisma, ctx: DrawContext): Promise<Athlet
     settings,
     entries,
     notEntered,
+    event_points: eventPoints(settings, ctx.id),
+    event_settings: {
+      own: eventOwnSettings(champSettings, ctx.id, ctx.event),
+      keys: ctx.event ? eventSettingKeys(ctx.event) : [],
+      championship: { timing: champSettings.timing, windEnabled: champSettings.windEnabled, jumpOff: champSettings.jumpOff, fieldAttempts: champSettings.fieldAttempts, fieldFinalists: champSettings.fieldFinalists },
+    },
     suggested: ctx.event ? suggestFormat({ entries: active, capacity: capacityFor(ctx.event, settings.lanes), kind: capacityKind(ctx.event), singleFinal: ctx.event.singleFinal }) : [],
     rounds: roundRows.map((r) => ({
       id: r.id, sequence: r.sequence, round_type: r.round_type as AthleticsRoundType, races: r.races, capacity: r.capacity,
@@ -285,7 +308,7 @@ export async function drawRound(prisma: Prisma, ctx: DrawContext, round: LoadedR
   const event = requireEvent(ctx);
   if (round.status !== 'draft') throw new BusinessRuleError('Unpublish the start lists before drawing them again.');
   assertUnscored(round);
-  const settings = readAthleticsSettings((await prisma.athletics_settings.findUnique({ where: { championship_id: ctx.championshipId }, select: { config: true } }))?.config);
+  const settings = settingsForEvent(readAthleticsSettings((await prisma.athletics_settings.findUnique({ where: { championship_id: ctx.championshipId }, select: { config: true } }))?.config), ctx.id, ctx.event);
   let drawn: { mode: string; races: StartSlot[][] };
   try {
     if (round.sequence > 1) {

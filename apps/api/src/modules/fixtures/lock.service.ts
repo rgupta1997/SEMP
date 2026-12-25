@@ -1,6 +1,6 @@
 import type { Request } from 'express';
 import { KNOCKOUT_ROUND, THIRD_PLACE_ROUND, formatPoints, isKnockoutFixture } from '@semp/shared';
-import type { Db, Prisma } from '../../infra/prisma.js';
+import { LOCK_TX_TIMEOUT_MS, type Db, type Prisma } from '../../infra/prisma.js';
 import { BusinessRuleError, NotFoundError } from '../../shared/errors.js';
 import { friendlyError } from '../../http/middleware/error.js';
 import { audit, auditSystem, AUDIT_ACTIONS } from '../iam/audit.service.js';
@@ -40,7 +40,8 @@ import { resolveFixtureParticipants, type FixtureParticipants } from './particip
  * maxWait (waiting for a pooled connection) comes first and counts toward the same
  * ceiling, so the two together stay at 15s.
  */
-const LOCK_TX = { timeout: 12_000, maxWait: 3_000 } as const;
+// Configurable for a slow local link (LOCK_TX_TIMEOUT_MS); deployed it stays 12 s, see above.
+const LOCK_TX = { timeout: LOCK_TX_TIMEOUT_MS, maxWait: LOCK_TX_TIMEOUT_MS > 12_000 ? 10_000 : 3_000 } as const;
 import { refreshCareerStatsForFixture } from '../records/career-stats.service.js';
 import { athleticsHeatOf, lockAthleticsHeat, reopenAthleticsHeat, type AthleticsLockOutcome } from '../athletics/progression.service.js';
 import { afterAthleticsLock, afterAthleticsReopen } from '../athletics/after-lock.js';
