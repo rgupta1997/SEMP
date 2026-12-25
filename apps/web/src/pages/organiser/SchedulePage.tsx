@@ -25,6 +25,7 @@ import { describeTieBlocked, isTieBlockedFor, resolveBranchLabels, slotTextFor, 
 import { isPoolShapedFormat, titleCase } from '../../lib/format';
 import { LockMark, useEventPlan } from '../../lib/eventPlan';
 import { AllPlayedPill, BannerSkeleton, DrawNotice, MatchCardSkeleton, PageSkeleton, SportSectionSkeleton, countPhases, DrawSteps, EventPulse, MatchCard, matchPhase, PillButton, ProgressRing, realMatch, refreshWhileLive, SportChips, sortByCategory, TeamChips, ViewTabs, type CardSide, type PhaseFilter, type TeamSide } from '../../features/schedule/ScheduleParts';
+import { withoutDraftRaces } from '../../features/athletics/draftRaces';
 
 /**
  * The scoring entry point, on Schedule.
@@ -1095,15 +1096,16 @@ function SportBlock({ ts, draws: allSportDraws, allFixtures, fixturesLoading, te
   { ts: any; draws: any[]; allFixtures: any[]; fixturesLoading: boolean; teamsLoading: boolean; fixturesPath: string; teamsPath: string; sportName: string; sportIcon?: string | null; formatName: (id: string | null | undefined) => string | null; teamName: (id: string | null) => string; teamShort?: (id: string | null) => string | null; teamOrg: (id: string | null) => string; grounds: Ground[]; venues: Venue[]; officials: Official[]; canManage: boolean; teamPick?: TeamPick; phaseFilter?: PhaseFilter; onTimeline: () => void }) {
   // With a team or phase picked, only the draws that have such a match. Ordered
   // Men > Women > Mixed > the rest, so every sport opens on the same category.
-  const draws = sortDraws(allSportDraws).filter((td) => (!teamPick && !phaseFilter) || allFixtures.some((f) =>
+  const notDraft = withoutDraftRaces(allFixtures);
+  const draws = sortDraws(allSportDraws).filter((td) => (!teamPick && !phaseFilter) || notDraft.some((f) =>
     f.tournament_discipline_id === td.id && realMatch(f)
     && involves(f, teamPick) && (!phaseFilter || matchPhase(f) === phaseFilter)));
   // Several categories (Men's / Women's / Mixed) share ONE card, switched by tabs.
   const [pickedDraw, setPickedDraw] = useState('');
   if (draws.length === 0) return null;
   const shown = draws.find((d) => d.id === pickedDraw) ?? draws[0];
-  const liveIn = (drawId: string) => allFixtures.filter((f) => f.tournament_discipline_id === drawId && f.status === 'live').length;
-  const sportFixtures = allFixtures.filter((f) => allSportDraws.some((td) => td.id === f.tournament_discipline_id));
+  const liveIn = (drawId: string) => notDraft.filter((f) => f.tournament_discipline_id === drawId && f.status === 'live').length;
+  const sportFixtures = notDraft.filter((f) => allSportDraws.some((td) => td.id === f.tournament_discipline_id));
   const c = countPhases(sportFixtures);
   const total = c.live + c.upcoming + c.unscheduled + c.done;
   // Effective format: the draw's own format wins, else the sport's (matches the
@@ -1239,6 +1241,8 @@ export function SchedulePage() {
     return rawFixtures.map((fx: any) => (rankingDraws.has(fx.tournament_discipline_id) && !fx.home_team_id && !fx.away_team_id
       ? { ...fx, entrant_team_ids: entrants.get(fx.tournament_discipline_id) ?? [] } : fx));
   }, [rawFixtures, allDraws, teams]);
+  // Everything but the start list editor leaves out races still in draft.
+  const shownFixtures = useMemo(() => withoutDraftRaces(allFixtures), [allFixtures]);
   const { data: grounds = [] } = useApi<Ground[]>(`/championships/${eventId}/grounds`);
   // Venues come from the venues list directly (not derived from grounds) so a venue
   // with no courts yet still appears in the fixture's venue picker.
@@ -1298,9 +1302,9 @@ export function SchedulePage() {
   // opening a match and pressing Back keeps it.
   const [teamFilter, setTeamFilter] = useUrlState<string>('team', '');
   const teamOptions = useMemo(() => {
-    const inPlay = new Set(allFixtures.flatMap((f: any) => [f.home_team_id, f.away_team_id, ...(f.entrant_team_ids ?? [])]).filter(Boolean));
+    const inPlay = new Set(shownFixtures.flatMap((f: any) => [f.home_team_id, f.away_team_id, ...(f.entrant_team_ids ?? [])]).filter(Boolean));
     return sortTeamsForPicker(teams.filter((t) => inPlay.has(t.id)));
-  }, [allFixtures, teams]);
+  }, [shownFixtures, teams]);
 
   // Institute chips: every squad an institute (or, in an intra event, a batch) fields,
   // so one tap shows all its matches across sports. In the URL like the team.
@@ -1315,20 +1319,20 @@ export function SchedulePage() {
       s.ids.add(t.id);
       map.set(key, s);
     }
-    for (const f of allFixtures) {
+    for (const f of shownFixtures) {
       if (!realMatch(f)) continue;
       for (const s of map.values()) {
         if (involves(f, s.ids)) { s.matches += 1; if (f.status === 'live') s.live += 1; }
       }
     }
     return [...map.values()].sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base', numeric: true }));
-  }, [teamOptions, allFixtures]);
+  }, [teamOptions, shownFixtures]);
   // A picked squad narrows further than a picked institute.
   const teamPick: TeamPick = useMemo(() => (teamFilter ? new Set([teamFilter])
     : sideFilter ? sides.find((s) => s.key === sideFilter)?.ids ?? null : null), [teamFilter, sideFilter, sides]);
   const pickedSide = sides.find((s) => s.key === sideFilter);
   const teamHasMatch = !teamPick || visibleTsports.some((ts) => allDraws.some((d) => d.tournament_sport_id === ts.id
-    && allFixtures.some((f: any) => f.tournament_discipline_id === d.id && involves(f, teamPick))));
+    && shownFixtures.some((f: any) => f.tournament_discipline_id === d.id && involves(f, teamPick))));
 
   // The pulse tiles' filter. In the URL, like the team, so Back from a match keeps it.
   const [phaseRaw, setPhaseFilter] = useUrlState<string>('show', '');
@@ -1338,15 +1342,15 @@ export function SchedulePage() {
   const scope = useMemo(() => {
     const drawSport = new Map<string, any>();
     for (const ts of visibleTsports) for (const d of allDraws) if (d.tournament_sport_id === ts.id) drawSport.set(d.id, { ts, d });
-    return allFixtures.filter((f: any) => drawSport.has(f.tournament_discipline_id) && realMatch(f) && involves(f, teamPick))
+    return shownFixtures.filter((f: any) => drawSport.has(f.tournament_discipline_id) && realMatch(f) && involves(f, teamPick))
       .map((f: any) => ({ f, ...drawSport.get(f.tournament_discipline_id) }));
-  }, [allFixtures, allDraws, visibleTsports, teamPick]);
+  }, [shownFixtures, allDraws, visibleTsports, teamPick]);
   const pulseCounts = countPhases(scope.map((s) => s.f));
   const phaseHasMatch = !phaseFilter || pulseCounts[phaseFilter] > 0;
   // Every sport gets a chip (not just the picked one), counted within the team filter.
   const chipSports = tsports.map((ts) => {
     const drawIds = new Set(allDraws.filter((d) => d.tournament_sport_id === ts.id).map((d) => d.id));
-    const mine = allFixtures.filter((f: any) => drawIds.has(f.tournament_discipline_id) && realMatch(f) && involves(f, teamPick));
+    const mine = shownFixtures.filter((f: any) => drawIds.has(f.tournament_discipline_id) && realMatch(f) && involves(f, teamPick));
     return { id: ts.sport_id, name: sportName(ts.sport_id), icon: sportIcon(ts.sport_id), live: mine.filter((f: any) => f.status === 'live').length, total: mine.length };
   })
     // With a team picked, a sport it never plays is just noise.
@@ -1360,7 +1364,7 @@ export function SchedulePage() {
 
   // The picked institute's squads, with their sport and match counts, for the squad chips.
   const squadChips = pickedSide ? teamOptions.filter((t) => pickedSide.ids.has(t.id)).map((t) => {
-    const mine = allFixtures.filter((f: any) => realMatch(f) && involves(f, new Set([t.id])));
+    const mine = shownFixtures.filter((f: any) => realMatch(f) && involves(f, new Set([t.id])));
     // The institute is already picked, so "IIMB Football Men's" reads "Football Men's".
     const name = t.name.startsWith(pickedSide.label + ' ') ? t.name.slice(pickedSide.label.length + 1) : t.name;
     return { id: t.id, name, icon: t.sports?.icon ?? sportIcon(t.sport_id), live: mine.filter((f: any) => f.status === 'live').length, total: mine.length };
@@ -1396,7 +1400,7 @@ export function SchedulePage() {
             <StatusLegend value={timelineStatus} onSelect={setTimelineStatus} />
             <ScheduleTimeline
               rows={timelineRows}
-              fixtures={timelineStatus ? allFixtures.filter((f: any) => f.status === timelineStatus) : allFixtures}
+              fixtures={timelineStatus ? shownFixtures.filter((f: any) => f.status === timelineStatus) : shownFixtures}
               days={days}
               canManage={organises}
               canManageRow={canManageDraw}

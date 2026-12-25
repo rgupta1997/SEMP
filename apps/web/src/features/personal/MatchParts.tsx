@@ -28,6 +28,9 @@ export const matchHref = (m: { id: string; race?: MyRace | null }) => (m.race ? 
 /** A relay squad member who didn't run: sees the race, isn't credited with it. */
 export const didNotRun = (r: MyRace) => r.official && r.relay && r.ran === false;
 
+/** A relay member's part: their leg, a named reserve, or just the squad. */
+const relayRole = (r: MyRace) => (!r.relay ? null : r.leg ? `Leg ${r.leg}` : r.reserve ? 'Reserve' : 'Relay with your squad');
+
 /** A race in place of a scoreline: the heat, your lane, and once official your result. */
 export function RaceBlock({ m }: { m: MatchLike & { race: MyRace } }) {
   const r = m.race;
@@ -49,7 +52,7 @@ export function RaceBlock({ m }: { m: MatchLike & { race: MyRace } }) {
           {result && r.mark && <>{sep}<span className="text-sm font-semibold tabular-nums text-slate-700 dark:text-slate-200">{r.mark}</span></>}
           {result && r.qualified && <span className="rounded bg-emerald-100 px-1 text-[11px] font-black text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-200" title={r.qualified === 'Q' ? 'Qualified by place' : 'Qualified by mark'}>{r.qualified}</span>}
           {result && (slot || r.relay) && sep}
-          <span>{[slot, r.relay ? 'Relay with your squad' : null].filter(Boolean).join(' · ') || (result ? '' : 'Start list to come')}</span>
+          <span>{[slot, relayRole(r)].filter(Boolean).join(' · ') || (result ? '' : 'Start list to come')}</span>
         </span>
       )}
     </span>

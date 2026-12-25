@@ -5,7 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, ArrowLeft, Check, CheckCircle2, Circle, CloudOff, Loader2, Lock, LockOpen, Plus, ShieldCheck, Undo2, Wind, X, ArrowUp, ArrowUpFromLine, Pencil, Info, History, ChevronDown } from 'lucide-react';
 import {
-  ATHLETICS_RELAY, ATHLETICS_STATUS_LABEL, attemptsAllowed, cutOptions, fieldCut, formatMetres, formatRaceTime, formatWind, isWindAssisted,
+  ATHLETICS_RELAY, isReserveSlot, ATHLETICS_STATUS_LABEL, attemptsAllowed, cutOptions, fieldCut, formatMetres, formatRaceTime, formatWind, isWindAssisted,
   applyJumpOff, barWarning, bestMarkWind, jumpOffContenders, jumpOffPlaces, nextJumpOffHeight, type JumpOff, currentBarIndex, heightTryBlock, lockProblems, statusConflict, markWarning, parseMetres, timeWarning, typicalMark, typicalStartHeight, parseRaceTime, parseWind, rankHeat, roundRaceTime, ROUND_LABEL,
   type AthleticsStatus, type HeatHistoryEntry, type HeatPlacing, type HeatRowSave, type HeatScoringRow, type HeatScoringView, type StoredAttempt,
 } from '@semp/shared';
@@ -151,7 +151,7 @@ function LockCard({ view, path, busy, placings }: { view: HeatScoringView; path:
   const blocked = !locked && !!view.readonly_reason;
   if (blocked || (locked && !view.can_reopen)) return null;
   const problems = locked ? [] : [
-    ...lockProblems(view.event, view.rows.map((r) => ({ entryId: r.entry_id, value: r.value, status: r.status, attempts: r.attempts, name: r.name, legs: r.legs.length }))),
+    ...lockProblems(view.event, view.rows.map((r) => ({ entryId: r.entry_id, value: r.value, status: r.status, attempts: r.attempts, name: r.name, legs: r.legs.filter((l) => !isReserveSlot(l.leg_no)).length }))),
     ...([...placings.values()].some((p) => p.jumpOffDue) ? ['Tied for 1st: record the jump-off below, or turn off jump-offs in Athletics settings to share 1st.'] : []),
   ];
   const final = view.round.round_type === 'final' && view.round.is_last;
@@ -466,21 +466,34 @@ function TrackRows({ view, placings, readOnly, queue }: { view: HeatScoringView;
 
 function RelayLegs({ r, readOnly, queue }: { r: HeatScoringRow; readOnly: boolean; queue: Queue }) {
   const legs = Array.from({ length: ATHLETICS_RELAY.legs }, (_, i) => r.legs.find((l) => l.leg_no === i + 1)?.user_id ?? '');
+  const reserves = r.legs.filter((l) => isReserveSlot(l.leg_no)).sort((a, b) => a.leg_no - b.leg_no);
+  const nameOf = (id: string) => r.squad.find((m) => m.user_id === id)?.name ?? 'Runner';
+  // Picks swap places, so a named roster keeps everyone: a runner taken off becomes a reserve.
   const set = (i: number, userId: string) => {
-    const next = legs.map((u, j) => (j === i ? userId : u === userId ? '' : u));
-    queue({ result_id: r.result_id, legs: next.flatMap((u, j) => (u ? [{ leg_no: j + 1, user_id: u }] : [])) });
+    const roster = new Map<number, string>(r.legs.map((l) => [l.leg_no, l.user_id]));
+    const leg = i + 1;
+    const old = roster.get(leg) ?? '';
+    const from = [...roster.entries()].find(([, u]) => u === userId)?.[0];
+    if (from != null) { if (old) roster.set(from, old); else roster.delete(from); }
+    else if (old && r.named) {
+      const free = Array.from({ length: ATHLETICS_RELAY.maxReserves }, (_, k) => ATHLETICS_RELAY.legs + k + 1).find((n) => !roster.has(n));
+      if (free) roster.set(free, old);
+    }
+    if (userId) roster.set(leg, userId); else roster.delete(leg);
+    queue({ result_id: r.result_id, legs: [...roster.entries()].map(([leg_no, user_id]) => ({ leg_no, user_id })) });
   };
   const filled = legs.filter(Boolean).length;
   const complete = filled === ATHLETICS_RELAY.legs;
-  // Runners already on a leg carry a tick and their leg; still pickable, picking moves them here.
+  // Runners already on a leg carry a tick and their leg; still pickable, picking swaps them here.
   const optionsFor = (i: number) => [
     { value: '', label: 'Pick a runner', icon: <span /> },
     ...r.squad.map((m) => {
       const on = legs.indexOf(m.user_id);
+      const reserve = reserves.some((x) => x.user_id === m.user_id);
       return {
         value: m.user_id, label: m.name,
         icon: on >= 0 ? <CheckCircle2 size={16} className="text-emerald-600 dark:text-emerald-400" /> : <Circle size={16} className="text-slate-300 dark:text-slate-600" />,
-        hint: on >= 0 && on !== i ? `Leg ${on + 1}` : undefined,
+        hint: on >= 0 && on !== i ? `Leg ${on + 1}` : reserve ? 'Reserve' : undefined,
       };
     }),
   ];
@@ -503,6 +516,12 @@ function RelayLegs({ r, readOnly, queue }: { r: HeatScoringRow; readOnly: boolea
           </li>
         ))}
       </ol>
+      {(reserves.length > 0 || r.named) && (
+        <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+          {reserves.length > 0 && <><span className="font-semibold">Reserve{reserves.length === 1 ? '' : 's'}:</span> {reserves.map((x) => nameOf(x.user_id)).join(', ')}. </>}
+          {r.named && !readOnly && 'Named by the organiser: pick a reserve into a leg to swap them in.'}
+        </p>
+      )}
     </div>
   );
 }

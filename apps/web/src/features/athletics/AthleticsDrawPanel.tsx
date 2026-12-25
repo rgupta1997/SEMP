@@ -17,6 +17,7 @@ import { CardAction } from '../../components/CardAction';
 import { PickList } from '../../components/PickList';
 import { AthleticsSettingsModal } from './AthleticsSettingsModal';
 import { CountField } from './CountField';
+import { RelayRosterEditor, RosterSummary } from './RelayRoster';
 import { AthleticsResultsTab } from './AthleticsResultsTab';
 import { AthleticsSchedule } from './AthleticsSchedule';
 
@@ -422,6 +423,7 @@ function RoundStartLists({ round, prev, next, view, event, path, fixturesPath, e
   const drawn = round.heats.length > 0;
   const draft = round.status === 'draft';
   const first = round.sequence === 1;
+  const relay = event.scoringType === 'TIME_ASC_TEAM';
   // Later rounds draw from the previous round's qualifiers once it's all locked.
   const canDraw = first || prev?.status === 'completed';
   const badge = STATUS_BADGE[round.status];
@@ -581,6 +583,9 @@ function RoundStartLists({ round, prev, next, view, event, path, fixturesPath, e
                               <span className="w-20 shrink-0 text-right font-mono text-xs text-slate-500 dark:text-slate-400">{e ? formatSeed(event, e.seed_value) : ''}</span>
                             )}
                           </button>
+                          {relay && (editable && draft
+                            ? <RelayRosterEditor slot={s} squad={view.squads?.[s.entry_id] ?? []} reserves={view.settings.relayReserves} roundId={round.id} path={path} team={e?.name ?? 'this team'} />
+                            : !!s.legs?.length && <div className="px-3 pb-2.5 pl-[3.75rem]"><RosterSummary legs={s.legs} /></div>)}
                         </li>
                       );
                     })}

@@ -2,7 +2,7 @@ import { Router, type Request } from 'express';
 import { z } from 'zod';
 import {
   ATHLETICS_EVENTS, athleticsDrawSchema, athleticsEntryPatchSchema, athleticsEventTypeSchema, athleticsPublishSchema,
-  athleticsEventOwnSettingsSchema, athleticsEventPointsSchema, athleticsRoundsSchema, eventOwnSettings, eventSettingKeys, type AthleticsEventSettingKey, athleticsSettingsSchema, eventPoints, heatSaveSchema, readAthleticsSettings, ROUND_LABEL, type AthleticsRoundType,
+  athleticsEventOwnSettingsSchema, athleticsEventPointsSchema, athleticsRoundsSchema, eventOwnSettings, eventSettingKeys, type AthleticsEventSettingKey, athleticsSettingsSchema, eventPoints, heatSaveSchema, readAthleticsSettings, relayRosterSchema, ROUND_LABEL, type AthleticsRoundType,
 } from '@semp/shared';
 import type { Prisma } from '../../infra/prisma.js';
 import { asyncHandler } from '../../http/middleware/error.js';
@@ -12,13 +12,14 @@ import { BusinessRuleError, ForbiddenError, NotFoundError } from '../../shared/e
 import { assertNotArchived } from '../championships/championship-archive.service.js';
 import { AUDIT_ACTIONS, audit } from '../iam/audit.service.js';
 import {
-  clearRound, drawRound, drawView, loadDraw, loadRound, requireEvent, saveRounds, setPublished, swapSlots, syncEntries, viewerDrawView,
+  clearRound, drawRound, drawView, loadDraw, loadRound, requireEvent, saveRoster, saveRounds, setPublished, swapSlots, syncEntries, viewerDrawView,
 } from './athletics.service.js';
 import { heatView, saveHeat } from './scoring.service.js';
 import { rescoreEventFinal } from './progression.service.js';
 import { recomputeStandings } from '../standings/standings.service.js';
 
 const swapSchema = z.object({ a: z.string().uuid(), b: z.string().uuid() });
+const rosterSchema = z.object({ result_id: z.string().uuid(), legs: relayRosterSchema });
 // Only the fields sent change; the rest keep their stored values.
 const settingsPatchSchema = athleticsSettingsSchema.partial();
 const eventSettingsBody = athleticsEventPointsSchema.extend({ settings: athleticsEventOwnSettingsSchema.default({}) });
@@ -134,6 +135,14 @@ export function makeAthleticsRouter(prisma: Prisma): Router {
       target: target(ctx), championshipId: ctx.championshipId,
       summary: `${req.body.published ? 'Published' : 'Unpublished'} the ${ctx.disciplineName} ${name} start lists`,
     });
+    res.json(await drawView(prisma, ctx));
+  }));
+
+  // Relays: name a team's runners and reserves while the start lists are a draft.
+  router.put('/athletics/rounds/:roundId/roster', roundOrganiser, validateBody(rosterSchema), asyncHandler(async (req, res) => {
+    const ctx = await roundDraw(req.params.roundId);
+    await assertNotArchived(prisma, ctx.championshipId);
+    await saveRoster(prisma, ctx, await loadRound(prisma, req.params.roundId), req.body.result_id, req.body.legs);
     res.json(await drawView(prisma, ctx));
   }));
 

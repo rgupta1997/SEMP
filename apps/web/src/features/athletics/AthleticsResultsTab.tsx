@@ -8,6 +8,7 @@ import {
 } from '@semp/shared';
 import { Badge, cn, EmptyState } from '../../components/ui';
 import { WindTag } from './WindTag';
+import { RosterSummary } from './RelayRoster';
 
 type Entry = AthleticsDrawView['entries'][number];
 
@@ -89,9 +90,12 @@ function RaceResults({ heat, final, event, entryById, mark, windShown }: {
               return (
                 <li key={s.result_id} className="flex items-center gap-3 px-3 py-1.5 text-sm">
                   <span className="w-12 shrink-0 font-mono text-xs font-bold text-slate-500 dark:text-slate-400">{s.lane != null ? `Lane ${s.lane}` : `#${s.start_order}`}</span>
-                  <span className="min-w-0 flex-1 truncate">
-                    <span className="font-semibold text-slate-800 dark:text-slate-100">{e?.name ?? 'Unknown'}</span>
-                    <span className="ml-1.5 text-xs text-slate-500 dark:text-slate-400">{e?.org_name}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate">
+                      <span className="font-semibold text-slate-800 dark:text-slate-100">{e?.name ?? 'Unknown'}</span>
+                      <span className="ml-1.5 text-xs text-slate-500 dark:text-slate-400">{e?.org_name}</span>
+                    </span>
+                    {!!s.legs?.length && <RosterSummary legs={s.legs} />}
                   </span>
                 </li>
               );

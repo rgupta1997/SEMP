@@ -1,7 +1,7 @@
 // Athletics draws: entries from squads, the round plan, and the first-round start lists.
 // A race (heat, semi, final, field group) is one fixtures row linked by athletics_heats.
 import {
-  ATHLETICS_DEFAULTS, ATHLETICS_EVENTS, athleticsEventByName, drawFirstRound, drawLaterRound, isAthleticsDraw,
+  ATHLETICS_DEFAULTS, ATHLETICS_EVENTS, ATHLETICS_RELAY, athleticsEventByName, isReserveSlot, drawFirstRound, drawLaterRound, isAthleticsDraw,
   eventOwnSettings, eventPoints, eventSettingKeys, raceLabel, readAthleticsSettings, settingsForEvent, roundPlanErrors, roundQualifiers, suggestFormat,
   type AthleticsDrawView, type AthleticsSettings, type StartSlot, type AthleticsEventDef, type AthleticsRoundType, type CapacityKind, type RoundPlan,
 } from '@semp/shared';
@@ -118,7 +118,7 @@ type SlotRow = { round_id: string; heat_id: string; heat_no: number; fixture_id:
 /** Everything the organiser screen shows. Flat queries in parallel: this is read on every change. */
 export async function drawView(prisma: Prisma, ctx: DrawContext): Promise<AthleticsDrawView> {
   const relay = ctx.event?.scoringType === 'TIME_ASC_TEAM';
-  const [settingsRow, entryRows, roundRows, slotRows, wanted, attemptRows, legRows] = await Promise.all([
+  const [settingsRow, entryRows, roundRows, slotRows, wanted, attemptRows, legRows, squadRows] = await Promise.all([
     prisma.athletics_settings.findUnique({ where: { championship_id: ctx.championshipId }, select: { config: true } }),
     prisma.$queryRaw<EntryRow[]>`
       select e.id, e.user_id, e.team_entry_id, e.seed_value, e.bib, e.status, u.name as user_name, tm.name as team_name, o.name as org_name
@@ -151,20 +151,30 @@ export async function drawView(prisma: Prisma, ctx: DrawContext): Promise<Athlet
         join fixtures f on f.id = h.fixture_id and f.scorecard_status = 'locked'
        where ar.tournament_discipline_id = ${ctx.id}::uuid
        order by a.seq` : Promise.resolve([]),
-    // Who ran each leg of an official relay, for the results sheet.
-    relay ? prisma.$queryRaw<Array<{ result_id: string; leg_no: number; name: string }>>`
-      select l.result_id, l.leg_no, u.name
+    // Relay rosters: who ran (official races) or who is named to run, reserves included.
+    relay ? prisma.$queryRaw<Array<{ result_id: string; leg_no: number; user_id: string; name: string }>>`
+      select l.result_id, l.leg_no, l.user_id, u.name
         from athletics_relay_legs l
         join users u on u.id = l.user_id
         join athletics_results r on r.id = l.result_id
         join athletics_heats h on h.id = r.heat_id
         join athletics_rounds ar on ar.id = h.round_id
-        join fixtures f on f.id = h.fixture_id and f.scorecard_status = 'locked'
        where ar.tournament_discipline_id = ${ctx.id}::uuid
        order by l.leg_no` : Promise.resolve([]),
+    // Relay squads, for the organiser to name runners from.
+    relay ? prisma.$queryRaw<Array<{ entry_id: string; user_id: string; name: string }>>`
+      select e.id as entry_id, tm.user_id, u.name
+        from athletics_entries e
+        join team_entries te on te.id = e.team_entry_id
+        join team_members tm on tm.team_id = te.team_id and tm.is_active and tm.left_at is null
+        join users u on u.id = tm.user_id
+       where e.tournament_discipline_id = ${ctx.id}::uuid and e.user_id is null
+       order by u.name` : Promise.resolve([]),
   ]);
-  const legsBy = new Map<string, Array<{ leg_no: number; name: string }>>();
-  for (const l of legRows) (legsBy.get(l.result_id) ?? legsBy.set(l.result_id, []).get(l.result_id)!).push({ leg_no: l.leg_no, name: l.name });
+  const legsBy = new Map<string, Array<{ leg_no: number; name: string; user_id: string }>>();
+  for (const l of legRows) (legsBy.get(l.result_id) ?? legsBy.set(l.result_id, []).get(l.result_id)!).push({ leg_no: l.leg_no, name: l.name, user_id: l.user_id });
+  const squads: Record<string, Array<{ user_id: string; name: string }>> = {};
+  for (const m of squadRows) (squads[m.entry_id] ??= []).push({ user_id: m.user_id, name: m.name });
   const attemptsBy = new Map<string, AthleticsDrawView['rounds'][number]['heats'][number]['slots'][number]['attempts']>();
   for (const a of attemptRows) (attemptsBy.get(a.result_id) ?? attemptsBy.set(a.result_id, []).get(a.result_id)!).push({ seq: a.seq, outcome: a.outcome, cm: a.cm, height_cm: a.height_cm, wind_tenths: a.wind_tenths });
   const champSettings = readAthleticsSettings(settingsRow?.config);
@@ -206,7 +216,8 @@ export async function drawView(prisma: Prisma, ctx: DrawContext): Promise<Athlet
       mark: official ? row.value : null,
       mark_wind: official ? row.mark_wind : null,
       attempts: official ? attemptsBy.get(row.result_id) ?? [] : [],
-      ...(relay && official ? { legs: legsBy.get(row.result_id) ?? [] } : {}),
+      // Official: who ran. Before: the named runners and reserves.
+      ...(relay ? { legs: (legsBy.get(row.result_id) ?? []).filter((l) => !official || !isReserveSlot(l.leg_no)) } : {}),
       prev: officialBy.get(`${(seqOf.get(row.round_id) ?? 1) - 1}|${row.entry_id}`) ?? null,
     });
   }
@@ -230,6 +241,7 @@ export async function drawView(prisma: Prisma, ctx: DrawContext): Promise<Athlet
       seeding_mode: r.seeding_mode, status: r.status as 'draft' | 'published' | 'completed',
       heats: (heatsByRound.get(r.id) ?? []).sort((a, b) => a.heat_no - b.heat_no),
     })),
+    ...(relay ? { squads } : {}),
   };
 }
 
@@ -242,7 +254,10 @@ export function viewerDrawView(view: AthleticsDrawView): AthleticsDrawView {
     ...view,
     notEntered: 0,
     entries: view.entries.map((e) => ({ ...e, user_id: null, team_entry_id: '', seed_value: null })),
-    rounds: view.rounds.map((r) => (r.status === 'draft' ? { ...r, heats: [] } : r)),
+    rounds: view.rounds.map((r) => (r.status === 'draft' ? { ...r, heats: [] } : {
+      ...r, heats: r.heats.map((h) => ({ ...h, slots: h.slots.map((s) => (s.legs ? { ...s, legs: s.legs.map(({ leg_no, name }) => ({ leg_no, name })) } : s)) })),
+    })),
+    squads: undefined,
   };
 }
 
@@ -347,6 +362,19 @@ export async function drawRound(prisma: Prisma, ctx: DrawContext, round: LoadedR
     throw new BusinessRuleError((err as Error).message);
   }
 
+  // Relay rosters follow the team: kept across a redraw, else carried from the round before.
+  const rosters = event.scoringType === 'TIME_ASC_TEAM' ? await prisma.$queryRaw<Array<{ entry_id: string; sequence: number; leg_no: number; user_id: string }>>`
+    select r.entry_id, ar.sequence, l.leg_no, l.user_id
+      from athletics_relay_legs l
+      join athletics_results r on r.id = l.result_id
+      join athletics_heats h on h.id = r.heat_id
+      join athletics_rounds ar on ar.id = h.round_id
+     where ar.tournament_discipline_id = ${ctx.id}::uuid and ar.sequence in (${round.sequence}, ${round.sequence - 1})` : [];
+  const rosterOf = (entryId: string) => {
+    const mine = rosters.filter((x) => x.entry_id === entryId);
+    const same = mine.filter((x) => x.sequence === round.sequence);
+    return same.length ? same : mine;
+  };
   await prisma.$transaction(async (tx) => {
     await deleteHeats(tx as unknown as Prisma, round);
     for (const [i, slots] of drawn.races.entries()) {
@@ -361,6 +389,11 @@ export async function drawRound(prisma: Prisma, ctx: DrawContext, round: LoadedR
       await tx.athletics_results.createMany({
         data: slots.map((s) => ({ heat_id: heat.id, entry_id: s.entryId, lane: s.lane, start_order: s.order })),
       });
+      if (rosters.length) {
+        const made = await tx.athletics_results.findMany({ where: { heat_id: heat.id }, select: { id: true, entry_id: true } });
+        const legs = made.flatMap((m) => rosterOf(m.entry_id).map((l) => ({ result_id: m.id, leg_no: l.leg_no, user_id: l.user_id })));
+        if (legs.length) await tx.athletics_relay_legs.createMany({ data: legs });
+      }
     }
     await tx.athletics_rounds.update({ where: { id: round.id }, data: { seeding_mode: drawn.mode, updated_at: new Date() } });
   });
@@ -373,6 +406,62 @@ export async function setPublished(prisma: Prisma, round: LoadedRound, published
   if (!published) assertUnscored(round);
   if (round.status === 'completed') throw new BusinessRuleError('This round is finished.');
   await prisma.athletics_rounds.update({ where: { id: round.id }, data: { status: published ? 'published' : 'draft', updated_at: new Date() } });
+  if (published) await markNamedRosters(prisma, round);
+}
+
+/** At publishing, the relays with a roster named are fixed to it (see namedRostersOf). */
+async function markNamedRosters(prisma: Prisma, round: LoadedRound) {
+  const rows = await prisma.$queryRaw<Array<{ fixture_id: string; live_state: unknown; named: string[] }>>`
+    select h.fixture_id, f.live_state, coalesce(array_agg(distinct r.id::text) filter (where l.result_id is not null), '{}') as named
+      from athletics_heats h
+      join fixtures f on f.id = h.fixture_id
+      left join athletics_results r on r.heat_id = h.id
+      left join athletics_relay_legs l on l.result_id = r.id
+     where h.round_id = ${round.id}::uuid
+     group by h.fixture_id, f.live_state`;
+  for (const row of rows) {
+    const live = (row.live_state && typeof row.live_state === 'object' ? row.live_state : {}) as Record<string, unknown>;
+    if (!row.named.length && !live.athleticsNamed) continue;
+    await prisma.fixtures.update({ where: { id: row.fixture_id }, data: { live_state: { ...live, athleticsNamed: row.named } as object } });
+  }
+}
+
+/**
+ * Names a relay team's runners (legs 1-4) and reserves (leg 5 on) while the start
+ * lists are a draft. Anyone in the squad; at most the event's reserves.
+ */
+export async function saveRoster(prisma: Prisma, ctx: DrawContext, round: LoadedRound, resultId: string, legs: Array<{ leg_no: number; user_id: string }>): Promise<void> {
+  const event = requireEvent(ctx);
+  if (event.scoringType !== 'TIME_ASC_TEAM') throw new BusinessRuleError('Runners are named for relays only.');
+  if (round.status !== 'draft') throw new BusinessRuleError('Unpublish the start lists to change the runners.');
+  const [row] = await prisma.$queryRaw<Array<{ team_name: string; in_round: boolean }>>`
+    select tm.name as team_name, h.round_id = ${round.id}::uuid as in_round
+      from athletics_results r
+      join athletics_heats h on h.id = r.heat_id
+      join athletics_entries e on e.id = r.entry_id
+      join team_entries te on te.id = e.team_entry_id
+      join teams tm on tm.id = te.team_id
+     where r.id = ${resultId}::uuid`;
+  if (!row?.in_round) throw new NotFoundError('Start position');
+  const settings = settingsForEvent(readAthleticsSettings((await prisma.athletics_settings.findUnique({ where: { championship_id: ctx.championshipId }, select: { config: true } }))?.config), ctx.id, ctx.event);
+  if (new Set(legs.map((l) => l.leg_no)).size !== legs.length || new Set(legs.map((l) => l.user_id)).size !== legs.length) {
+    throw new BusinessRuleError(`${row.team_name}: each runner and reserve once.`);
+  }
+  if (legs.some((l) => l.leg_no > ATHLETICS_RELAY.legs + settings.relayReserves)) {
+    throw new BusinessRuleError(settings.relayReserves ? `${row.team_name}: up to ${settings.relayReserves} reserves.` : 'Reserves are switched off in the athletics settings.');
+  }
+  const squad = await prisma.$queryRaw<Array<{ user_id: string }>>`
+    select tm.user_id from athletics_results r
+      join athletics_entries e on e.id = r.entry_id
+      join team_entries te on te.id = e.team_entry_id
+      join team_members tm on tm.team_id = te.team_id and tm.is_active and tm.left_at is null
+     where r.id = ${resultId}::uuid`;
+  const inSquad = new Set(squad.map((m) => m.user_id));
+  if (legs.some((l) => !inSquad.has(l.user_id))) throw new BusinessRuleError(`${row.team_name}: a runner isn't in this squad.`);
+  await prisma.$transaction([
+    prisma.athletics_relay_legs.deleteMany({ where: { result_id: resultId } }),
+    prisma.athletics_relay_legs.createMany({ data: legs.map((l) => ({ result_id: resultId, ...l })) }),
+  ]);
 }
 
 /** Swap two athletes' lanes or start positions within a draft round's race. */

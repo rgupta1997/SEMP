@@ -35,7 +35,7 @@ import { Prisma as PrismaNS } from '@prisma/client';
 import {
   SETUP_STEP_KEYS, SETUP_STEPS, KnockoutSheetError, knockoutFromRows, matchFormatSchema, matchPresetByKey,
   isCricketFormat, orgIdPrefix, placeholderEmail, placeholderPhone, stepLabel, tieTemplateFor,
-  eventTemplateFor, isRankingSport,
+  eventTemplateFor, isAthleticsDraw, isRankingSport,
   type EventSetupBlueprint, type ScoringFormat, type KnockoutLayout, type MatchFormat, type SetupCompetitorSpec, type SetupDrawSpec,
   type SetupDrawFormat, type SetupFixtureSpec, type SetupIssue, type SetupMatchSide, type SetupPlatformStep, type SetupStepKey,
   type SetupStepMode,
@@ -195,6 +195,11 @@ export function buildDrawScoringFormat(
   }
   return { format, notes };
 }
+
+/** Athletics events are entered by college squads and run as rounds and heats, which the
+ *  organiser sets up in the app: the sheet builds the event and its squads, no fixtures. */
+export const isAthleticsSpec = (d: Pick<SetupDrawSpec, 'sport' | 'discipline'>) => isAthleticsDraw(d.sport, d.discipline);
+const ATHLETICS_NOTE = 'athletics: rounds and start lists are set up in the app, so no fixtures from the sheet';
 
 /** What a draw's `format_config.scoring` is. A Rankings draw scores through the multi-
  *  competitor event console, so it takes the sport's event template; a tie sport takes
@@ -711,6 +716,7 @@ export async function resolvePlatform(prisma: Prisma, bp: EventSetupBlueprint, m
     fixturesOnDraw.set(f.drawKey, existing);
     if (!d) { issue('error', 'unknown_draw', 'A schedule names a draw that is not on the sheet', 'fixtures'); continue; }
     const label = `${d.sport} · ${d.discipline}`;
+    if (isAthleticsSpec(d)) { steps.fixtures.notes.push(`${label}: ${ATHLETICS_NOTE}`); continue; }
     let planned = 0;
     try {
       if (f.kind === 'knockout-rows') {
@@ -1264,13 +1270,15 @@ export async function applyBlueprint(prisma: Prisma, bp: EventSetupBlueprint, st
       tsBySport.set(r.sportId, tsId);
     }
     const drawId = randomUUID();
-    const isRanking = d.format === 'Rankings';
+    const athletics = isAthleticsSpec(d);
+    const isRanking = d.format === 'Rankings' && !athletics;
     await prisma.tournament_disciplines.create({
       data: {
         id: drawId, tournament_sport_id: tsId, discipline_id: disciplineId, format_id: r.formatId,
         venue_id: venueId, status: 'upcoming', display_order: drawIdOf.size,
         // Rankings is individual (no squads, no min/max); its athletes are added in the console.
-        entry_type: isRanking ? 'individual' : 'team',
+        // Athletics takes college squads but stays unset, like events built in the app.
+        entry_type: athletics ? null : isRanking ? 'individual' : 'team',
         squad_min: isRanking ? null : d.squadMin, squad_max: isRanking ? null : d.squadMax,
         format_config: { thirdPlaceMatch: d.thirdPlace, scoring: drawScoringTemplate(d.sport, d.format) } as object,
         scoring_format_id: formatId ?? null,
@@ -1304,9 +1312,11 @@ export async function applyBlueprint(prisma: Prisma, bp: EventSetupBlueprint, st
     let removedLeftOut = 0;
     // Rankings draws are individual: athletes are entered in the scoring console, not as
     // squads, so any Squads row pointing at one is skipped (no team / entry / members).
+    // Athletics is the exception: its college squads are what enter athletes in the app.
     const drawFormatOf = new Map(bp.draws.map((d) => [d.key, d.format]));
+    const athleticsDraws = new Set(bp.draws.filter(isAthleticsSpec).map((d) => d.key));
     for (const s of bp.squads) {
-      if (drawFormatOf.get(s.drawKey) === 'Rankings') continue;
+      if (drawFormatOf.get(s.drawKey) === 'Rankings' && !athleticsDraws.has(s.drawKey)) continue;
       const comp = competitorOf.get(s.competitorKey)!;
       const cid = competitorIdOf.get(s.competitorKey);
       const sportId = sportIdOf.get(s.drawKey);
@@ -1390,6 +1400,7 @@ export async function applyBlueprint(prisma: Prisma, bp: EventSetupBlueprint, st
     const drawId = drawIdOf.get(f.drawKey);
     const draw = bp.draws.find((d) => d.key === f.drawKey)!;
     const label = `${draw.sport} · ${draw.discipline}`;
+    if (isAthleticsSpec(draw)) { rFix.notes.push(`${label}: ${ATHLETICS_NOTE}`); continue; }
     const existing = res.fixturesOnDraw.get(f.drawKey) ?? 0;
     const team = (k: string | null | undefined) => (k ? teamIdOf.get(k) ?? null : null);
     let rows: any[];
@@ -1493,6 +1504,8 @@ export async function verifyBlueprint(prisma: Prisma, bp: EventSetupBlueprint, s
     });
     if (f.kind === 'generate') {
       checked += rows.length;
+      const spec = bp.draws.find((x) => x.key === f.drawKey);
+      if (spec && isAthleticsSpec(spec)) continue;
       if (!rows.length) { failures.push(`${f.drawKey}: no fixtures`); continue; }
       // A Rankings draw is one team-less Event fixture, with its athletes added later in
       // the console - there are no squads to be "drawn", so only check the fixture exists.

@@ -1,6 +1,6 @@
 // Scoring one heat or flight: the view the official's screen reads, and the batched save.
 import {
-  applyJumpOff, attemptsAllowed, heatChanges, type HeatSnapshot, cutOptions, jumpOffSchema, ATHLETICS_RELAY, formatMetres, statusConflict, fieldCut, heightEntryErrors, rankHeat, readAthleticsSettings, settingsForEvent, storedValue, toHeightRows,
+  applyJumpOff, attemptsAllowed, heatChanges, isReserveSlot, type HeatSnapshot, cutOptions, jumpOffSchema, ATHLETICS_RELAY, formatMetres, statusConflict, fieldCut, heightEntryErrors, rankHeat, readAthleticsSettings, settingsForEvent, storedValue, toHeightRows,
   type AthleticsRoundType, type AthleticsSettings, type AthleticsStatus, type HeatRow, type HeatSave, type HeatScoringView, type StoredAttempt,
 } from '@semp/shared';
 import type { Request } from 'express';
@@ -52,6 +52,15 @@ export const jumpOffOf = (live: unknown) => {
   return parsed.success ? parsed.data : null;
 };
 
+/** Relays whose roster the organiser named before publishing: only those people can run. */
+export const namedRostersOf = (live: unknown): Set<string> => {
+  const ids = (live as { athleticsNamed?: unknown } | null)?.athleticsNamed;
+  return new Set(Array.isArray(ids) ? ids.filter((x): x is string => typeof x === 'string') : []);
+};
+
+/** A relay row's roster: runners then reserves, as stored. */
+const rosterOf = (data: HeatData, resultId: string) => [...(data.legs.get(resultId) ?? []), ...(data.reserves.get(resultId) ?? [])];
+
 /** Ranking options for a race: a jump-off only ever decides 1st in a final. */
 export const heatRankOptions = (s: AthleticsSettings, roundType: AthleticsRoundType) =>
   ({ timing: s.timing, thousandths: s.thousandths, jumpOff: s.jumpOff && roundType === 'final' });
@@ -91,6 +100,7 @@ function buildView({ h, ctx, settings, data, squads }: Loaded): HeatScoringView 
   const jo = jumpOffOf(h.live_state);
   const heatRows = applyJumpOff(event, data.rows.map((r) => toHeatRow(r, (data.attempts.get(r.result_id) ?? []).map(stripResultId))), jo, opts);
   const placings = rankHeat(event, heatRows, opts);
+  const named = namedRostersOf(h.live_state);
   return {
     event, settings, discipline_name: ctx.disciplineName, championship_id: ctx.championshipId, td_id: ctx.id,
     round: { id: h.round_id, sequence: h.sequence, round_type: roundType, status: h.round_status as HeatScoringView['round']['status'], is_last: h.is_last },
@@ -105,8 +115,11 @@ function buildView({ h, ctx, settings, data, squads }: Loaded): HeatScoringView 
     rows: data.rows.map((r, i) => ({
       result_id: r.result_id, entry_id: r.entry_id, name: r.user_name ?? r.team_name, org_name: r.org_name, bib: r.bib,
       lane: r.lane, start_order: r.start_order, value: r.value, status: r.status as AthleticsStatus | null, status_note: r.status_note,
-      wind_tenths: r.wind_tenths, attempts: heatRows[i].attempts, qualified: h.scorecard_status === 'locked' ? r.qualified : null, legs: (data.legs.get(r.result_id) ?? []).map(({ leg_no, user_id }) => ({ leg_no, user_id })),
-      squad: squads.filter((x) => x.team_id === r.team_id).map(({ user_id, name }) => ({ user_id, name })),
+      wind_tenths: r.wind_tenths, attempts: heatRows[i].attempts, qualified: h.scorecard_status === 'locked' ? r.qualified : null, legs: rosterOf(data, r.result_id).map(({ leg_no, user_id }) => ({ leg_no, user_id })),
+      named: named.has(r.result_id),
+      squad: named.has(r.result_id)
+        ? rosterOf(data, r.result_id).map(({ user_id, name }) => ({ user_id, name })).sort((a, b) => a.name.localeCompare(b.name))
+        : squads.filter((x) => x.team_id === r.team_id).map(({ user_id, name }) => ({ user_id, name })),
       placing: placings.get(r.entry_id)!,
     })),
   };
@@ -116,6 +129,14 @@ export async function heatView(prisma: Prisma, fixtureId: string): Promise<HeatS
   return buildView(await loadAll(prisma, fixtureId));
 }
 
+
+/** Each leg and each person once; at most 4 runners. Throws with the problem. */
+export function rosterProblem(name: string, legs: Array<{ leg_no: number; user_id: string }>) {
+  if (new Set(legs.map((l) => l.leg_no)).size !== legs.length || new Set(legs.map((l) => l.user_id)).size !== legs.length) {
+    throw new ValidationError(`${name}: each leg needs a different runner`);
+  }
+  if (legs.filter((l) => !isReserveSlot(l.leg_no)).length > ATHLETICS_RELAY.legs) throw new ValidationError(`${name}: a relay has ${ATHLETICS_RELAY.legs} legs`);
+}
 
 /** Checks a row's new attempts against the event's rules. Throws with the first problem. */
 function checkAttempts(ctx: DrawContext, roundType: AthleticsRoundType, settings: AthleticsSettings, heights: number[], name: string, attempts: NonNullable<HeatSave['rows'][number]['attempts']>) {
@@ -198,12 +219,14 @@ export async function saveHeat(prisma: Prisma, fixtureId: string, body: HeatSave
     if (r.attempts) checkAttempts(ctx, roundType, settings, heights, name, r.attempts);
     if (r.legs) {
       if (!relay) throw new ValidationError(`${name}: legs are for relays`);
-      const legNos = new Set(r.legs.map((l) => l.leg_no));
-      const users = new Set(r.legs.map((l) => l.user_id));
-      if (legNos.size !== r.legs.length || users.size !== r.legs.length) throw new ValidationError(`${name}: each leg needs a different runner`);
-      if (r.legs.length > ATHLETICS_RELAY.legs) throw new ValidationError(`${name}: a relay has ${ATHLETICS_RELAY.legs} legs`);
-      const squad = new Set(squads.filter((x) => x.team_id === row.team_id).map((x) => x.user_id));
-      if (r.legs.some((l) => !squad.has(l.user_id))) throw new ValidationError(`${name}: a runner isn't in this squad`);
+      rosterProblem(name, r.legs);
+      // A named roster is fixed at publishing: runners and reserves can swap, nobody new comes in.
+      const allowed = namedRostersOf(h.live_state).has(r.result_id)
+        ? new Set(rosterOf(data, r.result_id).map((l) => l.user_id))
+        : new Set(squads.filter((x) => x.team_id === row.team_id).map((x) => x.user_id));
+      if (r.legs.some((l) => !allowed.has(l.user_id))) {
+        throw new ValidationError(namedRostersOf(h.live_state).has(r.result_id) ? `${name}: only the named runners and reserves can run` : `${name}: a runner isn't in this squad`);
+      }
     }
   }
 
@@ -223,7 +246,12 @@ export async function saveHeat(prisma: Prisma, fixtureId: string, body: HeatSave
     if (r.status !== undefined) { row.status = r.status; if (!r.status) row.status_note = null; }
     if (r.status_note !== undefined) row.status_note = r.status_note || null;
     if (r.wind_tenths !== undefined) row.wind_tenths = r.wind_tenths;
-    if (r.legs) data.legs.set(r.result_id, r.legs.map((l) => ({ result_id: r.result_id, ...l })));
+    if (r.legs) {
+      const nameOf = (id: string) => rosterOf(data, r.result_id).find((l) => l.user_id === id)?.name ?? squads.find((x) => x.user_id === id)?.name ?? '';
+      const list = r.legs.map((l) => ({ result_id: r.result_id, ...l, name: nameOf(l.user_id) })).sort((a, b) => a.leg_no - b.leg_no);
+      data.legs.set(r.result_id, list.filter((l) => !isReserveSlot(l.leg_no)));
+      data.reserves.set(r.result_id, list.filter((l) => isReserveSlot(l.leg_no)));
+    }
     // A status and a result have to agree: DNS has none, DNF no time, and an existing status takes no new result.
     const name = row.user_name ?? row.team_name;
     const tries = data.attempts.get(r.result_id)?.length ?? 0;

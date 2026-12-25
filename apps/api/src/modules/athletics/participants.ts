@@ -13,7 +13,7 @@ export async function athleticsParticipants(db: Db, fixtureId: string): Promise<
        and (r.value is not null or r.status is not null or exists (select 1 from athletics_attempts a where a.result_id = r.id))
       left join athletics_entries e on e.id = r.entry_id
       left join team_entries te on te.id = e.team_entry_id
-      left join athletics_relay_legs l on l.result_id = r.id and e.user_id is null
+      left join athletics_relay_legs l on l.result_id = r.id and e.user_id is null and l.leg_no <= 4
       left join users u on u.id = coalesce(e.user_id, l.user_id)
      where h.fixture_id = ${fixtureId}::uuid`;
   if (!rows.length) return null;

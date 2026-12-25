@@ -1,6 +1,6 @@
 // One heat or flight being scored: stored rows -> places, the field-event cut, and the save body.
 import { z } from 'zod';
-import type { AthleticsEventDef } from './catalogue.js';
+import { ATHLETICS_RELAY, type AthleticsEventDef } from './catalogue.js';
 import { distanceFinalists, rankDistance, rankHeight, rankTimed, reverseStandingsOrder, summariseHeights, type HeightRow } from './rank.js';
 import type { AthleticsSettings } from './settings.js';
 import {
@@ -240,6 +240,12 @@ const attemptSchema = z.object({
   wind_tenths: z.number().int().min(-200).max(200).nullable().optional(),
 });
 
+/** A relay roster: who runs each leg, then the reserves. */
+export const relayRosterSchema = z.array(z.object({
+  leg_no: z.number().int().min(1).max(ATHLETICS_RELAY.legs + ATHLETICS_RELAY.maxReserves),
+  user_id: z.string().uuid(),
+})).max(ATHLETICS_RELAY.legs + ATHLETICS_RELAY.maxReserves);
+
 export const heatSaveSchema = z.object({
   heat: z.object({
     wind_tenths: z.number().int().min(-200).max(200).nullable().optional(),
@@ -256,8 +262,8 @@ export const heatSaveSchema = z.object({
     wind_tenths: z.number().int().min(-200).max(200).nullable().optional(),
     /** Replaces the row's attempts. */
     attempts: z.array(attemptSchema).max(80).optional(),
-    /** Relays: who ran which leg. */
-    legs: z.array(z.object({ leg_no: z.number().int().min(1).max(4), user_id: z.string().uuid() })).max(4).optional(),
+    /** Relays: the whole roster, runners (legs 1-4) and reserves (5 on). */
+    legs: relayRosterSchema.optional(),
   })).max(200).default([]),
 });
 export type HeatSave = z.infer<typeof heatSaveSchema>;
@@ -279,9 +285,12 @@ export interface HeatScoringRow {
   wind_tenths: number | null;
   attempts: StoredAttempt[];
   qualified: 'Q' | 'q' | null;
+  /** Relays: runners (legs 1-4) and named reserves (5 on). */
   legs: Array<{ leg_no: number; user_id: string }>;
-  /** Relays: the squad to pick legs from. */
+  /** Relays: who may run. The named runners and reserves once a roster is set, else the whole squad. */
   squad: Array<{ user_id: string; name: string }>;
+  /** Relays: true when the organiser named a roster, so only those people can run. */
+  named: boolean;
   placing: HeatPlacing;
 }
 

@@ -2,7 +2,7 @@
 // has a default, so an event with no row behaves exactly like the defaults.
 import { z } from 'zod';
 import { ATHLETICS_DEFAULTS, ATHLETICS_TIMING } from './types.js';
-import type { AthleticsEventDef } from './catalogue.js';
+import { ATHLETICS_RELAY, type AthleticsEventDef } from './catalogue.js';
 import { ATHLETICS_DEFAULT_POINTS, ATHLETICS_POINTS_PRESETS, SHARED_PLACE_POINTS, STANDINGS_TIE_BREAKS, type PointsRule } from './points.js';
 
 const placeTable = z.array(z.number().min(0).max(1000)).min(1).max(20);
@@ -44,6 +44,8 @@ export const athleticsSettingsSchema = z.object({
   fieldAttempts: fieldAttempts.default(ATHLETICS_DEFAULTS.attemptsTotal),
   /** ...and how many athletes get those extra attempts. */
   fieldFinalists: fieldFinalists.default(ATHLETICS_DEFAULTS.finalists),
+  /** Relays: reserves each team may name besides its 4 runners. */
+  relayReserves: z.number().int().min(0).max(ATHLETICS_RELAY.maxReserves).default(ATHLETICS_RELAY.reserves),
   points: z.object({
     table: placeTable.default([...ATHLETICS_POINTS_PRESETS[ATHLETICS_DEFAULT_POINTS]]),
     sharedPlaces: z.enum(SHARED_PLACE_POINTS).default('split'),

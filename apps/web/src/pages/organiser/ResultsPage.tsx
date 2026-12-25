@@ -22,6 +22,7 @@ import { useUrlState, usePreserveScroll } from '../../components/primitives';
 import { BackToTop } from '../../components/BackToTop';
 import { BannerSkeleton, LiveStrip, MatchCard, SportSectionSkeleton, ProgressRing, refreshWhileLive, sortByCategory, ViewTabs, PulseBanner, SportChips, TeamChips, type CardSide, type PulseTile, type TeamSide } from '../../features/schedule/ScheduleParts';
 import { SLOT_CHANGED_NOTE } from '../../lib/stageTree';
+import { withoutDraftRaces } from '../../features/athletics/draftRaces';
 
 // A flattened fixture row from GET /championships/:id/fixtures.
 interface ResultRow {
@@ -132,7 +133,8 @@ export function ResultsPage() {
   // Archived: results stay visible, but none can be rescored, locked or reopened -
   // the server refuses it too, so the controls are off rather than failing on click.
   const archived = !!championship.archived_at;
-  const { data: fixtures = [], isLoading, isFetching } = useApi<ResultRow[]>(`/championships/${eventId}/fixtures`, true, { refetchInterval: refreshWhileLive });
+  const { data: rawFixtures = [], isLoading, isFetching } = useApi<ResultRow[]>(`/championships/${eventId}/fixtures`, true, { refetchInterval: refreshWhileLive });
+  const fixtures = useMemo(() => withoutDraftRaces(rawFixtures), [rawFixtures]);
   const { data: board } = useApi<AwardsBoardData>(`/championships/${eventId}/awards/board`);
   const awardsByFixture = useMemo(() => {
     const m = new Map<string, BoardMatchAward[]>();

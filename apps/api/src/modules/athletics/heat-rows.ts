@@ -1,6 +1,6 @@
 // Reading one race's results: shared by scoring, locking and drawing later rounds.
 // Takes Db so it also runs inside the lock transaction.
-import { readAthleticsSettings, type AthleticsStatus, type AthleticsSettings, type HeatRow, type QualifierMark, type StoredAttempt } from '@semp/shared';
+import { isReserveSlot, readAthleticsSettings, type AthleticsStatus, type AthleticsSettings, type HeatRow, type QualifierMark, type StoredAttempt } from '@semp/shared';
 import type { Db } from '../../infra/prisma.js';
 
 export type ResultRow = {
@@ -29,9 +29,9 @@ export async function loadRows(db: Db, heatId: string) {
       select a.result_id, a.seq, a.outcome, a.cm, a.height_cm, a.wind_tenths
         from athletics_attempts a join athletics_results r on r.id = a.result_id
        where r.heat_id = ${heatId}::uuid order by a.seq`,
-    db.$queryRaw<Array<{ result_id: string; leg_no: number; user_id: string }>>`
-      select l.result_id, l.leg_no, l.user_id
-        from athletics_relay_legs l join athletics_results r on r.id = l.result_id
+    db.$queryRaw<Array<{ result_id: string; leg_no: number; user_id: string; name: string }>>`
+      select l.result_id, l.leg_no, l.user_id, u.name
+        from athletics_relay_legs l join athletics_results r on r.id = l.result_id join users u on u.id = l.user_id
        where r.heat_id = ${heatId}::uuid order by l.leg_no`,
   ]);
   const group = <T extends { result_id: string }>(xs: T[]) => {
@@ -39,7 +39,8 @@ export async function loadRows(db: Db, heatId: string) {
     for (const x of xs) (m.get(x.result_id) ?? m.set(x.result_id, []).get(x.result_id)!).push(x);
     return m;
   };
-  return { rows, attempts: group(attempts), legs: group(legs) };
+  // Runners (legs 1-4) are who a relay's place is credited to; reserves are kept apart.
+  return { rows, attempts: group(attempts), legs: group(legs.filter((l) => !isReserveSlot(l.leg_no))), reserves: group(legs.filter((l) => isReserveSlot(l.leg_no))) };
 }
 
 export const stripResultId = ({ seq, outcome, cm, height_cm, wind_tenths }: StoredAttempt & { result_id?: string }): StoredAttempt => ({ seq, outcome, cm, height_cm, wind_tenths });

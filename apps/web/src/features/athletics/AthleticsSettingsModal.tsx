@@ -2,7 +2,7 @@
 import { Info } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { ATHLETICS_DEFAULTS, ATHLETICS_POINTS_PRESETS, type AthleticsDrawView, type AthleticsEventOwnSettings, type AthleticsEventSettingKey, type AthleticsSettings } from '@semp/shared';
+import { ATHLETICS_DEFAULTS, ATHLETICS_POINTS_PRESETS, ATHLETICS_RELAY, type AthleticsDrawView, type AthleticsEventOwnSettings, type AthleticsEventSettingKey, type AthleticsSettings } from '@semp/shared';
 import { api } from '../../lib/api';
 import { useApi, useApiMutation } from '../../lib/hooks';
 import { Button, cn, FieldError, Modal, PILL_FIELD, Spinner, Toggle, toast } from '../../components/ui';
@@ -110,6 +110,9 @@ export function AthleticsSettingsModal({ eventId, onClose, draw }: { eventId: st
             </Row>
             <Row label="Record wind" hint="For sprints, hurdles, long jump and triple jump.">
               <Toggle checked={s.windEnabled} onChange={(windEnabled) => set({ windEnabled })} />
+            </Row>
+            <Row label="Relay reserves" hint={s.relayReserves ? `Each relay team can name ${s.relayReserves} reserve${s.relayReserves === 1 ? '' : 's'} besides its 4 runners.` : 'Teams name only their 4 runners.'}>
+              <CountField hideLabel label="Relay reserves" value={s.relayReserves} min={0} max={ATHLETICS_RELAY.maxReserves} onChange={(relayReserves) => set({ relayReserves })} />
             </Row>
           </Section>
 

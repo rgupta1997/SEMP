@@ -4,6 +4,7 @@ import {
   CLEANUP_ORDER, CleanupRefusedError, buildDrawScoringFormat, cleanupBlueprint, createdCount, emptyManifest,
   firstFree, generatedFixturesOf, isTwoStageSetupFormat, knockoutFixturesOf, normaliseManifest, orgCodeOf, platformPlanOf,
   provisionalLogin, setupGeneratedFixtures, slugOf, storableCredential, tableOfKey, type Manifest, type ManifestStore, type Resolution,
+  isAthleticsSpec,
 } from './engine.js';
 
 // The pure half of the engine. The database half (resolvePlatform / applyBlueprint)
@@ -147,6 +148,12 @@ describe('fixtures without a database', () => {
     expect(gen).toHaveLength(1);
     expect(gen[0]!.round).toBe('Event');
     expect(gen[0]!.homeTeamId).toBeNull();
+  });
+
+  it('athletics events get no fixtures from the sheet; other ranking sports still do', () => {
+    expect(isAthleticsSpec({ sport: 'Athletics', discipline: '100m' })).toBe(true);
+    expect(isAthleticsSpec({ sport: 'Athletics', discipline: '4×100m Relay' })).toBe(true);
+    expect(isAthleticsSpec({ sport: 'Swimming', discipline: '100m Freestyle' })).toBe(false);
   });
 
   it('League+Knockout builds only the league stage at import - no knockout seeds', () => {

@@ -50,8 +50,10 @@ export const ATHLETICS_EVENTS: readonly AthleticsEventDef[] = [
   field('pv', 'Pole Vault', 'HEIGHT_PROGRESSION'),
 ];
 
-/** Relay squads: 4 legs plus up to 2 reserves. */
-export const ATHLETICS_RELAY = { legs: 4, reserves: 2 } as const;
+/** Relay rosters: 4 legs plus named reserves (2 by default, up to 4). */
+export const ATHLETICS_RELAY = { legs: 4, reserves: 2, maxReserves: 4 } as const;
+/** Reserves are stored after the legs: leg_no 5 is the first reserve. */
+export const isReserveSlot = (legNo: number) => legNo > ATHLETICS_RELAY.legs;
 
 const norm = (s: string) => s.trim().toLowerCase().replace(/^(men's|women's|mixed)\s+/, '').replace(/(\d)\s*[x×]\s*(\d)/g, '$1×$2');
 

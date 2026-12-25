@@ -11,7 +11,7 @@ interface Place { team_id: string; is_active: boolean }
 type Row = {
   fixture_id: string; td_id: string; discipline: string; championship_id: string;
   lane: number | null; start_order: number | null; value: number | null; status: string | null; place: number | null; qualified: string | null;
-  scorecard_status: string | null; relay: boolean; ran: boolean;
+  scorecard_status: string | null; relay: boolean; leg: number | null; reserve: boolean;
   event_group: string | null; scoring_type: string | null; wind_applicable: boolean | null;
 };
 
@@ -26,7 +26,8 @@ export async function myRaces(prisma: Prisma, userId: string, places: Place[]): 
            r.lane, r.start_order, r.value, r.status, r.place, r.qualified, f.scorecard_status,
            ad.event_group, ad.scoring_type, ad.wind_applicable,
            (e.user_id is null) as relay,
-           exists (select 1 from athletics_relay_legs l where l.result_id = r.id and l.user_id = ${userId}::uuid) as ran
+           (select l.leg_no from athletics_relay_legs l where l.result_id = r.id and l.user_id = ${userId}::uuid and l.leg_no <= 4) as leg,
+           exists (select 1 from athletics_relay_legs l where l.result_id = r.id and l.user_id = ${userId}::uuid and l.leg_no > 4) as reserve
       from athletics_results r
       join athletics_heats h on h.id = r.heat_id
       join athletics_rounds ar on ar.id = h.round_id and ar.status <> 'draft'
@@ -42,7 +43,7 @@ export async function myRaces(prisma: Prisma, userId: string, places: Place[]): 
         or (e.user_id is null and te.team_id = any(${active}::uuid[]))
         -- A relay squad they've left: only the races they ran in.
         or (e.user_id is null and te.team_id = any(${left}::uuid[])
-            and exists (select 1 from athletics_relay_legs l where l.result_id = r.id and l.user_id = ${userId}::uuid))`;
+            and exists (select 1 from athletics_relay_legs l where l.result_id = r.id and l.user_id = ${userId}::uuid and l.leg_no <= 4))`;
   if (!rows.length) return new Map();
 
   const champIds = [...new Set(rows.map((r) => r.championship_id))];
@@ -57,14 +58,16 @@ export async function myRaces(prisma: Prisma, userId: string, places: Place[]): 
       : athleticsEventByName(r.discipline) ?? null;
     const official = r.scorecard_status === 'locked';
     // A relay reserve sees the race but isn't credited with its result.
-    const tookPart = !r.relay || r.ran;
+    const ran = r.leg != null;
+    const tookPart = !r.relay || ran;
     const show = official && tookPart;
     const timing = settingsForEvent(readAthleticsSettings(configOf.get(r.championship_id)), r.td_id, event).timing;
     const mark = show && r.value != null && event
       ? (event.group === 'track' ? withSeconds(formatRaceTime(roundRaceTime(r.value, timing), timing)) : `${formatMetres(r.value)} m`)
       : null;
     out.set(r.fixture_id, {
-      td_id: r.td_id, lane: r.lane, order: r.start_order, relay: r.relay, ran: r.relay ? r.ran : null, official,
+      td_id: r.td_id, lane: r.lane, order: r.start_order, relay: r.relay, ran: r.relay ? ran : null, official,
+      leg: r.relay ? r.leg : null, reserve: r.relay && r.reserve,
       place: show ? r.place : null, mark, status: show ? r.status : null,
       qualified: show && (r.qualified === 'Q' || r.qualified === 'q') ? r.qualified : null,
     });

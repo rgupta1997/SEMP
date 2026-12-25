@@ -23,6 +23,7 @@ import { RoundRobinGrid } from '../RoundRobinGrid';
 import { LiveDot, TeamAvatar, ViewTabs } from '../../features/schedule/ScheduleParts';
 import { SportFilterButton, SportFilterPanel } from '../../features/personal/SportFilter';
 import { AthleticsInlineResults, AthleticsResultsModal, athleticsResultsPath } from '../../features/athletics/AthleticsResultsModal';
+import { withoutDraftRaces } from '../../features/athletics/draftRaces';
 
 // A flattened fixture from GET /championships/:id/fixtures.
 interface TeamRef {
@@ -155,7 +156,8 @@ export function ChampionshipFixtures({ championshipId, mode, apiBase, tally }: {
     return () => window.clearInterval(t);
   }, [backTo.tally, backTo.title, tally?.signedIn]);
   const { data: titleTally } = useApi<TitleTallyResponse>(tally?.signedIn ? titleTallyPath(tally.championshipId) : null);
-  const { data: all = [], isLoading } = useApi<FixtureRow[]>(`${base}/fixtures`);
+  const { data: rawAll = [], isLoading } = useApi<FixtureRow[]>(`${base}/fixtures`);
+  const all = useMemo(() => withoutDraftRaces(rawAll), [rawAll]);
   const [sports, setSports] = useState<string[]>([]);
   const [sportsOpen, setSportsOpen] = useState(false);
   // Status filter ('' = all), from the tabs.
