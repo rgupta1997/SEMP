@@ -115,6 +115,13 @@ function RaceResults({ heat, final, event, entryById, mark, windShown }: {
                     {e?.name ?? 'Unknown'}{e?.bib ? <span className="ml-1.5 font-mono text-xs font-normal text-slate-400">{e.bib}</span> : null}
                   </span>
                   <span className="block truncate text-xs text-slate-500 dark:text-slate-400">{e?.org_name}</span>
+                  {!!s.legs?.length && (
+                    <span className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-slate-600 dark:text-slate-300">
+                      {s.legs.map((l) => (
+                        <span key={l.leg_no} className="whitespace-nowrap"><span className="mr-1 font-mono text-[11px] font-bold text-slate-400">{l.leg_no}</span>{l.name}</span>
+                      ))}
+                    </span>
+                  )}
                 </span>
                 <span className="flex shrink-0 items-center gap-1.5 font-mono text-sm font-bold text-slate-800 dark:text-slate-100">
                   {!s.status && s.mark != null && event.group === 'track' && <Timer size={14} className="text-slate-400" aria-hidden />}

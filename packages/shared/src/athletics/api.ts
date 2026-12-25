@@ -56,6 +56,8 @@ export interface AthleticsSlotView {
   mark_wind: number | null;
   /** Field events, once official: every attempt in order (marks, fouls, passes, or tries at each height). */
   attempts: Array<{ seq: number; outcome: string; cm: number | null; height_cm: number | null; wind_tenths: number | null }>;
+  /** Relays, once official: who ran each leg. */
+  legs?: Array<{ leg_no: number; name: string }>;
   /** Later rounds: this athlete's official result in the round before, which seeded this one. */
   prev: { mark: number | null; qualified: 'Q' | 'q' | null } | null;
 }
@@ -106,4 +108,17 @@ export interface AthleticsDrawView {
   /** This event's own settings (missing keys: same as all events), and the keys that apply to it. */
   event_settings: { own: AthleticsEventOwnSettings; keys: AthleticsEventSettingKey[]; championship: Pick<AthleticsSettings, AthleticsEventSettingKey> };
   suggested: SuggestedRound[];
+}
+
+/** One race in an athlete's own match lists (My matches, My Game). */
+export interface MyRace {
+  td_id: string;
+  /** "Lane 4" or "Order 3", null before the start list has one. */
+  lane: number | null; order: number | null;
+  relay: boolean;
+  /** Relays: whether this person ran a leg; null for individual events. */
+  ran: boolean | null;
+  official: boolean;
+  /** Filled once official, and only for someone who took part (a relay reserve gets none). */
+  place: number | null; mark: string | null; status: string | null; qualified: 'Q' | 'q' | null;
 }

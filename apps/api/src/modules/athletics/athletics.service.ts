@@ -118,7 +118,7 @@ type SlotRow = { round_id: string; heat_id: string; heat_no: number; fixture_id:
 /** Everything the organiser screen shows. Flat queries in parallel: this is read on every change. */
 export async function drawView(prisma: Prisma, ctx: DrawContext): Promise<AthleticsDrawView> {
   const relay = ctx.event?.scoringType === 'TIME_ASC_TEAM';
-  const [settingsRow, entryRows, roundRows, slotRows, wanted, attemptRows] = await Promise.all([
+  const [settingsRow, entryRows, roundRows, slotRows, wanted, attemptRows, legRows] = await Promise.all([
     prisma.athletics_settings.findUnique({ where: { championship_id: ctx.championshipId }, select: { config: true } }),
     prisma.$queryRaw<EntryRow[]>`
       select e.id, e.user_id, e.team_entry_id, e.seed_value, e.bib, e.status, u.name as user_name, tm.name as team_name, o.name as org_name
@@ -151,7 +151,20 @@ export async function drawView(prisma: Prisma, ctx: DrawContext): Promise<Athlet
         join fixtures f on f.id = h.fixture_id and f.scorecard_status = 'locked'
        where ar.tournament_discipline_id = ${ctx.id}::uuid
        order by a.seq` : Promise.resolve([]),
+    // Who ran each leg of an official relay, for the results sheet.
+    relay ? prisma.$queryRaw<Array<{ result_id: string; leg_no: number; name: string }>>`
+      select l.result_id, l.leg_no, u.name
+        from athletics_relay_legs l
+        join users u on u.id = l.user_id
+        join athletics_results r on r.id = l.result_id
+        join athletics_heats h on h.id = r.heat_id
+        join athletics_rounds ar on ar.id = h.round_id
+        join fixtures f on f.id = h.fixture_id and f.scorecard_status = 'locked'
+       where ar.tournament_discipline_id = ${ctx.id}::uuid
+       order by l.leg_no` : Promise.resolve([]),
   ]);
+  const legsBy = new Map<string, Array<{ leg_no: number; name: string }>>();
+  for (const l of legRows) (legsBy.get(l.result_id) ?? legsBy.set(l.result_id, []).get(l.result_id)!).push({ leg_no: l.leg_no, name: l.name });
   const attemptsBy = new Map<string, AthleticsDrawView['rounds'][number]['heats'][number]['slots'][number]['attempts']>();
   for (const a of attemptRows) (attemptsBy.get(a.result_id) ?? attemptsBy.set(a.result_id, []).get(a.result_id)!).push({ seq: a.seq, outcome: a.outcome, cm: a.cm, height_cm: a.height_cm, wind_tenths: a.wind_tenths });
   const champSettings = readAthleticsSettings(settingsRow?.config);
@@ -193,6 +206,7 @@ export async function drawView(prisma: Prisma, ctx: DrawContext): Promise<Athlet
       mark: official ? row.value : null,
       mark_wind: official ? row.mark_wind : null,
       attempts: official ? attemptsBy.get(row.result_id) ?? [] : [],
+      ...(relay && official ? { legs: legsBy.get(row.result_id) ?? [] } : {}),
       prev: officialBy.get(`${(seqOf.get(row.round_id) ?? 1) - 1}|${row.entry_id}`) ?? null,
     });
   }
