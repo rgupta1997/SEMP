@@ -73,6 +73,7 @@ import { DesignShowcase } from './pages/DesignShowcase';
 import { NotificationsPage } from './pages/NotificationsPage';
 import { PlatformResource } from './pages/platform/PlatformResource';
 import { PlatformOverview } from './pages/platform/PlatformOverview';
+import { GrowthDashboardPage } from './pages/platform/GrowthDashboardPage';
 import { PlatformUsersPage } from './pages/platform/PlatformUsersPage';
 import { PlatformInstitutionsPage } from './pages/platform/PlatformInstitutionsPage';
 import { PlatformDemoRequestsPage } from './pages/platform/PlatformDemoRequestsPage';
@@ -163,6 +164,7 @@ function AuthenticatedRoutes() {
 
         {/* Platform (system admin only) */}
         <Route path="/platform/overview" element={<RequireRole roles={SYSTEM}><PlatformOverview /></RequireRole>} />
+        <Route path="/platform/growth" element={<RequireRole roles={SYSTEM}><GrowthDashboardPage /></RequireRole>} />
         <Route path="/platform/users" element={<RequireRole roles={SYSTEM}><PlatformUsersPage /></RequireRole>} />
         <Route path="/platform/demo-requests" element={<RequireRole roles={SYSTEM}><PlatformDemoRequestsPage /></RequireRole>} />
         <Route path="/platform/feedback" element={<RequireRole roles={SYSTEM}><PlatformFeedbackPage /></RequireRole>} />

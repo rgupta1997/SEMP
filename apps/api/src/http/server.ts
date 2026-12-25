@@ -15,6 +15,7 @@ import { makeCrudRouter } from './crud.js';
 import { asyncHandler, makeErrorHandler } from './middleware/error.js';
 import { parsePaging } from './paging.js';
 import { parseAuth, requireAuth, requireSuperAdmin } from './middleware/auth.js';
+import { trackUserActivity } from './middleware/activity.js';
 import { makeGuards } from './middleware/permissions.js';
 import { makeEntitlementGuards } from './middleware/entitlements.js';
 import { makeOrgUnitsRouter } from '../modules/iam/org-units.routes.js';
@@ -44,6 +45,7 @@ import { makeMatrixImportRouter } from '../modules/import/matrix-import.routes.j
 import { makePublicRouter } from '../modules/public/public.routes.js';
 import { makeVenuesRouter, makeVenueGroundsRouter } from '../modules/venues/venues.routes.js';
 import { makeProfileRouter } from '../modules/records/profile.routes.js';
+import { makeGeoRouter } from '../modules/geo/geo.routes.js';
 import { makeRecordsRouter } from '../modules/records/records.routes.js';
 import { makeClaimsRouter } from '../modules/records/claims.routes.js';
 import { makeCertificatesRouter } from '../modules/certificates/certificates.routes.js';
@@ -62,6 +64,7 @@ import { makeEventSetupRouter } from '../modules/event-setup/event-setup.routes.
 import { makeAwardTypesAdminRouter } from '../modules/awards/award-types.admin.routes.js';
 import { makeChampionshipAwardsRouter } from '../modules/awards/championship-awards.routes.js';
 import { makePlatformSettingsRouter } from '../modules/platform/platform-settings.routes.js';
+import { makeGrowthRouter } from '../modules/platform/growth.routes.js';
 import { makeEventPhotosRouter } from '../modules/event-photos/event-photos.routes.js';
 import { blockDrawWritesToArchived, blockFixtureWritesToArchived, blockWritesToArchived } from '../modules/championships/championship-archive.service.js';
 import { blockOrgWritesWhenArchived, blockTeamWritesWhenArchived } from '../modules/iam/organization-archive.service.js';
@@ -162,6 +165,8 @@ export function buildApp(prisma: Prisma) {
 
   // Everything below requires authentication.
   api.use(requireAuth);
+  // Daily activity for the growth dashboard's "Active users".
+  api.use(trackUserActivity(prisma));
 
   const guards = makeGuards(prisma);
 
@@ -176,6 +181,8 @@ export function buildApp(prisma: Prisma) {
 
   // ----- Platform switches (plan enforcement) - super-admin only, guards inside -----
   api.use('/platform/settings', makePlatformSettingsRouter(prisma));
+  // ----- EOS growth dashboard (monthly figures, targets, milestones) - super-admin only, guard inside -----
+  api.use('/platform/growth', makeGrowthRouter(prisma));
   // ----- Plans, prices, features, add-ons, coupons; set any org/user/event's plan - super-admin only -----
   api.use('/platform/billing', makePlansAdminRouter(prisma));
 
@@ -303,6 +310,8 @@ export function buildApp(prisma: Prisma) {
   api.use('/championships', makeEventPlayersRouter(prisma));
   // Matrix import (sections × sport/discipline) - builds the whole setup from a sheet.
   api.use('/championships', makeMatrixImportRouter(prisma));
+  // City search for the city pickers (geo_cities, loaded from GeoNames).
+  api.use('/geo', makeGeoRouter(prisma));
   api.use('/venues', makeVenuesRouter(prisma));
   api.use('/venue-grounds', makeVenueGroundsRouter(prisma));
   api.use('/tournaments', makeCrudRouter(prisma.tournaments, {

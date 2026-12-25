@@ -4,7 +4,7 @@ import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   BadgeCheck, Compass, FileSpreadsheet, Flag, FlaskConical, Landmark, Layers, LayoutGrid, LayoutList, Lock,
   Award, Mail, Medal, MessageSquare, Moon, Plus, Send, Sun, Trophy, Upload, User, Users, X, CreditCard, Tags,
-  Zap,
+  TrendingUp, Zap,
 } from 'lucide-react';
 import { ROLE_LABELS, useAuth, type AppRole } from '../lib/auth';
 import { BRAND } from '../lib/brand';
@@ -57,6 +57,7 @@ function navFor(role: AppRole): NavGroup[] {
       ],
     }, {
       group: 'Platform', items: [
+        { to: '/platform/growth', label: 'EOS Growth', icon: <TrendingUp size={16} /> },
         { to: '/platform/users', label: 'All Users', icon: <Users size={16} /> },
         { to: '/platform/import-setup', label: 'Import Setup', icon: <Upload size={16} /> },
         { to: '/platform/event-setup', label: 'Event Setup', icon: <FileSpreadsheet size={16} /> },

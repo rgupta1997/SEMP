@@ -1,20 +1,28 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { ORG_SEGMENT, ORG_SEGMENT_LABELS, type OrgSegment } from '@semp/shared';
 import { suggestShort } from '../lib/format';
 import { useQueryClient } from '@tanstack/react-query';
 import { BRAND } from '../lib/brand';
-import { AlertCircle, Check, Globe, Landmark, MapPin } from 'lucide-react';
-import { Button, Field, Input, Modal, Toggle, cn } from './ui';
+import { AlertCircle, Check, Landmark, MapPin } from 'lucide-react';
+import { CityPicker, cityValueLabel, cityValueOf, type CityValue } from './CityPicker';
+import { Button, Field, FieldError, Input, Modal, Toggle, cn } from './ui';
 import { TeamAvatar } from '../features/schedule/ScheduleParts';
 import { PERSONAL_NAVY, PILL_BRAND, PILL_TEAL } from '../features/personal/styles';
 import { CredentialsPanel, PhoneLookupNotice, useUserLookup, type Credentials } from './userProvisioning';
 import { MODAL_LABEL, ModalFooter, ModalPreview } from '../features/organization/ModalParts';
 
+
+type FormField = 'name' | 'city' | 'segment' | 'pocName' | 'pocEmail';
+const INVALID = 'border-rose-400 dark:border-rose-500/70';
 export interface InstitutionFormBody {
   name: string;
   short_name?: string;
   code?: string;
   city?: string;
+  /** The picked city; the server fills city and country from it. */
+  city_id?: number | null;
   country?: string;
+  segment?: OrgSegment;
   logo_url?: string;
   status?: boolean;
   owner?: { user_id?: string; name?: string; email?: string; phone?: string; password?: string };
@@ -50,14 +58,29 @@ export function InstitutionFormModal({ mode = 'create', initial, onClose, onSubm
   const [name, setName] = useState(initial?.name ?? '');
   const [shortName, setShortName] = useState(initial?.short_name ?? '');
   const [code, setCode] = useState(initial?.code ?? '');
-  const [city, setCity] = useState(initial?.city ?? '');
-  const [country, setCountry] = useState(initial?.country ?? 'India');
+  // Picked from the city list; the country comes with it.
+  const [city, setCity] = useState<CityValue | null>(cityValueOf(initial?.city, initial?.city_id));
+  const country = city?.country ?? initial?.country ?? 'India';
+  const place = city ? cityValueLabel(city) : '';
+  // Asked on create; an existing org opens with its saved type.
+  const [segment, setSegment] = useState<OrgSegment | null>(initial?.segment ?? null);
   const [withPoc, setWithPoc] = useState(false);
   const [pocName, setPocName] = useState('');
   const [pocEmail, setPocEmail] = useState('');
   const [pocPhone, setPocPhone] = useState('');
   const [pocPassword, setPocPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
+  // Each field's error shows under that field; `error` is left for server errors.
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<FormField, string>>>({});
+  const formRef = useRef<HTMLDivElement>(null);
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { if (error) errorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }, [error]);
+  const clearFieldError = (f: FormField) => setFieldErrors((e) => (e[f] ? { ...e, [f]: undefined } : e));
+  const fail = (errs: Partial<Record<FormField, string>>) => {
+    setFieldErrors(errs);
+    // Bring the first bad field into view after the errors render.
+    requestAnimationFrame(() => formRef.current?.querySelector('[data-invalid="true"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+  };
   const [busy, setBusy] = useState(false);
   // The suggestion follows the name until somebody types their own - see
   // `suggestShort`. Existing institutions open with their stored value and are
@@ -68,13 +91,21 @@ export function InstitutionFormModal({ mode = 'create', initial, onClose, onSubm
 
   const submit = async () => {
     setError(null);
-    if (!name.trim()) { setError('Organization name is required'); return; }
+    const errs: Partial<Record<FormField, string>> = {};
+    if (!name.trim()) errs.name = 'Organization name is required';
     // City plus name is the uniqueness key the server checks on CREATE (two orgs of
     // the same name in different cities are fine; the same city is what makes it a
     // duplicate). Only enforced there - an existing organization predating this
     // rule can still have its other fields edited without being forced to backfill
     // a city first.
-    if (!isEdit && !city.trim()) { setError('City is required'); return; }
+    if (!isEdit && !city) errs.city = 'City is required: search for it and pick it from the list';
+    if (!segment) errs.segment = 'Pick what type of organization it is';
+    if (!isEdit && withPoc && !found) {
+      if (!pocName.trim()) errs.pocName = 'Point-of-contact name is required';
+      if (!pocEmail.trim()) errs.pocEmail = 'Point-of-contact email is required';
+    }
+    if (Object.keys(errs).length || !segment) { fail(errs); return; }
+    setFieldErrors({});
     // Not something a person has to consciously fill in - it follows the name via
     // suggestShort() unless they typed their own - so a blank value falls back to a
     // fresh suggestion here rather than blocking Save. The server keeps the real
@@ -84,14 +115,14 @@ export function InstitutionFormModal({ mode = 'create', initial, onClose, onSubm
       name: name.trim(),
       short_name: resolvedShortName.trim().toUpperCase(),
       code: code.trim() || undefined,
-      city: city.trim() || undefined,
-      country: country.trim() || 'India',
+      ...(city?.id ? { city: city.name, city_id: city.id } : {}),
+      country,
+      segment,
     };
     if (!isEdit && withPoc) {
       if (found) {
         body.owner = { user_id: found.id, phone: pocPhone.trim() || undefined };
       } else {
-        if (!pocName.trim() || !pocEmail.trim()) { setError('Point-of-contact name and email are required'); return; }
         body.owner = {
           name: pocName.trim(),
           email: pocEmail.trim(),
@@ -157,27 +188,46 @@ export function InstitutionFormModal({ mode = 'create', initial, onClose, onSubm
         </div>
       )}
     >
-      <div className="space-y-4">
+      <div ref={formRef} className="space-y-4">
         {/* How it will show on standings, certificates and phone screens, as it is typed. */}
         {!teal ? (
           <ModalPreview badge={previewShort} title={name.trim() || 'Your organization'}
-            sub={<span className="inline-flex items-center gap-1"><MapPin size={11} aria-hidden />{[city.trim(), country.trim()].filter(Boolean).join(', ') || 'City, Country'}</span>} />
+            sub={<span className="inline-flex items-center gap-1"><MapPin size={11} aria-hidden />{place || 'City'}</span>} />
         ) : (
         <div className="flex items-center gap-3 rounded-2xl bg-slate-50 px-3 py-3 dark:bg-slate-800/50">
           <TeamAvatar name={name || 'Organization'} short={previewShort} />
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm font-black text-slate-900 dark:text-slate-100">{name.trim() || 'Your organization'}</span>
-            <span className="flex items-center gap-1 truncate text-xs text-slate-500 dark:text-slate-400"><MapPin size={12} aria-hidden />{[city.trim(), country.trim()].filter(Boolean).join(', ') || 'City, Country'}</span>
+            <span className="flex items-center gap-1 truncate text-xs text-slate-500 dark:text-slate-400"><MapPin size={12} aria-hidden />{place || 'City'}</span>
           </span>
           <span className="shrink-0 text-[10px] font-black uppercase tracking-[0.14em] text-slate-400">Preview</span>
         </div>
         )}
 
-        <label className="block">
+        <label className="block" data-invalid={!!fieldErrors.name}>
           <span className={LABEL}>Name</span>
-          <input value={name} placeholder="e.g. Veermata Jijabai Technological Institute" className={FIELD}
-            onChange={(e) => { setName(e.target.value); if (!shortTouched) setShortName(suggestShort(e.target.value)); }} />
+          <input value={name} placeholder="e.g. Veermata Jijabai Technological Institute" aria-invalid={!!fieldErrors.name} className={cn(FIELD, fieldErrors.name && INVALID)}
+            onChange={(e) => { setName(e.target.value); clearFieldError('name'); if (!shortTouched) setShortName(suggestShort(e.target.value)); }} />
+          <FieldError>{fieldErrors.name}</FieldError>
         </label>
+
+        <div role="radiogroup" aria-label="Type of organization" aria-invalid={!!fieldErrors.segment} data-invalid={!!fieldErrors.segment}>
+          <span className={LABEL}>Type *</span>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" data-qa="org-segment">
+            {ORG_SEGMENT.map((s) => (
+              <button key={s} type="button" role="radio" aria-checked={segment === s} onClick={() => { setSegment(s); clearFieldError('segment'); }}
+                className={cn('rounded-xl border px-3 py-2 text-[13px] font-semibold transition',
+                  segment === s
+                    ? (teal ? 'border-[var(--accent-deep)] bg-[var(--accent)]/15 text-slate-900 dark:text-white' : 'border-brand-500 bg-brand-50 text-brand-800 dark:bg-brand-500/15 dark:text-brand-200')
+                    : fieldErrors.segment
+                      ? 'border-rose-400 text-slate-600 dark:border-rose-500/70 dark:text-slate-300'
+                      : 'border-slate-200 text-slate-600 hover:border-slate-300 dark:border-slate-700 dark:text-slate-300')}>
+                {ORG_SEGMENT_LABELS[s]}
+              </button>
+            ))}
+          </div>
+          <FieldError>{fieldErrors.segment}</FieldError>
+        </div>
 
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="block">
@@ -189,20 +239,13 @@ export function InstitutionFormModal({ mode = 'create', initial, onClose, onSubm
           {SHOW_CODE_FIELD && (
             <label className="block"><span className={LABEL}>Code</span><input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Optional" className={FIELD} /></label>
           )}
-          <label className="block">
+          <div className="sm:col-span-2" data-invalid={!!fieldErrors.city}>
             <span className={LABEL}>City{isEdit ? '' : ' *'}</span>
-            <span className="relative block">
-              <MapPin size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden />
-              <input value={city} onChange={(e) => setCity(e.target.value)} placeholder="e.g. Mumbai" className={cn(FIELD, 'pl-9')} />
-            </span>
-          </label>
-          <label className="block">
-            <span className={LABEL}>Country</span>
-            <span className="relative block">
-              <Globe size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" aria-hidden />
-              <input value={country} onChange={(e) => setCountry(e.target.value)} className={cn(FIELD, 'pl-9')} />
-            </span>
-          </label>
+            <CityPicker value={city} onChange={(v) => { setCity(v); clearFieldError('city'); }} clearable={false} placeholder="Search for your city, e.g. Mumbai" qa="org-city" />
+            {fieldErrors.city
+              ? <FieldError>{fieldErrors.city}</FieldError>
+              : <span className="mt-1 block text-[11.5px] text-slate-500 dark:text-slate-400">The state and country come with the city.</span>}
+          </div>
         </div>
 
         {!isEdit && SHOW_POC_ASSIGNMENT && (
@@ -225,8 +268,8 @@ export function InstitutionFormModal({ mode = 'create', initial, onClose, onSubm
                 <PhoneLookupNotice phone={pocPhone} />
                 {!found && (
                   <div className="grid gap-x-4 pt-2 sm:grid-cols-2">
-                    <Field label="POC name"><Input value={pocName} onChange={(e) => setPocName(e.target.value)} /></Field>
-                    <Field label="POC email"><Input type="email" value={pocEmail} onChange={(e) => setPocEmail(e.target.value)} /></Field>
+                    <div data-invalid={!!fieldErrors.pocName}><Field label="POC name" error={fieldErrors.pocName}><Input value={pocName} aria-invalid={!!fieldErrors.pocName} onChange={(e) => { setPocName(e.target.value); clearFieldError('pocName'); }} /></Field></div>
+                    <div data-invalid={!!fieldErrors.pocEmail}><Field label="POC email" error={fieldErrors.pocEmail}><Input type="email" value={pocEmail} aria-invalid={!!fieldErrors.pocEmail} onChange={(e) => { setPocEmail(e.target.value); clearFieldError('pocEmail'); }} /></Field></div>
                     <Field label="Password" hint="Blank = a temporary one to share.">
                       <div className="flex gap-2">
                         <Input value={pocPassword} onChange={(e) => setPocPassword(e.target.value)} placeholder="Optional" />
@@ -240,7 +283,7 @@ export function InstitutionFormModal({ mode = 'create', initial, onClose, onSubm
           </div>
         )}
 
-        {error && <p className="flex items-start gap-2 rounded-xl bg-rose-50 px-3 py-2.5 text-sm text-rose-700 dark:bg-rose-500/10 dark:text-rose-300"><AlertCircle size={16} className="mt-0.5 shrink-0" aria-hidden />{error}</p>}
+        {error && <p ref={errorRef} role="alert" className="flex items-start gap-2 rounded-xl bg-rose-50 px-3 py-2.5 text-sm text-rose-700 dark:bg-rose-500/10 dark:text-rose-300"><AlertCircle size={16} className="mt-0.5 shrink-0" aria-hidden />{error}</p>}
       </div>
     </Modal>
   );

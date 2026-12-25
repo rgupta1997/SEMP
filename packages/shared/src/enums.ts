@@ -147,6 +147,13 @@ export type OrganizationMemberRole = (typeof ORGANIZATION_MEMBER_ROLE)[number];
 export const ORG_KIND = ['community', 'institution', 'personal'] as const;
 export type OrgKind = (typeof ORG_KIND)[number];
 
+// What kind of body an organisation is, for the growth dashboard's segment mix.
+export const ORG_SEGMENT = ['college', 'corporate', 'school', 'other'] as const;
+export type OrgSegment = (typeof ORG_SEGMENT)[number];
+export const ORG_SEGMENT_LABELS: Record<OrgSegment, string> = {
+  college: 'College or university', corporate: 'Corporate', school: 'School', other: 'Organiser or other',
+};
+
 // ---------- Auth tokens ----------
 // What a single-use token authorises. 'otp' = a 6-digit sign-in code; the other two
 // are placeholders for the flows that need real email delivery (module 02).
@@ -447,6 +454,9 @@ export const EVENT_UNIT_LABEL: Record<EventUnit, string> = {
 export const CHAMPIONSHIP_STATUS_TRANSITIONS: Record<ChampionshipStatus, ChampionshipStatus[]> = Object.fromEntries(
   CHAMPIONSHIP_STATUS.map((from) => [from, CHAMPIONSHIP_STATUS.filter((to) => to !== from)]),
 ) as Record<ChampionshipStatus, ChampionshipStatus[]>;
+
+/** Statuses in which matches cannot be scored (the fixtures routes refuse them). */
+export const SCORING_CLOSED_STATUSES: readonly ChampionshipStatus[] = ['draft', 'registration_open'];
 
 /** Moving an event to an earlier stage, e.g. Completed back to Ongoing. */
 export const isStatusRollback = (from: ChampionshipStatus, to: ChampionshipStatus): boolean =>

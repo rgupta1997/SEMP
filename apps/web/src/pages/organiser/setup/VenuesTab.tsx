@@ -8,6 +8,7 @@ import { Badge, cn, confirmDialog, EmptyState, Input, Modal, PILL_PICK, Spinner,
 import { PickList } from '../../../components/PickList';
 import { titleCase } from '../../../lib/format';
 import { MODAL_BTN_DELETE, MODAL_BTN_GHOST, MODAL_BTN_ICON, MODAL_BTN_PRIMARY, MODAL_FIELD, MODAL_HINT, MODAL_LABEL, MODAL_TEXTAREA } from '../../../features/organization/ModalParts';
+import { CityPicker, cityValueOf, type CityValue } from '../../../components/CityPicker';
 
 // Venues for a championship - name + address + city - and the grounds / courts
 // inside each. A fixture stores only its ground (the venue is the grouping the
@@ -216,7 +217,7 @@ function VenueModal({ eventId, path, venue, onClose }: { eventId: string; path: 
   const [editing, setEditing] = useState(isNew);
   const [name, setName] = useState(venue?.name ?? '');
   const [address, setAddress] = useState(venue?.address ?? '');
-  const [city, setCity] = useState(venue?.city ?? '');
+  const [city, setCity] = useState<CityValue | null>(cityValueOf(venue?.city, venue?.city_id));
   const [error, setError] = useState<string | null>(null);
   const { data: allGrounds = [] } = useApi<any[]>(groundsPath(eventId));
   const grounds = current ? allGrounds.filter((g) => g.venue_id === current.id) : [];
@@ -232,7 +233,9 @@ function VenueModal({ eventId, path, venue, onClose }: { eventId: string; path: 
   const save = () => {
     setError(null);
     if (!name.trim()) { setError('Venue name is required'); return; }
-    const body = { name: name.trim(), address: address.trim() || undefined, city: city.trim() || undefined };
+    // A picked city sends its id (the server names it); an old typed one is left as it is; cleared sends none.
+    const cityPart = city?.id ? { city: city.name, city_id: city.id } : !city && current?.city ? { city: '', city_id: null } : {};
+    const body = { name: name.trim(), address: address.trim() || undefined, ...cityPart };
     const opts = { onError: (e: any) => setError(e.message) };
     if (current) update.mutate(body, opts);
     else create.mutate({ championship_id: eventId, ...body }, opts);
@@ -284,7 +287,7 @@ function VenueModal({ eventId, path, venue, onClose }: { eventId: string; path: 
           <div className="mb-4 space-y-3">
             <label className="block"><span className={MODAL_LABEL}>Venue name</span><Input className={MODAL_FIELD} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Main Sports Complex" /></label>
             <label className="block"><span className={MODAL_LABEL}>Address</span><Input className={MODAL_FIELD} value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Optional" /></label>
-            <label className="block"><span className={MODAL_LABEL}>City</span><Input className={MODAL_FIELD} value={city} onChange={(e) => setCity(e.target.value)} placeholder="Optional" /></label>
+            <div><span className={MODAL_LABEL}>City</span><CityPicker value={city} onChange={setCity} placeholder="Search for a city (optional)" qa="venue-city" /></div>
           </div>
           {isNew && <p className="mb-4 text-xs text-slate-400 dark:text-slate-500">Saving takes you straight to adding its grounds / courts.</p>}
           {error && <p className="mb-2 text-sm text-rose-600 dark:text-rose-400">{error}</p>}

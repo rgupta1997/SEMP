@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { Bookmark, Check } from 'lucide-react';
+import { Bookmark, Check, ChevronDown } from 'lucide-react';
 import type { TemplateShape } from '@semp/shared';
 import { api } from '../../lib/api';
 import { useApi } from '../../lib/hooks';
 import { useAuth } from '../../lib/auth';
-import { Button, Field, Input, Select, Textarea, toast } from '../../components/ui';
+import { cn, toast } from '../../components/ui';
+import { QnaInput } from './create/WizardParts';
 
 // "Keep this setup as a template."
 //
@@ -12,11 +13,14 @@ import { Button, Field, Input, Select, Textarea, toast } from '../../components/
 // deliberate: nobody wants to describe their championship twice, and a shape captured
 // from something that actually ran is more trustworthy than one typed into a form.
 //
-// Shown once the setup exists, so what is being kept can be listed before it is named.
+// One card that opens and closes from its own header, so it never reads as a box in a box.
+
+const LABEL = 'mb-1.5 block text-[12px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400';
 
 export function SaveAsTemplate({ eventId, championshipName }: { eventId: string; championshipName?: string }) {
   const { ctx } = useAuth();
   const { data: shape } = useApi<TemplateShape>(`/championships/${eventId}/template-shape`);
+  const [open, setOpen] = useState(false);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [orgId, setOrgId] = useState('');
@@ -31,15 +35,6 @@ export function SaveAsTemplate({ eventId, championshipName }: { eventId: string;
 
   if (draws.length === 0) return null;
 
-  if (saved) {
-    return (
-      <div className="flex items-center gap-2 rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-800 dark:bg-emerald-500/10 dark:text-emerald-200">
-        <Check size={16} />
-        Saved as <b>{saved}</b> - it will be waiting on the first step next time you create a championship.
-      </div>
-    );
-  }
-
   const save = async () => {
     if (name.trim().length < 2) { toast.error('Give the template a name'); return; }
     setBusy(true);
@@ -50,6 +45,7 @@ export function SaveAsTemplate({ eventId, championshipName }: { eventId: string;
         organization_id: orgId || null,
       });
       setSaved(res.name);
+      setOpen(false);
       toast.success('Template saved', 'You can start from it next time.');
     } catch (e: any) {
       toast.error(e.message ?? 'Could not save the template');
@@ -57,51 +53,76 @@ export function SaveAsTemplate({ eventId, championshipName }: { eventId: string;
   };
 
   return (
-    <div className="rounded-xl border border-slate-200 p-4 dark:border-slate-800">
-      <div className="flex items-start gap-3">
-        <span className="rounded-lg bg-brand-50 p-2 text-brand-600 dark:bg-brand-500/15 dark:text-brand-300">
-          <Bookmark size={16} />
+    <section className="overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-900" data-qa="save-template">
+      <button type="button" onClick={() => !saved && setOpen((v) => !v)} aria-expanded={open} disabled={!!saved}
+        className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition hover:bg-slate-50 disabled:cursor-default disabled:hover:bg-transparent dark:hover:bg-slate-800/40">
+        <span className={cn('grid h-10 w-10 shrink-0 place-items-center rounded-lg', saved ? 'bg-emerald-50 text-emerald-600 dark:bg-emerald-500/15' : 'bg-brand-50 text-brand-600 dark:bg-brand-500/15 dark:text-brand-300')} aria-hidden>
+          {saved ? <Check size={18} strokeWidth={2.5} /> : <Bookmark size={18} />}
         </span>
-        <div className="min-w-0 flex-1">
-          <h4 className="font-semibold text-slate-900 dark:text-slate-100">Run this again next year?</h4>
-          <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">
-            We have captured the shape of {championshipName ? <b>{championshipName}</b> : 'this championship'}. Give
-            it a name and it becomes one of your starting points.
-          </p>
+        <span className="min-w-0 flex-1">
+          <span className="block font-bold text-slate-900 dark:text-white">{saved ? `Saved as "${saved}"` : 'Save as a template'}</span>
+          <span className="block text-[13px] text-slate-500 dark:text-slate-400">
+            {saved ? 'It will be waiting in the ready-made setups next time.' : 'Running this again? Start your next event from this setup.'}
+          </span>
+        </span>
+        {!saved && (
+          <span className="inline-flex shrink-0 items-center gap-1 text-[13px] font-semibold text-brand-700 dark:text-brand-300">
+            <span className="hidden sm:inline">{open ? 'Close' : 'Optional'}</span>
+            <ChevronDown size={16} className={cn('transition', open && 'rotate-180')} aria-hidden />
+          </span>
+        )}
+      </button>
 
-          {/* What is being kept, before it is named - nobody should have to trust a
-              blank box with the setup they just spent an hour on. */}
-          <ul className="mt-3 flex flex-wrap gap-1.5">
-            {draws.map((d) => (
-              <li key={d.sport}
-                className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                {d.sport}{d.disciplines.length ? ` · ${d.disciplines.length}` : ''}
-              </li>
-            ))}
-          </ul>
-
-          <div className="mt-4 grid gap-x-4 sm:grid-cols-2">
-            <Field label="Template name">
-              <Input value={name} onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Our annual inter-batch meet" maxLength={80} />
-            </Field>
-            {orgs.length > 0 && (
-              <Field label="Who can use it" hint="An organisation's templates outlive whoever saved them.">
-                <Select value={orgId} onChange={(e) => setOrgId(e.target.value)}>
-                  <option value="">Only me</option>
-                  {orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-                </Select>
-              </Field>
-            )}
+      {open && !saved && (
+        <div className="space-y-4 border-t border-slate-100 px-4 py-4 dark:border-slate-800">
+          {/* What is being kept, before it is named. */}
+          <div>
+            <span className={LABEL}>What gets kept from {championshipName || 'this event'}</span>
+            <ul className="flex flex-wrap gap-1.5">
+              {draws.map((d) => (
+                <li key={d.sport} className="rounded-full bg-slate-100 px-2.5 py-1 text-[12px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                  {d.sport}{d.disciplines.length ? ` · ${d.disciplines.length} categor${d.disciplines.length === 1 ? 'y' : 'ies'}` : ''}
+                </li>
+              ))}
+            </ul>
           </div>
-          <Field label="Description" hint="Optional. Shown on the card when you pick it.">
-            <Textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)}
-              placeholder="Six sports over three days, scored on a medal tally." maxLength={280} />
-          </Field>
 
-          <Button onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save as template'}</Button>
+          <label className="block">
+            <span className={LABEL}>Template name</span>
+            <QnaInput icon={<Bookmark size={17} />} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Our annual inter-batch meet" maxLength={80} />
+          </label>
+
+          {orgs.length > 0 && (
+            <div>
+              <span className={LABEL}>Who can use it</span>
+              <div className="flex flex-wrap gap-1.5" role="radiogroup">
+                {[{ id: '', name: 'Only me' }, ...orgs].map((o) => (
+                  <button key={o.id || 'me'} type="button" role="radio" aria-checked={orgId === o.id} onClick={() => setOrgId(o.id)}
+                    className={cn('inline-flex items-center gap-1 rounded-full border px-3 py-1.5 text-[13px] font-semibold transition',
+                      orgId === o.id ? 'border-brand-600 bg-brand-600 text-white' : 'border-slate-200 bg-white text-slate-600 hover:border-brand-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300')}>
+                    {orgId === o.id && <Check size={12} strokeWidth={3} aria-hidden />}{o.name}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-1.5 text-[12px] text-slate-500 dark:text-slate-400">An organisation's templates stay with it, even if you leave.</p>
+            </div>
+          )}
+
+          <label className="block">
+            <span className={LABEL}>Description <span className="font-normal normal-case tracking-normal">(optional)</span></span>
+            <textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} maxLength={280}
+              placeholder="Six sports over three days, scored on a medal tally."
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-[15px] text-slate-900 transition placeholder:text-slate-400 focus:border-brand-500 focus:bg-white focus:outline-none focus:ring-4 focus:ring-brand-500/15 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:focus:bg-slate-900" />
+          </label>
+
+          <div className="flex justify-end">
+            <button type="button" onClick={save} disabled={busy}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-brand-700 disabled:cursor-not-allowed disabled:opacity-50">
+              <Bookmark size={15} aria-hidden />{busy ? 'Saving…' : 'Save template'}
+            </button>
+          </div>
         </div>
-      </div>
-    </div>
+      )}
+    </section>
   );
 }

@@ -17,6 +17,11 @@ export interface BoardMatchAward {
   award_name: string;
   recipient_name: string | null;
   team_award: boolean;
+  /** The winner's shirt number and squad in that match, when they have one. */
+  jersey_number?: number | null;
+  recipient_team_name?: string | null;
+  /** Their figures in that match, from its locked scorecard. Empty when there is no evidence. */
+  performance?: Array<{ value: string; label: string }>;
 }
 
 export interface AwardsBoardData { event: BoardEventAward[]; match: BoardMatchAward[] }

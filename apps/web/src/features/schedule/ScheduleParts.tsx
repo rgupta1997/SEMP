@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CalendarClock, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock, MapPin, Radio, UserRound } from 'lucide-react';
-import { WALKOVER_SHORT, formatPoints, isGroupBye, KNOCKOUT_ROUND, knockoutRoundSize, teamPresetsFor } from '@semp/shared';
+import { WALKOVER_SHORT, formatClock, formatPoints, isGroupBye, KNOCKOUT_ROUND, knockoutRoundSize, periodView, teamPresetsFor, type PeriodScore } from '@semp/shared';
 import { cn } from '../../components/ui';
+import { useApi } from '../../lib/hooks';
 
 // The Schedule page's presentation pieces: event pulse, live strip, sport chips, match cards.
 
@@ -61,7 +62,7 @@ export function roundName(round?: string | null): string {
   return n > 0 ? `Round of ${n}` : round;
 }
 
-function whenParts(iso?: string | null) {
+export function whenParts(iso?: string | null) {
   if (!iso) return null;
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return null;
@@ -654,11 +655,87 @@ export function MatchCard({ f, home, away, ground, official, canManage, actions,
           {footer}
         </div>
 
-        {/* Actions */}
+        {/* Actions; with none (viewers), the halves of a clock sport fill the space. */}
         <div className="flex items-center justify-end gap-1.5 border-t border-slate-100 pt-2 dark:border-slate-800 @min-[40rem]:h-full @min-[40rem]:border-l @min-[40rem]:border-t-0 @min-[40rem]:pl-4 @min-[40rem]:pt-0">
-          {actions}
+          {actions || (!eventTitle && <MatchPeriods f={f} />)}
         </div>
       </div>
+    </div>
+  );
+}
+
+/** How often a match list refetches while any match on it is live. */
+export const LIVE_LIST_REFRESH_MS = 30_000;
+/** How often a live card re-reads its own match, so a paused console clock stops here too. */
+export const LIVE_CLOCK_REFRESH_MS = 5_000;
+/** refetchInterval for a fixtures list: poll only while something is live. */
+export const refreshWhileLive = (q: { state: { data?: unknown } }) =>
+  Array.isArray(q.state.data) && q.state.data.some((f: any) => f?.status === 'live') ? LIVE_LIST_REFRESH_MS : false;
+
+/** Re-renders every second while `on`, so a running match clock ticks. */
+function useNow(on: boolean): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!on) return;
+    setNow(Date.now());
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [on]);
+  return now;
+}
+
+/** Halves sports on the card's right side: the live clock and half, or each half's score once played. */
+// Phone: one wrapping line, so the card stays short. Wide card: stacked in the side column.
+const PERIODS_WRAP = 'flex w-full flex-wrap items-baseline gap-x-3 gap-y-0.5 @min-[40rem]:block @min-[40rem]:max-w-[11rem]';
+
+// Digits sit shorter than capitals in this font, so a trailing number ("Extra time 1") is set larger.
+const bigDigits = (text: string | null) => {
+  const m = text?.match(/^(.*?)(\d+)$/);
+  return m ? <>{m[1]}<span className="text-[13px] leading-none" data-qa="period-no">{m[2]}</span></> : text;
+};
+
+export function MatchPeriods({ f }: { f: any }) {
+  const live = f.status === 'live';
+  // Only clock sports poll: the list's copy decides whether this card has halves at all.
+  const halves = live && !!periodView(f.live_state, Date.now());
+  const { data: fresh } = useApi<{ live_state: unknown }>(halves ? `/fixtures/${f.id}/live` : null, true, { refetchInterval: LIVE_CLOCK_REFRESH_MS });
+  const liveState = halves && fresh?.live_state && Object.keys(fresh.live_state as object).length ? fresh.live_state : f.live_state;
+  const first = periodView(liveState, Date.now());
+  const now = useNow(live && !!first?.clock.running);
+  if (!first || (!live && matchPhase(f) !== 'done')) return null;
+  const v = live ? periodView(liveState, now) ?? first : first;
+  const { clock } = v;
+  const scoreLine = (p: PeriodScore) => (
+    <div key={p.label} className="inline-flex items-baseline gap-1.5 text-[11px] @min-[40rem]:flex @min-[40rem]:justify-between @min-[40rem]:gap-3">
+      <span className="text-slate-500 dark:text-slate-400">{p.label}</span>
+      <span className="font-bold tabular-nums text-slate-700 dark:text-slate-200">{p.score[0]}–{p.score[1]}</span>
+    </div>
+  );
+
+  if (!live) {
+    if (!v.periods.length) return null;
+    return <div className={cn(PERIODS_WRAP, '@min-[40rem]:space-y-0.5')} data-qa="match-periods">{v.periods.map(scoreLine)}</div>;
+  }
+
+  // A half was whistled and the next one's clock has not started: the break, not the next half.
+  const between = !clock.started && v.periods.length > 0 && v.phase !== 'penalties';
+  const heading = between ? (v.periods.length === 1 ? 'Half time' : 'Break') : v.current;
+  const status = between ? `${v.current} next`
+    : !clock.started && v.phase !== 'penalties' ? 'Kick-off soon'
+      : clock.started && !clock.running ? 'Clock paused' : null;
+  return (
+    // Played halves first, then what is happening now.
+    <div className={cn(PERIODS_WRAP, '@min-[40rem]:space-y-1')} data-qa="match-periods">
+      {v.periods.map(scoreLine)}
+      <div className="inline-flex items-baseline gap-1.5 @min-[40rem]:flex @min-[40rem]:justify-between @min-[40rem]:gap-3">
+        <span className="text-[11px] font-bold uppercase tracking-wide text-rose-600 dark:text-rose-400">{bigDigits(heading)}</span>
+        {clock.started && v.phase !== 'penalties' && (
+          <span className="font-black tabular-nums text-rose-700 dark:text-rose-300" data-qa="match-clock">
+            {clock.overrun ? <>{formatClock(clock.fullMs)}<span className="ml-0.5 text-xs">+{formatClock(clock.stoppageMs)}</span></> : formatClock(clock.elapsedMs)}
+          </span>
+        )}
+      </div>
+      {status && <div className="text-[11px] text-slate-500 dark:text-slate-400">{status}</div>}
     </div>
   );
 }

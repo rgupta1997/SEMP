@@ -4,18 +4,19 @@ import { ArrowRight, Check, Compass, Lock, MapPin, Trophy } from 'lucide-react';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useAuth } from '../lib/auth';
 import { useWorkspace } from '../lib/useWorkspace';
-import { citiesLabel, citiesShort, hostCitiesFor, ORG_ARCHIVED_READ_ONLY_MESSAGE } from '@semp/shared';
+import { citiesLabel, citiesShort, hostCitiesFor, ORG_ARCHIVED_READ_ONLY_MESSAGE, ORG_SEGMENT, ORG_SEGMENT_LABELS, type OrgSegment } from '@semp/shared';
 import { api } from '../lib/api';
 import { useApi, useTableControls, fmtDateRange } from '../lib/hooks';
 import { usePageTitle } from '../lib/pageTitle';
 import { eventStatusLook } from '../lib/eventStatus';
-import { EmptyState, Input, MODAL_BTN_GHOST, MODAL_FIELD_PILL, Modal, PILL_PICK, PillPagination, SearchInput, cn, toast } from '../components/ui';
+import { EmptyState, FieldError, Input, MODAL_BTN_GHOST, MODAL_FIELD_PILL, Modal, PILL_PICK, PillPagination, SearchInput, cn, toast } from '../components/ui';
 import { MODAL_LABEL } from '../features/organization/ModalParts';
 import { PickList } from '../components/PickList';
 import { ViewTabs } from '../features/schedule/ScheduleParts';
 import { SportFilterButton, SportFilterPanel, useSportIcon, useSportOptions } from '../features/personal/SportFilter';
 import { PosterSkeleton } from '../features/personal/EventSkeletons';
 import { PERSONAL_NAVY, PILL_BRAND, PILL_TEAL } from '../features/personal/styles';
+import { CityPicker, type CityValue } from '../components/CityPicker';
 
 interface Championship {
   id: string; name: string; slug: string; status: string;
@@ -89,18 +90,29 @@ function ApplyModal({ championship, onClose }: { championship: Championship; onC
   const [mode, setMode] = useState<'pick' | 'create'>(myOrgs.length ? 'pick' : 'create');
   const [orgId, setOrgId] = useState(myOrgs[0]?.organization_id ?? '');
   const [newName, setNewName] = useState('');
-  const [newCity, setNewCity] = useState('');
+  const [newCity, setNewCity] = useState<CityValue | null>(null);
+  const [newSegment, setNewSegment] = useState<OrgSegment | ''>('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // New-org field errors show under their fields; `error` is for the rest.
+  const [nameError, setNameError] = useState<string | null>(null);
+  const [typeError, setTypeError] = useState<string | null>(null);
+  const [cityError, setCityError] = useState<string | null>(null);
 
   const submit = async () => {
     setError(null);
+    if (mode === 'create') {
+      const nameErr = newName.trim() ? null : 'Organization name is required';
+      const typeErr = newSegment ? null : 'Pick what type of organization it is';
+      const cityErr = newCity?.id ? null : 'City is required: search for it and pick it from the list';
+      setNameError(nameErr); setTypeError(typeErr); setCityError(cityErr);
+      if (nameErr || typeErr || cityErr) return;
+    }
     setBusy(true);
     try {
       let applyOrgId = orgId;
       if (mode === 'create') {
-        if (!newName.trim()) { setError('Organization name is required'); setBusy(false); return; }
-        const org: any = await api('POST', '/organizations', { name: newName.trim(), city: newCity || undefined });
+        const org: any = await api('POST', '/organizations', { name: newName.trim(), city: newCity!.name, city_id: newCity!.id, segment: newSegment });
         applyOrgId = org.id;
         await refresh(); // pick the new org up in context (so the user can manage it)
       }
@@ -146,8 +158,13 @@ function ApplyModal({ championship, onClose }: { championship: Championship; onC
       ) : (
         <>
           <div className="space-y-3">
-            <label className="block"><span className={MODAL_LABEL}>Organization name</span><Input className={MODAL_FIELD_PILL} value={newName} autoFocus onChange={(e) => setNewName(e.target.value)} placeholder="e.g. Rohit Sports Club" /></label>
-            <label className="block"><span className={MODAL_LABEL}>City (optional)</span><Input className={MODAL_FIELD_PILL} value={newCity} onChange={(e) => setNewCity(e.target.value)} placeholder="Mumbai" /></label>
+            <label className="block"><span className={MODAL_LABEL}>Organization name</span><Input className={cn(MODAL_FIELD_PILL, nameError && 'border-rose-400 dark:border-rose-500/70')} aria-invalid={!!nameError} value={newName} autoFocus onChange={(e) => { setNewName(e.target.value); setNameError(null); }} placeholder="e.g. Rohit Sports Club" /><FieldError>{nameError}</FieldError></label>
+            <div><span className={MODAL_LABEL}>Type</span>
+              <PickList value={newSegment} onChange={(v) => { setNewSegment(v as OrgSegment); setTypeError(null); }} ariaLabel="Type of organization" className={cn(PILL_PICK, typeError && 'border-rose-400 dark:border-rose-500/70')} placeholder="Pick a type"
+                options={ORG_SEGMENT.map((x) => ({ value: x, label: ORG_SEGMENT_LABELS[x] }))} />
+              <FieldError>{typeError}</FieldError></div>
+            <div><span className={MODAL_LABEL}>City</span><CityPicker value={newCity} onChange={(v) => { setNewCity(v); setCityError(null); }} placeholder="Search for your city" qa="discover-org-city" />
+              <FieldError>{cityError}</FieldError></div>
           </div>
         </>
       )}

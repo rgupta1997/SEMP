@@ -5,7 +5,7 @@ import type {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, Check, ChevronDown, ChevronLeft, ChevronRight, CircleDashed, Info, RefreshCw, Search, SlidersHorizontal, X } from 'lucide-react';
+import { AlertCircle, AlertTriangle, ArrowDown, ArrowUp, ArrowUpDown, Check, ChevronDown, ChevronLeft, ChevronRight, CircleDashed, Info, RefreshCw, Search, SlidersHorizontal, X } from 'lucide-react';
 import { titleCase } from '../lib/format';
 import { useDialog } from '../lib/useDialog';
 import { usePageTitle } from '../lib/pageTitle';
@@ -202,11 +202,18 @@ export function SearchableSelect({
 export const Textarea = ({ className = '', ...p }: TextareaHTMLAttributes<HTMLTextAreaElement>) =>
   <textarea className={cn(fieldBase, className)} {...p} />;
 
-export const Field = ({ label, hint, compact, children }: { label: string; hint?: string; compact?: boolean; children: ReactNode }) => (
+/** A field's own error, shown right under it. */
+export const FieldError = ({ children }: { children?: ReactNode }) => children ? (
+  <span role="alert" data-qa="field-error" className="mt-1.5 flex items-center gap-1.5 text-[12.5px] font-semibold text-rose-600 dark:text-rose-400">
+    <AlertCircle size={14} className="shrink-0" aria-hidden />{children}
+  </span>
+) : null;
+
+export const Field = ({ label, hint, error, compact, children }: { label: string; hint?: string; error?: string; compact?: boolean; children: ReactNode }) => (
   <label className={cn('block', compact ? 'mb-2.5' : 'mb-4')}>
     <span className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">{label}</span>
     {children}
-    {hint && <span className="block text-xs text-slate-400 dark:text-slate-500 mt-1">{hint}</span>}
+    {error ? <FieldError>{error}</FieldError> : hint && <span className="block text-xs text-slate-400 dark:text-slate-500 mt-1">{hint}</span>}
   </label>
 );
 
@@ -479,11 +486,8 @@ export function Modal({ title, onClose, children, footer, wide, size, dismissibl
         {/* Pinned, and clear of the home indicator. A footer that scrolls with the
             body is the reason people could not find Save on a phone. */}
         {footer && (
-          // pb-safe overrides padding-bottom instead of adding to it, zeroing it on desktop.
-          <div
-            className="shrink-0 border-t border-slate-200 px-5 pt-3.5 dark:border-slate-800"
-            style={{ paddingBottom: 'max(0.875rem, env(safe-area-inset-bottom, 0px))' }}
-          >
+          // On phones, lifted clear of the system nav buttons: many Android browsers report a 0 safe area.
+          <div className="shrink-0 border-t border-slate-200 px-5 pt-3.5 pb-[calc(env(safe-area-inset-bottom,0px)+2rem)] sm:pb-3.5 dark:border-slate-800">
             {footer}
           </div>
         )}
@@ -1341,7 +1345,24 @@ export function confirmDialog(opts: ConfirmOptions | string): Promise<boolean> {
   return Promise.resolve(window.confirm(typeof o.message === 'string' ? o.message : o.title ?? 'Are you sure?'));
 }
 
+/** A choice between several actions; resolves to the picked value, or null when closed. */
+export interface ChoiceOptions<T extends string> {
+  title: string;
+  message?: ReactNode;
+  /** Left to right; the last is the main action. */
+  choices: Array<{ value: T; label: string; tone?: 'danger' | 'primary' | 'ghost' }>;
+}
+let choiceEmit: ((opts: ChoiceOptions<string>) => Promise<string | null>) | null = null;
+export function choiceDialog<T extends string>(opts: ChoiceOptions<T>): Promise<T | null> {
+  if (choiceEmit) return choiceEmit(opts) as Promise<T | null>;
+  return Promise.resolve(window.confirm(opts.title) ? opts.choices[opts.choices.length - 1].value : null);
+}
+
 export function ConfirmProvider({ children }: { children: ReactNode }) {
+  const [choice, setChoice] = useState<{ opts: ChoiceOptions<string>; resolve: (v: string | null) => void } | null>(null);
+  const askChoice = useCallback((opts: ChoiceOptions<string>) => new Promise<string | null>((resolve) => setChoice({ opts, resolve })), []);
+  useEffect(() => { choiceEmit = askChoice; return () => { if (choiceEmit === askChoice) choiceEmit = null; }; }, [askChoice]);
+  const pick = (value: string | null) => { choice?.resolve(value); setChoice(null); };
   const [state, setState] = useState<{ opts: ConfirmOptions; resolve: (v: boolean) => void } | null>(null);
   const [typed, setTyped] = useState('');
   const ask = useCallback((opts: ConfirmOptions) => new Promise<boolean>((resolve) => { setTyped(''); setState({ opts, resolve }); }), []);
@@ -1356,6 +1377,20 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
   return (
     <>
       {children}
+      {choice && (
+        <Modal title={choice.opts.title} onClose={() => pick(null)}
+          banner={<span className="text-lg font-bold text-white">{choice.opts.title}</span>}
+          footer={(
+            <div className="flex flex-wrap justify-end gap-2">
+              {choice.opts.choices.map((c, i) => (
+                <button key={c.value} type="button" onClick={() => pick(c.value)} autoFocus={i === choice.opts.choices.length - 1}
+                  className={c.tone === 'danger' ? MODAL_BTN_DANGER : c.tone === 'primary' ? MODAL_BTN_PRIMARY : MODAL_BTN_GHOST}>{c.label}</button>
+              ))}
+            </div>
+          )}>
+          <div className="text-sm text-slate-600 dark:text-slate-300">{choice.opts.message}</div>
+        </Modal>
+      )}
       {state && o && (
         <Modal
           title={o.title ?? 'Are you sure?'}
