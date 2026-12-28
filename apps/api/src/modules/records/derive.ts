@@ -273,7 +273,9 @@ const PLACEMENT_CHIP_LIMIT = 8;
 export function eventPlacements(
   fx: Pick<DerivableFixture, 'format_config' | 'live_state' | 'sport_name' | 'discipline_id' | 'discipline_name' | 'discipline_result_type'>,
 ): Array<{ competitor_id: string; rank: number; sub_event: string }> {
-  return eventRanksOf(fx).filter((r) => !MEDAL_BY_RANK[r.rank] && r.rank <= PLACEMENT_CHIP_LIMIT);
+  // Everyone in an athletics final is a finalist, however many there are (12 in some field events).
+  const athleticsFinal = Array.isArray((fx.live_state as { athletics?: { ranks?: unknown } } | null)?.athletics?.ranks);
+  return eventRanksOf(fx).filter((r) => !MEDAL_BY_RANK[r.rank] && (athleticsFinal || r.rank <= PLACEMENT_CHIP_LIMIT));
 }
 
 /** "1st", "2nd", "3rd", "4th", "11th", "21st", … */
@@ -467,7 +469,8 @@ export function deriveRecords({ fixture: fx, participants, awards }: DeriveInput
     const p = byCompetitor.get(pl.competitor_id);
     if (!p) continue;
     const label = `${ordinal(pl.rank)} place`;
-    const title = `${label} - ${pl.sub_event}${fx.championship_name ? `, ${fx.championship_name}` : ''}`;
+    // "Finalist" is the honour off the podium; the place says how they finished.
+    const title = `Finalist - ${label} - ${pl.sub_event}${fx.championship_name ? `, ${fx.championship_name}` : ''}`;
     achievements.push({
       user_id: p.user_id,
       team_id: null,
@@ -477,6 +480,7 @@ export function deriveRecords({ fixture: fx, participants, awards }: DeriveInput
       title,
       detail: {
         placement: label,
+        finalist: true,
         rank: pl.rank,
         sub_event: pl.sub_event,
         sport: fx.sport_name,

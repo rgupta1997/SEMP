@@ -441,10 +441,10 @@ export function ResultsPage() {
     } finally { setBusyId(null); }
   };
 
-  const unlockOne = async (f: ResultRow, reason: string) => {
+  const unlockOne = async (f: ResultRow, reason: string, revoke: boolean) => {
     setBusyId(f.id);
     try {
-      await api('POST', `/fixtures/${f.id}/unlock`, { reason });
+      await api('POST', `/fixtures/${f.id}/unlock`, { reason, revoke_certificates: revoke });
       patchFixture([f.id], { scorecard_status: 'submitted' });
       setUnlocking(null);
       toast.success('Result unlocked', 'It is back to submitted and can be corrected.');
@@ -823,8 +823,9 @@ export function ResultsPage() {
         <UnlockModal
           label={matchLabel(unlocking)}
           busy={busyId === unlocking.id}
+          fixtureId={unlocking.id}
           onClose={() => setUnlocking(null)}
-          onConfirm={(reason) => void unlockOne(unlocking, reason)}
+          onConfirm={(reason, revoke) => void unlockOne(unlocking, reason, revoke)}
         />
       )}
     </div>

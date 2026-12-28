@@ -544,7 +544,7 @@ describe('ranking events · medals per competitor (J4-E1-S3 + J4-E4-S1)', () => 
     const fourth = achievements.find((a) => a.user_id === 'su4')!;
     expect(fourth.kind).toBe('placement');
     expect(fourth.medal).toBeNull();
-    expect(fourth.title).toBe('4th place - 50m Freestyle, Inter-College 2026');
+    expect(fourth.title).toBe('Finalist - 4th place - 50m Freestyle, Inter-College 2026');
 
     const entry = entries.find((e) => e.user_id === 'su4')!;
     expect(entry.detail.chips).toEqual([
@@ -560,6 +560,20 @@ describe('ranking events · medals per competitor (J4-E1-S3 + J4-E4-S1)', () => 
     const last = { user_id: 'su9', team_id: null, organization_id: 'o1', competitor_id: 'c9', name: 'Swimmer 9' };
     const { achievements } = deriveRecords(input(bigField, { participants: [last] }));
     expect(achievements).toHaveLength(0);
+  });
+
+  it('calls everyone off the podium in an athletics final a finalist, 9th and beyond included', () => {
+    const final: any = structuredClone(EVENT_FIXTURE);
+    final.live_state = { athletics: { ranks: [
+      { competitor_id: 'c1', rank: 1, sub_event: 'Long Jump' },
+      { competitor_id: 'c10', rank: 10, sub_event: 'Long Jump' },
+    ] } };
+    const ten = { user_id: 'su10', team_id: null, organization_id: 'o1', competitor_id: 'c10', name: 'Jumper 10' };
+    const { achievements } = deriveRecords(input(final, { participants: [ten] }));
+    expect(achievements).toEqual([expect.objectContaining({
+      kind: 'placement', medal: null, title: expect.stringMatching(/^Finalist - 10th place - Long Jump/),
+      detail: expect.objectContaining({ finalist: true, rank: 10 }),
+    })]);
   });
 });
 

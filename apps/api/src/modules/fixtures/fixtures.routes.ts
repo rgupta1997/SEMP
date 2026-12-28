@@ -11,7 +11,8 @@ import { makeCrudRouter } from '../../http/crud.js';
 import { asyncHandler } from '../../http/middleware/error.js';
 import { validateBody } from '../../http/middleware/validate.js';
 import { makeGuards } from '../../http/middleware/permissions.js';
-import { BusinessRuleError, NotFoundError, ValidationError } from '../../shared/errors.js';
+import { BusinessRuleError, ForbiddenError, NotFoundError, ValidationError } from '../../shared/errors.js';
+import { canIssueFor, fixtureCertificateSummary, liveFixtureCertificates, revokeCertificate } from '../certificates/revoke.js';
 import { allowedAwardTypes } from '../awards/award-types.service.js';
 import { resolveMatchAwards, type MatchAwardInput } from '../awards/match-awards.service.js';
 import { generateFixtures, type TeamRef } from './domain/generators/index.js';
@@ -1116,8 +1117,20 @@ export function makeFixturesRouter(prisma: Prisma): Router {
 
   // locked -> submitted, with a mandatory reason that lands in the audit trail.
   router.post('/fixtures/:id/unlock', fixtureOrganiser, asyncHandler(async (req, res) => {
-    const { reason } = req.body as { reason?: string };
-    res.json(await unlockScorecard(prisma, req, req.params.id, reason ?? ''));
+    const { reason, revoke_certificates } = req.body as { reason?: string; revoke_certificates?: boolean };
+    // Checked before reopening, so a refused revoke never leaves a half-done correction.
+    const certs = revoke_certificates ? await liveFixtureCertificates(prisma, req.params.id) : [];
+    for (const org of new Set(certs.map((c) => c.organization_id))) {
+      if (!(await canIssueFor(prisma, req.user!, org))) throw new ForbiddenError("Only the institution's certificate issuers can revoke these certificates.");
+    }
+    const fx = await unlockScorecard(prisma, req, req.params.id, reason ?? '');
+    for (const cert of certs) await revokeCertificate(prisma, req, cert, `Result reopened: ${(reason ?? '').trim()}`);
+    res.json(fx);
+  }));
+
+  // Certificates issued from this result, so the reopen dialog can warn about them.
+  router.get('/fixtures/:id/issued-certificates', fixtureOrganiser, asyncHandler(async (req, res) => {
+    res.json(await fixtureCertificateSummary(prisma, req.user!, req.params.id));
   }));
 
   // Finishing a 90-match meet is not 90 separate actions. Per-fixture transactions,

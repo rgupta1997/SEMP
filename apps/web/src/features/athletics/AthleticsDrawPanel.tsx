@@ -11,7 +11,7 @@ import {
 } from '@semp/shared';
 import { api } from '../../lib/api';
 import { useApi, useApiMutation } from '../../lib/hooks';
-import { Badge, Button, cn, confirmDialog, EmptyState, FieldError, Input, PILL_FIELD, PILL_PICK, Select, Spinner, Table, TD, TH, THead, TR, toast } from '../../components/ui';
+import { Badge, Button, cn, confirmDialog, EmptyState, FieldError, PILL_FIELD, PILL_PICK, Select, Spinner, Table, TD, TH, THead, TR, toast } from '../../components/ui';
 import { DrawNotice, ViewTabs } from '../schedule/ScheduleParts';
 import { CardAction } from '../../components/CardAction';
 import { PickList } from '../../components/PickList';
@@ -217,7 +217,8 @@ function EntryRow({ entry, event, path, editable, relay }: { entry: AthleticsEnt
       <TD>
         {editable ? (
           <>
-            <Input aria-label={`Seed for ${entry.name}`} inputMode="decimal" className="w-28 font-mono" value={seed} placeholder={event.group === 'track' ? '10.85' : '7.45'}
+            <input aria-label={`Seed for ${entry.name}`} inputMode="decimal" value={seed} placeholder={event.group === 'track' ? 'e.g. 10.85' : 'e.g. 7.45'}
+              className={cn(PILL_FIELD, 'w-32 px-4 tabular-nums', seedError && '!border-rose-400 focus:!border-rose-500 focus:!ring-rose-500/20')}
               onChange={(e) => setSeed(e.target.value)} onBlur={commitSeed} onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
             <FieldError>{seedError}</FieldError>
           </>
@@ -225,7 +226,7 @@ function EntryRow({ entry, event, path, editable, relay }: { entry: AthleticsEnt
       </TD>
       <TD className="max-sm:hidden">
         {editable ? (
-          <Input aria-label={`Bib for ${entry.name}`} className="w-20" value={bib} maxLength={12}
+          <input aria-label={`Bib for ${entry.name}`} className={cn(PILL_FIELD, 'w-28 px-4')} value={bib} maxLength={12} placeholder="Bib"
             onChange={(e) => setBib(e.target.value)} onBlur={() => bib.trim() !== (entry.bib ?? '') && save({ bib: bib.trim() || null })} />
         ) : bib || '-'}
       </TD>

@@ -4,7 +4,6 @@ import { AWARD_LEVEL } from '@semp/shared';
 import type { Prisma } from '../../infra/prisma.js';
 import { asyncHandler } from '../../http/middleware/error.js';
 import { validateBody } from '../../http/middleware/validate.js';
-import { can } from '../../http/middleware/can.js';
 import { makeGuards } from '../../http/middleware/permissions.js';
 import { assertSportIssue, type IssueAccess } from './issue-access.js';
 import { BusinessRuleError, ForbiddenError, NotFoundError } from '../../shared/errors.js';
@@ -18,7 +17,8 @@ import { renderCertificateHtml, sampleFacts } from './render.js';
 import { CERTIFICATE_PRESETS, presetById } from './presets.js';
 import { certificateActivity, certificateOverview, certificatePendingByEvent, certificateTrail, statusOf } from './overview.js';
 import { env } from '../../config/env.js';
-import { notifyCertificateGenerated, notifyCertificateRevoked } from './certificates.notifications.js';
+import { notifyCertificateGenerated } from './certificates.notifications.js';
+import { canIssueFor, revokeCertificate } from './revoke.js';
 import { alreadyIssued, candidateKey, candidatesFor, needsTeamFilter, RECIPIENT_CATEGORIES, type RecipientCategory } from './recipients.js';
 
 // Certificates: templates (J4-E6), bulk issue (J4-E7), and the register behind them.
@@ -71,15 +71,7 @@ export function makeCertificatesRouter(prisma: Prisma): Router {
   const router = Router();
 
   const assertIssuer = async (req: any, organizationId: string) => {
-    const allowed = await can(prisma, 'certificate.issue', {
-      user: { id: req.user!.id, isSuperAdmin: req.user!.isSuperAdmin },
-      scope: { organizationId },
-      fallback: async () => !!(await prisma.organization_members.findFirst({
-        where: { user_id: req.user!.id, organization_id: organizationId, status: 'active', role: { in: ['owner', 'admin'] } },
-        select: { id: true },
-      })),
-    });
-    if (!allowed) throw new ForbiddenError('You do not have permission to issue certificates for this institution.');
+    if (!(await canIssueFor(prisma, req.user!, organizationId))) throw new ForbiddenError('You do not have permission to issue certificates for this institution.');
   };
 
   // The event's organisers issue for the event's host organisation too: an overall
@@ -740,25 +732,7 @@ export function makeCertificatesRouter(prisma: Prisma): Router {
     await assertIssuer(req, cert.organization_id);
     if (cert.revoked_at) throw new BusinessRuleError('This certificate has already been withdrawn.');
 
-    const row = await prisma.certificates.update({
-      where: { id: cert.id },
-      data: { revoked_at: new Date(), revoked_by: req.user!.id, revoked_reason: req.body.reason },
-    });
-    await audit(prisma, req, {
-      action: AUDIT_ACTIONS.certificateRevoked,
-      target: { type: 'certificates', id: cert.id, label: cert.serial },
-      organizationId: cert.organization_id,
-      summary: `Withdrew certificate ${cert.serial} - ${req.body.reason}`,
-      diff: { revoked: { from: false, to: true } },
-    });
-
-    // Best-effort - the withdrawal already committed above. Only when the
-    // certificate has a linked account (some are issued to a recipient_name with
-    // no platform account).
-    await notifyCertificateRevoked(
-      prisma, cert.id, cert.user_id, cert.championship_id, (cert.payload as any)?.title, cert.serial, req.body.reason, req.user!.id,
-    );
-
+    const row = await revokeCertificate(prisma, req, cert, req.body.reason);
     res.json(row);
   }));
 

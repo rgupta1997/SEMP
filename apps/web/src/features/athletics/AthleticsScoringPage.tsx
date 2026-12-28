@@ -146,7 +146,7 @@ function LockCard({ view, path, busy, placings }: { view: HeatScoringView; path:
   const locked = view.fixture.scorecard_status === 'locked';
   const invalidate = [path, `/tournament-disciplines/${view.td_id}/athletics`];
   const lock = useApiMutation(() => api('POST', `/fixtures/${view.fixture.id}/lock`, {}), invalidate);
-  const reopen = useApiMutation((reason: string) => api('POST', `/fixtures/${view.fixture.id}/unlock`, { reason }), invalidate);
+  const reopen = useApiMutation((b: { reason: string; revoke: boolean }) => api('POST', `/fixtures/${view.fixture.id}/unlock`, { reason: b.reason, revoke_certificates: b.revoke }), invalidate);
   // Locking is only offered once scoring is open; other reasons (draft, archived) are shown above.
   const blocked = !locked && !!view.readonly_reason;
   if (blocked || (locked && !view.can_reopen)) return null;
@@ -202,10 +202,10 @@ function LockCard({ view, path, busy, placings }: { view: HeatScoringView; path:
         )}
       </div>
       {reopening && (
-        <UnlockModal label={`${view.discipline_name} · ${view.heat.label}`} busy={reopen.isPending}
+        <UnlockModal label={`${view.discipline_name} · ${view.heat.label}`} busy={reopen.isPending} fixtureId={view.fixture.id}
           placeholder="e.g. Lane 4's time was entered against lane 5"
           onClose={() => setReopening(false)}
-          onConfirm={(reason) => reopen.mutate(reason, {
+          onConfirm={(reason, revoke) => reopen.mutate({ reason, revoke }, {
             onSuccess: () => { setReopening(false); toast.success('Race reopened', 'Shown as under review until it is locked again.'); },
             onError: (e: any) => toast.error('Could not reopen this race', e.message),
           })} />
@@ -365,7 +365,7 @@ function CommitInput({ value, onCommit, parse, placeholder, label, disabled, err
   };
   return (
     <div className={className}>
-      <PillInput aria-label={label} inputMode="decimal" autoComplete="off" disabled={disabled} placeholder={placeholder} value={text}
+      <PillInput aria-label={label} inputMode="decimal" autoComplete="off" disabled={disabled} placeholder={disabled ? undefined : placeholder} value={text}
         className={cn('w-full font-mono text-lg', bad && '!border-rose-400 focus:!ring-rose-500/20')}
         onFocus={() => setFocused(true)} onChange={(e) => setText(e.target.value)} onBlur={commit}
         onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
@@ -379,8 +379,12 @@ function WindField({ label, value, disabled, onChange }: { label: string; value:
     <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
       <Wind size={18} className="text-slate-400" aria-hidden />
       <span className="flex-1 text-sm font-semibold text-slate-700 dark:text-slate-200">{label}</span>
-      <CommitInput label={label} className="w-28" value={value == null ? '' : formatWind(value)} placeholder="+1.2" disabled={disabled}
-        parse={(s) => parseWind(s) != null} error="Like +1.2 or -0.4" onCommit={(t) => onChange(t ? parseWind(t) : null)} />
+      {disabled ? (
+        <span aria-label={label} className={cn(PILL_FIELD, '!h-11 flex items-center bg-slate-50 px-4 font-mono text-base font-bold tabular-nums shadow-none dark:bg-slate-800/50')}>
+          {value == null ? <span className="font-sans text-sm font-medium text-slate-400">Not recorded</span> : formatWind(value)}
+        </span>
+      ) : <CommitInput label={label} className="w-28" value={value == null ? '' : formatWind(value)} placeholder="+1.2"
+        parse={(s) => parseWind(s) != null} error="Like +1.2 or -0.4" onCommit={(t) => onChange(t ? parseWind(t) : null)} />}
       {isWindAssisted(value) && <Badge tone="amber">Wind-assisted</Badge>}
     </div>
   );
