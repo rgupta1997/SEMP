@@ -1,13 +1,13 @@
 import { Router } from 'express';
 import {
-  DEFAULT_STANDINGS_RULE, DEFAULT_TITLE_PLACING, SPORT_TITLES_SCOPE, STANDINGS_AGG_SCOPE, contingentKey, defaultGroupRanking, sportTitlesSchema,
+  DEFAULT_STANDINGS_RULE, DEFAULT_TITLE_PLACING, SPORT_TITLES_SCOPE, STANDINGS_AGG_SCOPE, contingentKey, defaultGroupRanking, isAthleticsSportName, sportTitlesSchema,
   standingsAdjustmentInputSchema, upsertStandingsRuleSchema, type StandingsAggScope,
 } from '@semp/shared';
 import type { Prisma } from '../../infra/prisma.js';
 import { asyncHandler } from '../../http/middleware/error.js';
 import { validateBody } from '../../http/middleware/validate.js';
 import { makeGuards } from '../../http/middleware/permissions.js';
-import { BusinessRuleError, NotFoundError } from '../../shared/errors.js';
+import { BusinessRuleError, NotFoundError, ValidationError } from '../../shared/errors.js';
 import { AUDIT_ACTIONS, audit } from '../iam/audit.service.js';
 import { readStandings, readStandingsBreakdown, recomputeStandingsAtomic, countCompletedMatches, standingsUpdatedAt } from './standings.service.js';
 import { readTitleTally } from './title-tally.service.js';
@@ -178,6 +178,10 @@ export function makeStandingsRouter(prisma: Prisma): Router {
       select: { sports: { select: { name: true } } },
     });
     if (!sport) throw new NotFoundError('Sport in this championship');
+    // Category tables are an athletics setting for now.
+    if (req.body.enabled && req.body.convert === false && !isAthleticsSportName(sport.sports?.name)) {
+      throw new ValidationError("Men's and Women's tables without titles are only offered for athletics");
+    }
     const existing = await prisma.standings_rules.findFirst({
       where: { championship_id: championshipId, scope_type: SPORT_TITLES_SCOPE, scope_id: sportId },
       select: { id: true },
@@ -186,7 +190,7 @@ export function makeStandingsRouter(prisma: Prisma): Router {
     const row = existing
       ? await prisma.standings_rules.update({ where: { id: existing.id }, data: { config, updated_at: new Date() } })
       : await prisma.standings_rules.create({ data: { championship_id: championshipId, scope_type: SPORT_TITLES_SCOPE, scope_id: sportId, config } });
-    const summary = !req.body.enabled ? 'off (raw event points)' : Object.entries(req.body.titles as Record<string, { places: number[]; participation: number }>)
+    const summary = !req.body.enabled ? 'off (raw event points)' : req.body.convert === false ? "Men's and Women's tables, raw event points" : Object.entries(req.body.titles as Record<string, { places: number[]; participation: number }>)
       .map(([name, t]) => `${name} ${t.places.join('/')}, others ${t.participation}`).join('; ') || 'on, default points';
     await audit(prisma, req, {
       action: AUDIT_ACTIONS.standingsRuleChanged,

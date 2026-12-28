@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ATHLETICS_EVENTS } from './catalogue';
-import { eventOwnSettings, eventSettingKeys, readAthleticsSettings, settingsForEvent } from './settings';
+import { athleticsPointsRule, eventOwnSettings, eventPointsRule, eventSettingKeys, readAthleticsSettings, settingsForEvent } from './settings';
 
 const ev = (key: string) => ATHLETICS_EVENTS.find((e) => e.key === key)!;
 const TD = '00000000-0000-0000-0000-000000000001';
@@ -26,5 +26,15 @@ describe('per-event settings', () => {
     const s = readAthleticsSettings({ events: { [TD]: { counts: false, table: [3, 1] } } });
     expect(s.events[TD].settings).toEqual({});
     expect(s.events[TD].counts).toBe(false);
+  });
+});
+
+describe('relay points', () => {
+  it('keeps a relay table and lets it win over the multiplier; a per-event table still wins over both', () => {
+    const s = readAthleticsSettings({ points: { table: [5, 3, 1], relayTable: [10, 6, 2], relayMultiplier: 2 } });
+    expect(athleticsPointsRule(s)).toMatchObject({ table: [5, 3, 1], relayTable: [10, 6, 2] });
+    expect(readAthleticsSettings({ points: { table: [5, 3, 1], relayMultiplier: 2 } }).points.relayTable).toBeNull();
+    const own = readAthleticsSettings({ points: { table: [5, 3, 1], relayTable: [10, 6, 2] }, events: { [TD]: { counts: true, table: [8, 4] } } });
+    expect(eventPointsRule(own, TD)).toEqual({ table: [8, 4], sharedPlaces: 'split' });
   });
 });

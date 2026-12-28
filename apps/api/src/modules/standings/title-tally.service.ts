@@ -1,4 +1,4 @@
-import { contingentKey, eventTitleIn, groupsForTitle, titlePlacingFor, EVENT_TITLE_GROUP, TITLE_GROUP_LABEL } from '@semp/shared';
+import { categoryTablesOn, contingentKey, eventTitleIn, groupsForTitle, titlePlacingFor, titlesConvert, EVENT_TITLE_GROUP, TITLE_GROUP_LABEL } from '@semp/shared';
 import type { Db } from '../../infra/prisma.js';
 import { loadRuleIndex, ruleFromIndex } from './standings.service.js';
 import { convertEventTotals } from './domain/event-conversion.js';
@@ -16,13 +16,15 @@ export interface TallyRow {
   rank: number; title_points: number | null;
 }
 export interface TallyTitle { name: string; label: string; events: TallyEvent[]; rows: TallyRow[] }
-export interface SportTally { sport_id: string; sport: string; titles_on: boolean; titles: TallyTitle[] }
+export interface SportTally { sport_id: string; sport: string; titles_on: boolean; categories_on: boolean; titles: TallyTitle[] }
 /** One event's own standing (its Point tally tab on Results). */
 export interface EventTally { draw_id: string; sport_id: string; name: string; state: EventState; rows: Array<{ entity_id: string; name: string; short_name: string | null; place: number | null; points: number; medal: 'gold' | 'silver' | 'bronze' | null }> }
 
 const PLACE_MEDAL: Record<number, 'gold' | 'silver' | 'bronze'> = { 1: 'gold', 2: 'silver', 3: 'bronze' };
 
 const titleLabel = (key: string) => (key === EVENT_TITLE_GROUP.sport.toLowerCase() ? TITLE_GROUP_LABEL[key] : `${TITLE_GROUP_LABEL[key] ?? key} title`);
+// Category tables: Overall adds every event, Men's and Women's their own.
+const categoryLabel = (key: string) => (key === EVENT_TITLE_GROUP.sport.toLowerCase() ? 'Overall' : TITLE_GROUP_LABEL[key] ?? key);
 
 interface EventResult { place: number | null; points: number; gold: number; silver: number; bronze: number; name: string; orgId: string }
 
@@ -93,11 +95,16 @@ export async function readTitleTally(prisma: Db, championshipId: string): Promis
 
   const sports: SportTally[] = [...bySport].map(([sportId, sportDraws]) => {
     const config = index.sportTitles.get(sportId);
-    const titlesOn = !!config?.enabled;
+    const titlesOn = titlesConvert(config);
+    const categoriesOn = categoryTablesOn(config);
     // Each title's events with the share they count at (Whole sport only, when titles are off).
     const titleEvents = new Map<string, { name: string; events: TallyEvent[] }>();
+    const overall = { name: EVENT_TITLE_GROUP.sport, share: 1 };
     for (const d of sportDraws) {
-      const groups = titlesOn ? groupsForTitle(eventTitleIn(config, d.discipline_id ?? '')) : [{ name: EVENT_TITLE_GROUP.sport, share: 1 }];
+      const choice = eventTitleIn(config, d.discipline_id ?? '');
+      const groups = titlesOn ? groupsForTitle(choice)
+        : categoriesOn ? [overall, ...(choice === 'sport' ? [] : groupsForTitle(choice))]
+        : [overall];
       for (const g of groups) {
         const key = g.name.toLowerCase();
         const t = titleEvents.get(key) ?? { name: g.name, events: [] };
@@ -126,9 +133,9 @@ export async function readTitleTally(prisma: Db, championshipId: string): Promis
           .map((x) => [x.entity_id, x.points]));
         sorted.forEach((r) => { r.title_points = paid.get(r.entity_id) ?? 0; });
       }
-      return { name: t.name, label: titleLabel(key), events: t.events, rows: sorted };
+      return { name: t.name, label: categoriesOn ? categoryLabel(key) : titleLabel(key), events: t.events, rows: sorted };
     });
-    return { sport_id: sportId, sport: sportDraws[0].tournament_sports.sports?.name ?? 'Sport', titles_on: titlesOn, titles };
+    return { sport_id: sportId, sport: sportDraws[0].tournament_sports.sports?.name ?? 'Sport', titles_on: titlesOn, categories_on: categoriesOn, titles };
   });
   return { sports, events };
 }

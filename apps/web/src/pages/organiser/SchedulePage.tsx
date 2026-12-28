@@ -873,7 +873,10 @@ function DrawCard({ td, fixtures: drawFixtures, fixturesLoading, teamsLoading, f
               {phases.live > 0 && <span className="rounded-full bg-rose-500 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-white">{phases.live} live</span>}
             </div>
             <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              {titleCase(td.entry_type)} draw · {matchCount} {isAthletics ? `race${matchCount === 1 ? '' : 's'}` : `match${matchCount === 1 ? '' : 'es'}`}{playable > 0 && ` · ${phases.done} played`}
+              {/* Athletics is an event of races; other sports are a draw of matches. */}
+              {[!isAthletics && td.entry_type ? `${titleCase(td.entry_type)} draw` : null,
+                isAthletics ? `${matchCount} race${matchCount === 1 ? '' : 's'}` : `${matchCount} match${matchCount === 1 ? '' : 'es'}`,
+                playable > 0 ? `${phases.done} ${isAthletics ? 'official' : 'played'}` : null].filter(Boolean).join(' · ')}
             </div>
           </div>
         </div>
@@ -1108,6 +1111,8 @@ function SportBlock({ ts, draws: allSportDraws, allFixtures, fixturesLoading, te
   const sportFixtures = notDraft.filter((f) => allSportDraws.some((td) => td.id === f.tournament_discipline_id));
   const c = countPhases(sportFixtures);
   const total = c.live + c.upcoming + c.unscheduled + c.done;
+  // Athletics counts events and races, not categories and matches.
+  const athleticsSport = allSportDraws.some((d) => isAthleticsDraw(sportName, d.disciplines?.name));
   // Effective format: the draw's own format wins, else the sport's (matches the
   // generate route's fallback).
   return (
@@ -1119,9 +1124,9 @@ function SportBlock({ ts, draws: allSportDraws, allFixtures, fixturesLoading, te
         <div className="min-w-0 flex-1">
           <h3 className="text-lg font-black tracking-tight text-slate-900 dark:text-white">{sportName}</h3>
           <div className="flex flex-wrap items-center gap-x-2 text-xs text-slate-500 dark:text-slate-400">
-            <span>{allSportDraws.length} categor{allSportDraws.length === 1 ? 'y' : 'ies'}</span>
+            <span>{allSportDraws.length} {athleticsSport ? `event${allSportDraws.length === 1 ? '' : 's'}` : `categor${allSportDraws.length === 1 ? 'y' : 'ies'}`}</span>
             <span aria-hidden>·</span>
-            <span>{total} match{total === 1 ? '' : 'es'}</span>
+            <span>{total} {athleticsSport ? `race${total === 1 ? '' : 's'}` : `match${total === 1 ? '' : 'es'}`}</span>
             {c.live > 0 && <><span aria-hidden>·</span><span className="font-bold text-rose-600 dark:text-rose-300">{c.live} live</span></>}
             {total > 0 && <><span aria-hidden>·</span><span>{Math.round((c.done / total) * 100)}% done</span></>}
           </div>

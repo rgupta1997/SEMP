@@ -1,16 +1,17 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { Minus, Pencil, Plus, RotateCcw, Settings2 } from 'lucide-react';
 import {
-  DEFAULT_RANKING_RULE, DEFAULT_STANDINGS_RULE, EVENT_TITLE_LABEL, EVENT_TITLES, defaultGroupRanking, eventTitleIn, isRankingEvent, isRankingFormatName,
-  sportTitles, tiebreakerLabel,
+  CATEGORY_TITLE_LABEL, CATEGORY_TITLES, DEFAULT_RANKING_RULE, DEFAULT_STANDINGS_RULE, EVENT_TITLE_LABEL, EVENT_TITLES, defaultGroupRanking, eventTitleIn,
+  guessEventTitle, isAthleticsSportName, isRankingEvent, isRankingFormatName, sportTitles, tiebreakerLabel,
   titlePlacingFor, type EventTitle, type GroupRanking, type SportTitles, type SportTitlesConfig, type StandingsRule, type StandingsScheme,
   type TitlePlacing,
+  eventTemplateFor, sportHasRelays,
 } from '@semp/shared';
 import { api } from '../lib/api';
 import { useApi, useApiMutation } from '../lib/hooks';
 import { useEventPlan } from '../lib/eventPlan';
 import { MatchPointsFields, TiebreakerPicker } from './TiebreakerPicker';
-import { Checkbox, cn, toast } from './ui';
+import { Checkbox, Pills, cn, toast } from './ui';
 import { PickList } from './PickList';
 import { BTN_GHOST, BTN_PRIMARY, BTN_SECONDARY, FIELD_LABEL, NUM_INPUT, TAG } from './formStyles';
 import { useUrlState } from './primitives';
@@ -110,11 +111,16 @@ export function ruleSummary(rule: StandingsRule, sport?: string | null, entryTyp
   } else if (rule.scheme === 'medal') parts.push(`Gold ${rule.gold} · Silver ${rule.silver} · Bronze ${rule.bronze}`);
   else if (rule.scheme === 'ranking') {
     parts.push(rule.places.map((p, i) => `${ordinal(i + 1)} ${p}`).join(' · '));
+    if (rule.relayPlaces) parts.push(`relays ${rule.relayPlaces.join('/')}`);
     if (rule.bestPerSide) parts.push('best finisher per institute only');
   }
   if (rule.participation) parts.push(`Participation ${rule.participation}`);
   return parts.join('  ·  ');
 }
+
+/** Relay points to start from: the sport's own relay scale (swimming 10/7/4), else double the places. */
+const relayDefault = (sport: string | null | undefined, places: number[]) =>
+  eventTemplateFor(sport)?.event?.subEvents.find((se) => se.kind === 'relay')?.medalPoints ?? places.map((n) => n * 2);
 
 function NumberField({ label, value, onChange }: { label: string; value: number; onChange: (n: number) => void }) {
   // Hold the raw text so the field can go EMPTY while editing (a plain number input bound
@@ -311,6 +317,30 @@ function RuleForm({ value, onChange, option, inherited }: {
               <button type="button" className={BTN_GHOST} onClick={() => onChange({ ...value, places: value.places.slice(0, -1) })}><Minus size={14} aria-hidden />Remove last</button>
             )}
           </div>
+          {sportHasRelays(option?.sport) && (
+            <>
+              <Check checked={!!value.relayPlaces}
+                onChange={(v) => onChange({ ...value, relayPlaces: v ? relayDefault(option?.sport, value.places) : undefined })}
+                label="Relays pay their own points"
+                hint="Off: relays pay the places above, like any race." />
+              {value.relayPlaces && (
+                <>
+                  <div className="flex flex-wrap items-end gap-4">
+                    {value.relayPlaces.map((p, i) => (
+                      <NumberField key={i} label={`Relay ${ordinal(i + 1)}`} value={p}
+                        onChange={(n) => onChange({ ...value, relayPlaces: value.relayPlaces!.map((x, j) => (j === i ? n : x)) })} />
+                    ))}
+                  </div>
+                  <div className="flex gap-2">
+                    <button type="button" className={BTN_SECONDARY} onClick={() => onChange({ ...value, relayPlaces: [...value.relayPlaces!, 0] })}><Plus size={14} aria-hidden />Add relay place</button>
+                    {value.relayPlaces.length > 1 && (
+                      <button type="button" className={BTN_GHOST} onClick={() => onChange({ ...value, relayPlaces: value.relayPlaces!.slice(0, -1) })}><Minus size={14} aria-hidden />Remove last</button>
+                    )}
+                  </div>
+                </>
+              )}
+            </>
+          )}
           <Check checked={!!value.bestPerSide}
             onChange={(v) => onChange({ ...value, bestPerSide: v || undefined })}
             label="Only each institute's best finisher scores"
@@ -506,7 +536,17 @@ function MixedTitlesWarning({ titles }: { titles: SportTitles }) {
   );
 }
 
-const EMPTY_TITLES: SportTitlesConfig = { enabled: false, events: {}, titles: {} };
+const EMPTY_TITLES: SportTitlesConfig = { enabled: false, convert: true, events: {}, titles: {} };
+
+// Athletics picks one of three: event points in one table, Men's and Women's tables beside
+// Overall (event points unchanged), or titles that pay placing points instead.
+type TitlesMode = 'off' | 'categories' | 'titles';
+const TITLES_MODES: Array<{ value: TitlesMode; label: string; hint: string }> = [
+  { value: 'off', label: 'One table', hint: "Each event's points go straight to the overall table." },
+  { value: 'categories', label: "Men's and Women's tables", hint: "Each event's points still go straight to the overall table. The tally also shows a Men's and a Women's table beside Overall." },
+  { value: 'titles', label: 'Sport titles', hint: 'Events are added up per title, ranked, and each title pays its placing points to the overall table instead.' },
+];
+const modeOf = (c: SportTitlesConfig): TitlesMode => (!c.enabled ? 'off' : c.convert === false ? 'categories' : 'titles');
 
 // One event sport's titles, all in one place: on/off, which title each event counts
 // toward (Whole sport unless changed), and what each title pays the overall table.
@@ -516,7 +556,19 @@ function SportTitlesEditor({ eventId, sport, sportId, events, saved }: {
   const [draft, setDraft] = useState<SportTitlesConfig>(saved ?? EMPTY_TITLES);
   useEffect(() => setDraft(saved ?? EMPTY_TITLES), [JSON.stringify(saved)]); // eslint-disable-line react-hooks/exhaustive-deps
   const save = useApiMutation((body: SportTitlesConfig) => api('PUT', `/championships/${eventId}/sport-titles/${sportId}`, body), []);
-  const [summary] = sportTitles(events.map((e) => ({ ...e, sport, sportId })), () => ({ ...draft, enabled: true }));
+  const athletics = isAthleticsSportName(sport);
+  const mode = modeOf(draft);
+  const categories = mode === 'categories';
+  const [summary] = sportTitles(events.map((e) => ({ ...e, sport, sportId })), () => ({ ...draft, enabled: true, convert: true }));
+  // Turning tables on: events never set get a guess from their name; Mixed / half-each read as Overall only.
+  const setMode = (m: TitlesMode) => setDraft((d) => {
+    if (m === 'off') return { ...d, enabled: false };
+    const picked = Object.fromEntries(events.map((e) => {
+      const t = d.events[e.id] ?? guessEventTitle(e.name);
+      return [e.id, m === 'categories' && (t === 'mixed' || t === 'both') ? 'sport' : t];
+    }));
+    return { ...d, enabled: true, convert: m === 'titles', events: picked };
+  });
   const placing = (name: string) => titlePlacingFor(draft, name);
   const setTitle = (name: string, p: Partial<TitlePlacing>) =>
     setDraft((d) => ({ ...d, titles: { ...d.titles, [name]: { ...titlePlacingFor(d, name), ...p } } }));
@@ -524,21 +576,43 @@ function SportTitlesEditor({ eventId, sport, sportId, events, saved }: {
   // Only what matters is saved: each event's choice and the titles in use.
   const body = (): SportTitlesConfig => ({
     enabled: draft.enabled,
+    convert: !categories,
     events: Object.fromEntries(events.map((e) => [e.id, eventTitleIn(draft, e.id)])),
-    titles: Object.fromEntries((summary?.titles ?? []).map((t) => [t.name, placing(t.name)])),
+    titles: categories ? {} : Object.fromEntries((summary?.titles ?? []).map((t) => [t.name, placing(t.name)])),
   });
   const dirty = JSON.stringify(draft) !== JSON.stringify(saved ?? EMPTY_TITLES);
   return (
     <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-3 sm:p-4 dark:border-slate-800 dark:bg-slate-900">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-[15px] font-black text-slate-900 dark:text-slate-100">{sport}</span>
-        <span className={cn(TAG, draft.enabled ? 'bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-200' : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400')}>{draft.enabled ? 'Titles on' : 'Event points only'}</span>
+        <span className={cn(TAG, draft.enabled ? 'bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-200' : 'bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400')}>{categories ? "Men's and Women's tables" : draft.enabled ? 'Titles on' : 'Event points only'}</span>
         {dirty && <span className={cn(TAG, 'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300')}>Not saved</span>}
       </div>
-      <Check checked={draft.enabled} onChange={(v) => setDraft((d) => ({ ...d, enabled: v }))}
-        label="Convert event points into sport titles"
-        hint="Off: each event's points go straight to the overall table. On: events are added up per title, ranked, and each title pays its placing points instead." />
-      {draft.enabled && summary && (
+      {athletics ? (
+        <div className="space-y-1.5">
+          <Pills ariaLabel={`How ${sport} counts in the standings`} value={mode} onChange={(v) => setMode(v as TitlesMode)}
+            options={TITLES_MODES.map((m) => ({ value: m.value, label: m.label }))} />
+          <p className="text-xs leading-snug text-slate-500 dark:text-slate-400">{TITLES_MODES.find((m) => m.value === mode)!.hint}</p>
+        </div>
+      ) : (
+        <Check checked={draft.enabled} onChange={(v) => setDraft((d) => ({ ...d, enabled: v, convert: true }))}
+          label="Convert event points into sport titles"
+          hint="Off: each event's points go straight to the overall table. On: events are added up per title, ranked, and each title pays its placing points instead." />
+      )}
+      {categories && (
+        <div className="space-y-1.5">
+          <div className={FIELD_LABEL}>Which table each event counts toward</div>
+          {events.map((e) => (
+            <div key={e.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50/60 px-3 py-2 text-sm dark:border-slate-800 dark:bg-slate-800/30">
+              <span className="font-semibold text-slate-700 dark:text-slate-200">{e.name}</span>
+              <PickList className="w-full sm:w-56" value={eventTitleIn(draft, e.id)} onChange={(v) => setEvent(e.id, v as EventTitle)} ariaLabel={`Table for ${e.name}`}
+                options={CATEGORY_TITLES.map((tt) => ({ value: tt, label: CATEGORY_TITLE_LABEL[tt] }))} />
+            </div>
+          ))}
+          <p className="text-xs text-slate-400 dark:text-slate-500">Every event counts toward Overall. Mixed events, like a mixed relay, count toward Overall only.</p>
+        </div>
+      )}
+      {mode === 'titles' && summary && (
         <>
           <div className="space-y-1.5">
             <div className={FIELD_LABEL}>Which title each event counts toward</div>

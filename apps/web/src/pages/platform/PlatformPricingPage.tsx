@@ -353,7 +353,7 @@ function CouponsTab({ cat }: { cat: Catalog }) {
                   <td className="px-4 py-2 text-xs">{c.tiers?.length ? c.tiers.map((t) => cat.tierLabels[c.ladder][t]).join(', ') : 'All plans'} · {c.periods?.length ? c.periods.join(', ') : 'any billing'}</td>
                   <td className="px-4 py-2">{c.redemptions}{c.max_redemptions ? ` / ${c.max_redemptions}` : ''}</td>
                   <td className="px-4 py-2 text-xs">{c.valid_until ? `until ${new Date(c.valid_until).toLocaleDateString('en-IN')}` : 'no end'}</td>
-                  <td className="px-4 py-2"><Toggle checked={c.active} onChange={() => toggle.mutate(c)} /></td>
+                  <td className="px-4 py-2"><Toggle label={`Coupon ${c.code} active`} checked={c.active} onChange={() => toggle.mutate(c)} /></td>
                   <td className="px-4 py-2 text-right"><Button size="sm" variant="ghost" onClick={() => setEditing(c)}>Edit</Button></td>
                 </tr>
               ))}

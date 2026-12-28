@@ -93,6 +93,11 @@ export function eventTemplateFor(name?: string | null): FormatTemplate | undefin
   return t ? (JSON.parse(JSON.stringify(t)) as FormatTemplate) : undefined;
 }
 
+// True when the sport's template has relay races (swimming), which may pay their own points.
+export function sportHasRelays(name?: string | null): boolean {
+  return !!eventTemplateFor(name)?.event?.subEvents.some((se) => se.kind === 'relay');
+}
+
 // True when a sport is a measured/ranking sport (no head-to-head matches).
 export function isRankingSport(name?: string | null): boolean {
   return !!name && RANKING_SPORTS.has(name.trim().toLowerCase());

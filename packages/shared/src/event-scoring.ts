@@ -352,6 +352,18 @@ export function detailedContributions(spec: EventSpec, state: EventState, opts: 
   return [...byOrg.values()];
 }
 
+/**
+ * A spec scored by the Point System's places: every race pays `places`, except relays,
+ * which pay `relayPlaces` when the rule sets them.
+ */
+export function withRulePoints(spec: EventSpec, places: number[], relayPlaces?: number[] | null): EventSpec {
+  return {
+    ...spec,
+    result: { ...spec.result, medalPoints: places },
+    subEvents: spec.subEvents.map(({ medalPoints: _m, ...se }) => (relayPlaces && isRelaySubEvent(se) ? { ...se, medalPoints: relayPlaces } : se)),
+  };
+}
+
 /** Id prefix of an institute's relay row in a whole-sport event: a team, never a person. */
 export const RELAY_ROW_PREFIX = 'relay:';
 

@@ -14,7 +14,7 @@ interface TallyRow {
   total: number; gold: number; silver: number; bronze: number; rank: number; title_points: number | null;
 }
 interface TallyTitle { name: string; label: string; events: TallyEvent[]; rows: TallyRow[] }
-export interface SportTally { sport_id: string; sport: string; titles_on: boolean; titles: TallyTitle[] }
+export interface SportTally { sport_id: string; sport: string; titles_on: boolean; categories_on?: boolean; titles: TallyTitle[] }
 export interface EventTally {
   draw_id: string; sport_id: string; name: string; state: EventState;
   rows: Array<{ entity_id: string; name: string; short_name: string | null; place: number | null; points: number; medal: 'gold' | 'silver' | 'bronze' | null }>;
@@ -57,7 +57,7 @@ export function TitleTallyCard({ tally }: { tally: SportTally }) {
     <div className="rounded-xl border border-slate-200 dark:border-slate-800">
       <div className={cn('flex flex-wrap items-center justify-between gap-2 px-3 py-2', open && 'border-b border-slate-100 dark:border-slate-800')}>
         <span className="text-sm font-semibold text-slate-800 dark:text-slate-100">
-          {tally.sport} · {tally.titles_on ? 'Title tally' : 'Sport tally'}
+          {tally.sport} · {tally.titles_on ? 'Title tally' : tally.categories_on ? "Men's and Women's tables" : 'Sport tally'}
         </span>
         <span className="flex flex-wrap items-center gap-2">
           {open && titles.length > 1 && (
@@ -121,7 +121,9 @@ export function TitleTallyCard({ tally }: { tally: SportTally }) {
       </div>
       <p className="border-t border-slate-100 px-3 py-2 text-xs text-slate-400 dark:border-slate-800 dark:text-slate-500">
         Each event column is the club's finishing place. Total adds up the event points{title.events.some((e) => e.share < 1) ? ' (½ events count half)' : ''};
-        level totals go by more golds, then more silvers (bronzes are shown for the full count only).{tally.titles_on ? ' Title pts is what this title pays to the overall table.' : ' Titles are off for this sport, so event points go straight to the overall table.'}
+        level totals go by more golds, then more silvers (bronzes are shown for the full count only).{tally.titles_on ? ' Title pts is what this title pays to the overall table.'
+          : tally.categories_on ? " Overall adds every event; Men's and Women's add their own. Event points go straight to the overall table."
+          : ' Titles are off for this sport, so event points go straight to the overall table.'}
       </p>
       </>)}
     </div>

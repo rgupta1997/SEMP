@@ -633,7 +633,8 @@ export function MatchCard({ f, home, away, ground, official, canManage, actions,
             {/* The dot travels with the court, so a wrap never leaves it dangling. */}
             <span className={cn('flex items-center gap-1', !ground && canManage && 'text-amber-600 dark:text-amber-400')}>
               <span aria-hidden className="mr-0.5 text-slate-500 dark:text-slate-400">•</span>
-              <MapPin size={11} aria-hidden />{ground ?? (canManage ? 'No court yet' : 'Court TBD')}
+              {/* Races and ranking events are held at a venue, not on a court. */}
+              <MapPin size={11} aria-hidden />{ground ?? (eventTitle ? (canManage ? 'No venue yet' : 'Venue TBD') : canManage ? 'No court yet' : 'Court TBD')}
             </span>
             {badge}
           </div>

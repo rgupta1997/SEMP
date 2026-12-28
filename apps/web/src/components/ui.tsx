@@ -822,12 +822,17 @@ export function Stepper({ steps, current }: { steps: string[]; current: number }
 }
 
 /* ----------------------------- Toggle ----------------------------- */
-export function Toggle({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
+/** An on/off switch. Give it a `label` unless it sits inside a <label> that names it. */
+export function Toggle({ checked, onChange, label, disabled }: { checked: boolean; onChange: (v: boolean) => void; label?: string; disabled?: boolean }) {
   return (
     <button
       type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={cn('relative h-6 w-11 flex-none rounded-full transition-colors', checked ? 'bg-brand-500' : 'bg-slate-300 dark:bg-slate-600')}
+      className={cn('relative h-6 w-11 flex-none rounded-full transition-colors focus:outline-none focus-visible:ring-[3px] focus-visible:ring-brand-500/30 disabled:cursor-not-allowed disabled:opacity-60', checked ? 'bg-brand-500' : 'bg-slate-300 dark:bg-slate-600')}
     >
       <span className={cn('absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all', checked ? 'left-[22px]' : 'left-0.5')} />
     </button>

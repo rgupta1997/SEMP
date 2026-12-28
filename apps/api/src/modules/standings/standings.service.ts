@@ -1,6 +1,6 @@
 import {
   KNOCKOUT_ROUND, comparePlayOrder, DEFAULT_RANKING_RULE, DEFAULT_STANDINGS_RULE, EVENT_TITLE_GROUP, TITLE_GROUP_LABEL, chessStandingsRule, formatPoints, groupRankingFor, inheritRanking,
-  eventLocalDay, isCalledDraw, isChessSport, isNoPointsDraw, isNoResult, walkoverCountsOf, isRankingFormatName, isRankingSport, readTieResolutions, SPORT_TITLES_SCOPE, eventTitleIn, groupsForTitle, sportTitlesSchema, stageConfigSchema, standingsRuleSchema, titlePlacingFor,
+  eventLocalDay, isCalledDraw, isChessSport, isNoPointsDraw, isNoResult, walkoverCountsOf, isRankingFormatName, isRankingSport, readTieResolutions, SPORT_TITLES_SCOPE, titlesConvert, eventTitleIn, groupsForTitle, sportTitlesSchema, stageConfigSchema, standingsRuleSchema, titlePlacingFor,
   type SportTitlesConfig, type StandingsRule,
   type StandingsAggScope, type StandingsScheme, type StandingsTiebreaker,
 } from '@semp/shared';
@@ -301,7 +301,7 @@ function eventContributions(
     const rule = ruleFromIndex(index, td.discipline_id, td.format_id ?? ts.format_id, ts.sports?.name, td.disciplines?.entry_type);
     // Titles are set per sport: switched on, each event feeds the title chosen for it.
     const titles = index.sportTitles.get(ts.sport_id);
-    const title = rule.scheme === 'ranking' && titles?.enabled ? eventTitleIn(titles, td.discipline_id ?? '') : null;
+    const title = rule.scheme === 'ranking' && titlesConvert(titles) ? eventTitleIn(titles, td.discipline_id ?? '') : null;
     contributions.push({ fixture: f, tallies, converted: !!title });
     if (!title) continue;
     for (const g of groupsForTitle(title)) {

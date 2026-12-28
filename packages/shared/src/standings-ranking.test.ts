@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { defaultGroupRanking, findTieResolution, groupRankingFor, inheritRanking, rankingFamily, tiebreakerLabel, tiebreakerOptions, type TieResolution } from './standings-ranking.js';
 import {
-  DEFAULT_RANKING_RULE, DEFAULT_TITLE_PLACING, eventTitleIn, groupsForTitle, isRankingEvent, isRankingFormatName, placementRuleSchema, rankingRuleSchema, sportTitles, sportTitlesSchema, titlePlacingFor,
+  DEFAULT_RANKING_RULE, DEFAULT_TITLE_PLACING, eventTitleIn, groupsForTitle, isRankingEvent, isRankingFormatName, placementRuleSchema, rankingRuleSchema, sportTitles, sportTitlesSchema, titlePlacingFor, categoryTablesOn, guessEventTitle, titlesConvert,
 } from './schemas.js';
 import { isKnockoutRound, knockoutRoundLabel, knockoutRoundSize } from './enums.js';
+import { eventTemplateFor, sportHasRelays } from './event-templates.js';
+import { withRulePoints } from './event-scoring.js';
 
 describe('per-sport group ranking defaults', () => {
   it('uses each sport family\'s match points', () => {
@@ -116,6 +118,27 @@ describe('sport titles, set once per sport', () => {
   const lift = [{ id: id(4), name: '74kg', sport: 'Powerlifting', sportId: PL }, { id: id(5), name: '83kg', sport: 'Powerlifting', sportId: PL }];
   const cfg = (c: object) => sportTitlesSchema.parse(c);
 
+  it("Men's and Women's tables are not titles: nothing converts, and old saves still convert", () => {
+    const tables = cfg({ enabled: true, convert: false, events: { [id(1)]: 'men', [id(2)]: 'women' } });
+    expect(categoryTablesOn(tables)).toBe(true);
+    expect(titlesConvert(tables)).toBe(false);
+    expect(sportTitles(swim, () => tables)).toEqual([]);
+    const old = cfg({ enabled: true, events: { [id(1)]: 'men' } });
+    expect(titlesConvert(old)).toBe(true);
+    expect(categoryTablesOn(old)).toBe(false);
+    expect(categoryTablesOn(cfg({ enabled: false, convert: false }))).toBe(false);
+  });
+
+  it("guesses an event's table from its name", () => {
+    expect(guessEventTitle("Men's 100m")).toBe('men');
+    expect(guessEventTitle("Women's 100m")).toBe('women');
+    expect(guessEventTitle('Girls U16 Long Jump')).toBe('women');
+    expect(guessEventTitle('Boys Shot Put')).toBe('men');
+    expect(guessEventTitle('50m Free (Men)')).toBe('men');
+    expect(guessEventTitle('Mixed 4x400m Relay')).toBe('sport');
+    expect(guessEventTitle('100m Sprint')).toBe('sport');
+  });
+
   it('a half-each choice feeds both gender titles at half', () => {
     expect(groupsForTitle('both')).toEqual([{ name: 'Men', share: 0.5 }, { name: 'Women', share: 0.5 }]);
     expect(groupsForTitle('mixed')).toEqual([{ name: 'Mixed', share: 1 }]);
@@ -217,5 +240,32 @@ describe('kho-kho group order', () => {
     expect(tiebreakerOptions('Kho Kho').slice(0, 2)).toEqual(['points', 'adt']);
     expect(tiebreakerLabel('adt', 'Kho Kho')).toBe('ADT (average difference time)');
     expect(tiebreakerOptions('Football')).not.toContain('adt');
+  });
+});
+
+describe('relay points for ranking sports', () => {
+  it('lets a ranking rule give relays their own places', () => {
+    expect(rankingRuleSchema.parse({ scheme: 'ranking', places: [7, 5, 3], relayPlaces: [14, 10, 6] }).relayPlaces).toEqual([14, 10, 6]);
+    expect(rankingRuleSchema.parse({ scheme: 'ranking', places: [7, 5, 3] }).relayPlaces).toBeUndefined();
+    expect(() => rankingRuleSchema.parse({ scheme: 'ranking', places: [7], relayPlaces: [] })).toThrow();
+  });
+
+  it('offers relay points only where the sport has relays', () => {
+    expect(sportHasRelays('Swimming')).toBe(true);
+    expect(sportHasRelays('Powerlifting')).toBe(false);
+    expect(sportHasRelays('Athletics')).toBe(false);
+    expect(sportHasRelays(null)).toBe(false);
+  });
+
+  it('scores relays on their own places under a custom table, and on the same places without one', () => {
+    const spec = eventTemplateFor('Swimming')!.event!;
+    const relay = spec.subEvents.find((se) => se.kind === 'relay')!;
+    const solo = spec.subEvents.find((se) => se.kind !== 'relay')!;
+    const own = withRulePoints(spec, [7, 5, 3], [14, 10, 6]);
+    expect(own.subEvents.find((se) => se.key === relay.key)!.medalPoints).toEqual([14, 10, 6]);
+    expect(own.subEvents.find((se) => se.key === solo.key)!.medalPoints).toBeUndefined();
+    expect(own.result.medalPoints).toEqual([7, 5, 3]);
+    const same = withRulePoints(spec, [7, 5, 3]);
+    expect(same.subEvents.every((se) => !se.medalPoints)).toBe(true);
   });
 });

@@ -820,7 +820,7 @@ function StatsRibbon({ stats }: { stats?: CareerStatsData }) {
       </div>
       <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/70 px-3 py-1.5 text-[11px] font-semibold text-slate-500 dark:border-slate-800 dark:bg-slate-800/30 dark:text-slate-400 sm:hidden">
         <span>Win rate</span>
-        <span><b className="text-slate-800 dark:text-slate-100">{stats?.total_events ?? 0}</b> events · <b className="text-slate-800 dark:text-slate-100">{stats?.total_matches ?? 0}</b> matches</span>
+        <span><b className="text-slate-800 dark:text-slate-100">{stats?.total_events ?? 0}</b> event{stats?.total_events === 1 ? '' : 's'} · <b className="text-slate-800 dark:text-slate-100">{stats?.total_matches ?? 0}</b> match{stats?.total_matches === 1 ? '' : 'es'}</span>
       </div>
     </section>
   );

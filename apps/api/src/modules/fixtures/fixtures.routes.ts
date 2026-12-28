@@ -660,6 +660,7 @@ export function makeFixturesRouter(prisma: Prisma): Router {
     // every ranked org, instead of the template default.
     const ranking_points = rule?.scheme === 'ranking' ? rule.places : null;
     const ranking_participation = rule?.scheme === 'ranking' ? rule.participation : 0;
+    const ranking_relay_points = rule?.scheme === 'ranking' ? rule.relayPlaces ?? null : null;
     // Several competitors per institute: only its best one placed, when the rule says so.
     const ranking_best_only = rule?.scheme === 'ranking' ? !!rule.bestPerSide : false;
     // Every scoring format this fixture could resolve to, so the console can walk
@@ -745,7 +746,7 @@ export function makeFixturesRouter(prisma: Prisma): Router {
     const sportId = tdx?.tournament_sports?.sport_id;
     const can_add_players = !!champId && (!!req.user!.isSuperAdmin || await guards.managesSport(req.user!.id, champId, sportId));
     res.json({
-      ...fixture, point_scheme: rule?.scheme ?? null, ranking_points, ranking_participation, ranking_best_only,
+      ...fixture, point_scheme: rule?.scheme ?? null, ranking_points, ranking_relay_points, ranking_participation, ranking_best_only,
       scoring_formats, event_entrants, event_disciplines, can_add_players,
     });
   }));

@@ -89,7 +89,7 @@ function GroundRow({ eventId, ground }: { eventId: string; ground: any }) {
         <div className="text-xs capitalize text-slate-400 dark:text-slate-500">{ground.ground_type ?? 'ground'}{active ? '' : ' · switched off'}</div>
       </div>
       <span title={active ? 'In use - switch off to hide it from the fixture picker' : 'Switched off - switch on to schedule fixtures here'}>
-        <Toggle checked={active} onChange={toggle} />
+        <Toggle label={`${ground.name} in use`} checked={active} onChange={toggle} />
       </span>
       <button type="button" className={MODAL_BTN_ICON} onClick={() => setEditing(true)} aria-label={`Edit ${ground.name}`} title="Rename / change type">
         <Pencil size={14} />

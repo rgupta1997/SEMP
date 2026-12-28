@@ -26,6 +26,14 @@ const eventForm = (v: AthleticsDrawView): EventForm => {
   };
 };
 
+/** What "same as all events" pays this event: relays follow the relay setting. */
+const relayDefault = (v: AthleticsDrawView) => {
+  const p = v.settings.points;
+  if (v.event?.scoringType !== 'TIME_ASC_TEAM') return p.table.join(', ');
+  if (p.relayTable) return p.relayTable.join(', ');
+  return p.relayMultiplier === 1 ? p.table.join(', ') : `${p.table.join(', ')} × ${p.relayMultiplier}`;
+};
+
 const SETTING_TEXT: Record<AthleticsEventSettingKey, (s: AthleticsDrawView['event_settings']['championship']) => string> = {
   timing: (s) => (s.timing === 'hand' ? 'hand timing' : 'fully automatic'),
   windEnabled: (s) => (s.windEnabled ? 'wind on' : 'wind off'),
@@ -49,7 +57,12 @@ export function AthleticsSettingsModal({ eventId, onClose, draw }: { eventId: st
   const [s, setS] = useState<AthleticsSettings | null>(null);
   const [points, setPoints] = useState('');
   const [pointsError, setPointsError] = useState<string | null>(null);
-  useEffect(() => { if (data && !s) { setS(data); setPoints(tableText(data.points.table)); } }, [data, s]);
+  // Relays: null = place points times the multiplier, text = their own table.
+  const [relayText, setRelayText] = useState<string | null>(null);
+  const [relayError, setRelayError] = useState<string | null>(null);
+  useEffect(() => {
+    if (data && !s) { setS(data); setPoints(tableText(data.points.table)); setRelayText(data.points.relayTable ? tableText(data.points.relayTable) : null); }
+  }, [data, s]);
   const save = useApiMutation((body: AthleticsSettings) => api('PUT', path, body), [path], () => {
     // Lanes change every event's suggested rounds, not just the one open.
     qc.invalidateQueries({ predicate: (q) => String(q.queryKey[0] ?? '').endsWith('/athletics') });
@@ -69,8 +82,10 @@ export function AthleticsSettingsModal({ eventId, onClose, draw }: { eventId: st
     if (!s) return;
     const table = parseTable(points);
     if (!table) { setPointsError('Points per place, like 5, 3, 1'); return; }
+    const relayTable = relayText == null ? null : parseTable(relayText);
+    if (relayText != null && !relayTable) { setRelayError('Relay points per place, like 10, 6, 2'); return; }
     const { events: _events, ...rest } = s;
-    save.mutate({ ...rest, points: { ...s.points, table } } as AthleticsSettings, {
+    save.mutate({ ...rest, points: { ...s.points, table, relayTable } } as AthleticsSettings, {
       onSuccess: () => { toast.success('Athletics settings saved'); onClose(); },
       onError: (e: any) => toast.error(e.message),
     });
@@ -106,10 +121,10 @@ export function AthleticsSettingsModal({ eventId, onClose, draw }: { eventId: st
                 options={[{ value: 'hand', label: 'Hand' }, { value: 'fully_automatic', label: 'Fully automatic' }]} />
             </Row>
             <Row label="Break ties to the thousandth" hint="Otherwise athletes with the same shown time share the place.">
-              <Toggle checked={s.thousandths} onChange={(thousandths) => set({ thousandths })} />
+              <Toggle label="Break ties to the thousandth" checked={s.thousandths} onChange={(thousandths) => set({ thousandths })} />
             </Row>
             <Row label="Record wind" hint="For sprints, hurdles, long jump and triple jump.">
-              <Toggle checked={s.windEnabled} onChange={(windEnabled) => set({ windEnabled })} />
+              <Toggle label="Record wind" checked={s.windEnabled} onChange={(windEnabled) => set({ windEnabled })} />
             </Row>
             <Row label="Relay reserves" hint={s.relayReserves ? `Each relay team can name ${s.relayReserves} reserve${s.relayReserves === 1 ? '' : 's'} besides its 4 runners.` : 'Teams name only their 4 runners.'}>
               <CountField hideLabel label="Relay reserves" value={s.relayReserves} min={0} max={ATHLETICS_RELAY.maxReserves} onChange={(relayReserves) => set({ relayReserves })} />
@@ -118,7 +133,7 @@ export function AthleticsSettingsModal({ eventId, onClose, draw }: { eventId: st
 
           <Section title="Jumps and throws">
             <Row label="Jump-off for 1st" hint="High jump and pole vault, when two athletes tie for 1st.">
-              <Toggle checked={s.jumpOff} onChange={(jumpOff) => set({ jumpOff })} />
+              <Toggle label="Jump-off for 1st" checked={s.jumpOff} onChange={(jumpOff) => set({ jumpOff })} />
             </Row>
             <Row label="Attempts in a final" hint={s.fieldAttempts <= 3 ? `Everyone gets ${s.fieldAttempts}, no cut. Qualifying rounds have 3.` : `Everyone gets 3, then the top ${s.fieldFinalists} get ${s.fieldAttempts - 3} more. Qualifying rounds have 3.`}>
               <CountField hideLabel label="Attempts in a final" value={s.fieldAttempts} min={1} max={ATHLETICS_DEFAULTS.attemptsMax} onChange={(fieldAttempts) => set({ fieldAttempts })} />
@@ -153,10 +168,29 @@ export function AthleticsSettingsModal({ eventId, onClose, draw }: { eventId: st
               <ViewTabs size="sm" value={s.points.sharedPlaces} onChange={(sharedPlaces) => set({ points: { ...s.points, sharedPlaces } })}
                 options={[{ value: 'split', label: 'Split' }, { value: 'full', label: 'Full to each' }]} />
             </Row>
-            <Row label="Relay points multiplier" hint="Relays score the place points times this.">
-              <CountField hideLabel label="Relay points multiplier" value={s.points.relayMultiplier} min={0} max={10} step={0.5}
-                onChange={(relayMultiplier) => set({ points: { ...s.points, relayMultiplier } })} />
-            </Row>
+            <div className="py-3">
+              <div className="text-sm font-semibold text-slate-800 dark:text-slate-100">Relay points</div>
+              <div className="mt-2 overflow-x-auto">
+                <ViewTabs size="sm" value={relayText == null ? 'times' : 'own'} onChange={(x) => {
+                  setRelayError(null);
+                  setRelayText(x === 'own' ? (relayText ?? tableText((parseTable(points) ?? s.points.table).map((n) => n * 2))) : null);
+                }} options={[{ value: 'times', label: 'Place points times a number' }, { value: 'own', label: 'Own table' }]} />
+              </div>
+              {relayText == null ? (
+                <div className="mt-2 flex flex-wrap items-center gap-3">
+                  <CountField hideLabel label="Relay points multiplier" value={s.points.relayMultiplier} min={0} max={10} step={0.5}
+                    onChange={(relayMultiplier) => set({ points: { ...s.points, relayMultiplier } })} />
+                  <span className="text-xs text-slate-500 dark:text-slate-400">Relays score the place points times this.</span>
+                </div>
+              ) : (
+                <div className="mt-2">
+                  <input aria-label="Relay points per place" className={cn(PILL_FIELD, 'w-44 px-4 font-mono')} placeholder="10, 6, 2" value={relayText}
+                    onChange={(e) => { setRelayText(e.target.value); setRelayError(null); }} />
+                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Every relay pays these for 1st, 2nd, 3rd and so on.</p>
+                </div>
+              )}
+              <FieldError>{relayError}</FieldError>
+            </div>
           </Section>
         </div>
       )}
@@ -185,14 +219,14 @@ function EventTab({ view, name, f, setF, error }: { view: AthleticsDrawView; nam
       <Callout><span className="font-bold">Only {name}.</span> Anything left on "Same as all events" follows the All events tab.</Callout>
       <Section title="College points">
         <Row label="Add to the college standings" hint="Turn off for a fun or exhibition event. Medals still go on athletes' profiles.">
-          <Toggle checked={f.counts} onChange={(counts) => setF({ counts })} />
+          <Toggle label={`Add ${name} to the college standings`} checked={f.counts} onChange={(counts) => setF({ counts })} />
         </Row>
         {f.counts && (
           <div className="py-3">
             <div className="text-sm font-semibold text-slate-800 dark:text-slate-100">Points per place</div>
             <div className="mt-2 overflow-x-auto">
               <ViewTabs size="sm" value={f.ownPoints ? 'own' : 'default'} onChange={(x) => setF({ ownPoints: x === 'own' })} options={[
-                { value: 'default', label: `Same as all events (${view.settings.points.table.join(', ')})` },
+                { value: 'default', label: `Same as all events (${relayDefault(view)})` },
                 { value: 'own', label: 'Different' },
               ]} />
             </div>
@@ -222,12 +256,12 @@ function EventTab({ view, name, f, setF, error }: { view: AthleticsDrawView; nam
           )}
           {f.different && keys.includes('windEnabled') && (
             <Row label="Record wind" hint="A wind reading per race or attempt.">
-              <Toggle checked={!!v.windEnabled} onChange={(windEnabled) => set({ windEnabled })} />
+              <Toggle label={`Record wind for ${name}`} checked={!!v.windEnabled} onChange={(windEnabled) => set({ windEnabled })} />
             </Row>
           )}
           {f.different && keys.includes('jumpOff') && (
             <Row label="Jump-off for 1st" hint="When two athletes tie for 1st in the final.">
-              <Toggle checked={!!v.jumpOff} onChange={(jumpOff) => set({ jumpOff })} />
+              <Toggle label={`Jump-off for 1st in ${name}`} checked={!!v.jumpOff} onChange={(jumpOff) => set({ jumpOff })} />
             </Row>
           )}
           {f.different && keys.includes('fieldAttempts') && (
