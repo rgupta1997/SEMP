@@ -18,7 +18,8 @@ export const LOCK_TX_TIMEOUT_MS = msFromEnv('LOCK_TX_TIMEOUT_MS', 12_000);
 // via the composition root. The domain/application layers never import this.
 export const prisma = new PrismaClient({
   // Applies to transactions that don't set their own budget.
-  transactionOptions: { timeout: TX_TIMEOUT_MS, maxWait: Math.min(TX_TIMEOUT_MS, 10_000) },
+  // Unraised, maxWait stays Prisma's own 2 s default.
+  transactionOptions: { timeout: TX_TIMEOUT_MS, maxWait: TX_TIMEOUT_MS > 5_000 ? Math.min(TX_TIMEOUT_MS, 10_000) : 2_000 },
 });
 
 export type Prisma = typeof prisma;
