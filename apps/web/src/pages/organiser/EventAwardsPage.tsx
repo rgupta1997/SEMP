@@ -15,6 +15,7 @@ import type { AwardsBoardData } from '../../features/awards/AwardsBoard';
 import { useEvent } from './EventLayout';
 import { useEventPlan } from '../../lib/eventPlan';
 import { CapabilityLock } from '../../components/CapabilityLock';
+import { withoutDraftRaces } from '../../features/athletics/draftRaces';
 
 interface TournamentScope { id: string; name: string; sports: Array<{ id: string; sport_id: string; name: string }> }
 
@@ -39,7 +40,8 @@ export function EventAwardsPage() {
   const { data: ownTypes = [] } = useApi<AwardType[]>(canManage ? ownTypesPath : null);
   // Same queries Results uses, so the match awards here match the match rows there.
   const { data: board } = useApi<AwardsBoardData>(organises ? `/championships/${eventId}/awards/board` : null);
-  const { data: fixtures = [] } = useApi<any[]>(organises ? `/championships/${eventId}/fixtures` : null);
+  const { data: rawFixtures = [] } = useApi<any[]>(organises ? `/championships/${eventId}/fixtures` : null);
+  const fixtures = useMemo(() => withoutDraftRaces(rawFixtures), [rawFixtures]);
 
   const scopes = useMemo<Array<AwardScopeRef & { sport_id?: string }>>(() => {
     const multi = tournaments.length > 1;

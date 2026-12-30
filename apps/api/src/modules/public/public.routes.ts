@@ -3,8 +3,9 @@ import { STANDINGS_AGG_SCOPE, type StandingsAggScope } from '@semp/shared';
 import type { Prisma } from '../../infra/prisma.js';
 import { asyncHandler } from '../../http/middleware/error.js';
 import { NotFoundError } from '../../shared/errors.js';
-import { readStandings, readStandingsBreakdown, countCompletedMatches } from '../standings/standings.service.js';
+import { readStandings, readStandingsBreakdown, countCompletedMatches, standingsUpdatedAt } from '../standings/standings.service.js';
 import { listChampionshipFixtures } from '../championships/fixtures-list.js';
+import { drawView, loadDraw, viewerDrawView } from '../athletics/athletics.service.js';
 import { verifyShareToken } from './share-token.js';
 import { verifySignature, type CertificateFacts } from '../certificates/certificates.service.js';
 import { equalsIgnoreCase } from '../../shared/exact-ci.js';
@@ -51,7 +52,8 @@ export function makePublicRouter(prisma: Prisma): Router {
         select: { id: true, name: true, slug: true, description: true, venue: true, start_date: true, end_date: true, status: true },
       }),
       prisma.championship_organizations.count({ where: { championship_id: id, status: 'approved' } }),
-      prisma.fixtures.count({ where: draw }),
+      // Draft athletics races aren't public yet.
+      prisma.fixtures.count({ where: { ...draw, NOT: { athletics_heats: { athletics_rounds: { status: 'draft' } } } } }),
       countCompletedMatches(prisma, id),
       prisma.tournament_sports.findMany({
         where: { tournaments: { championship_id: id } },
@@ -76,7 +78,7 @@ export function makePublicRouter(prisma: Prisma): Router {
     if (scope !== 'championship' && !scopeId) { res.json({ scope, scope_id: null, standings: [] }); return; }
     const standings = await readStandings(prisma, id, scope, scopeId);
     const completed_matches = await countCompletedMatches(prisma, id, scope, scopeId);
-    res.json({ scope, scope_id: scopeId, standings, completed_matches });
+    res.json({ scope, scope_id: scopeId, standings, completed_matches, updated_at: await standingsUpdatedAt(prisma, id) });
   }));
 
   // Per-event breakdown for one org (same shape as the authed route) - drives the
@@ -102,6 +104,14 @@ export function makePublicRouter(prisma: Prisma): Router {
   router.get('/championships/:token/fixtures', asyncHandler(async (req, res) => {
     const id = await resolve(req.params.token);
     res.json(await listChampionshipFixtures(prisma, id));
+  }));
+
+  // One athletics event's published start lists and official results.
+  router.get('/championships/:token/athletics/:tdId', asyncHandler(async (req, res) => {
+    const id = await resolve(req.params.token);
+    const ctx = await loadDraw(prisma, req.params.tdId);
+    if (ctx.championshipId !== id) throw new NotFoundError('Athletics event');
+    res.json(viewerDrawView(await drawView(prisma, ctx)));
   }));
 
   // Tournament/sport options so the public standings can offer the same filters.

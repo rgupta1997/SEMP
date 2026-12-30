@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowDownUp, ChevronLeft, X } from 'lucide-react';
 import { useApi, useTableControls } from '../../lib/hooks';
@@ -6,7 +6,7 @@ import { usePageTitle } from '../../lib/pageTitle';
 import { EmptyState, PILL_PICK, PillPagination, SearchInput, cn } from '../../components/ui';
 import { PickList } from '../../components/PickList';
 import { ViewTabs } from '../../features/schedule/ScheduleParts';
-import { MatchDayList } from '../../features/personal/MatchParts';
+import { didNotRun, MatchDayList } from '../../features/personal/MatchParts';
 import { SportFilterButton, SportFilterPanel, useSportIcon, useSportOptions } from '../../features/personal/SportFilter';
 import { PILL_GHOST } from '../../features/personal/styles';
 import type { MatchSummary } from '../../components/participant/types';
@@ -50,6 +50,8 @@ export function ParticipantMatchesPage() {
   const [params, setParams] = useSearchParams();
   const orgId = params.get('org');
   const clearOrg = () => setParams((p) => { p.delete('org'); return p; }, { replace: true });
+  // ?open= a race from My Game: shown on top with its results open.
+  const openId = params.get('open');
 
   // One fetch; event, sport and status narrow it here, so every count agrees with the list.
   const { data, isLoading } = useApi<MatchesResponse>(`/me/matches${orgId ? `?organization_id=${orgId}` : ''}`);
@@ -71,6 +73,8 @@ export function ParticipantMatchesPage() {
   const counts = useMemo(() => Object.fromEntries(VIEWS.map((v) => [v.value, scoped.filter((m) => inView(m, v.value)).length])) as Record<View, number>, [scoped]);
   // Your record across what the filters show.
   const record = useMemo(() => ({
+    // A relay the athlete didn't run is listed but not counted.
+    played: scoped.filter((m) => !(m.race && didNotRun(m.race))).length,
     won: scoped.filter((m) => m.result === 'won').length,
     draw: scoped.filter((m) => m.result === 'draw').length,
     lost: scoped.filter((m) => m.result === 'lost').length,
@@ -85,6 +89,15 @@ export function ParticipantMatchesPage() {
     pageSize: 12,
   });
 
+  // A race link (?open=) opens that race in place: go to its page once the list is in.
+  const jumped = useRef<string | null>(null);
+  const openIndex = openId ? t.all.findIndex((m) => m.id === openId) : -1;
+  useEffect(() => {
+    if (openIndex < 0 || jumped.current === openId) return;
+    jumped.current = openId;
+    t.setPage(Math.floor(openIndex / t.pageSize));
+  }, [openIndex, openId, t]);
+
   const filtered = !!eventId || sports.length > 0 || view !== 'all' || !!t.query;
 
   return (
@@ -97,7 +110,7 @@ export function ParticipantMatchesPage() {
       {/* Your record, at a glance: played, then W / D / L. */}
       {all.length > 0 && (
         <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
-          <span className="rounded-full bg-[#0a1630] px-3 py-1 text-white">{scoped.length} match{scoped.length === 1 ? '' : 'es'}</span>
+          <span className="rounded-full bg-[#0a1630] px-3 py-1 text-white">{record.played} match{record.played === 1 ? '' : 'es'}</span>
           <span className="rounded-full bg-emerald-50 px-3 py-1 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-500/15 dark:text-emerald-300 dark:ring-emerald-500/30">{record.won} won</span>
           <span className="rounded-full bg-slate-100 px-3 py-1 text-slate-600 ring-1 ring-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:ring-slate-700">{record.draw} drawn</span>
           <span className="rounded-full bg-rose-50 px-3 py-1 text-rose-700 ring-1 ring-rose-200 dark:bg-rose-500/15 dark:text-rose-300 dark:ring-rose-500/30">{record.lost} lost</span>
@@ -149,7 +162,7 @@ export function ParticipantMatchesPage() {
         />
       ) : (
         <>
-          <MatchDayList matches={t.view} iconOf={iconOf} />
+          <MatchDayList matches={t.view} iconOf={iconOf} openId={openId} />
           <PillPagination page={t.page} pageCount={t.pageCount} total={t.total} pageSize={t.pageSize} onPage={t.setPage} noun="match" plural="matches" />
         </>
       )}

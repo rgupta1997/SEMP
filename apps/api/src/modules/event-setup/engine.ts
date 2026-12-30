@@ -35,7 +35,7 @@ import { Prisma as PrismaNS } from '@prisma/client';
 import {
   SETUP_STEP_KEYS, SETUP_STEPS, KnockoutSheetError, knockoutFromRows, matchFormatSchema, matchPresetByKey,
   isCricketFormat, orgIdPrefix, placeholderEmail, placeholderPhone, stepLabel, tieTemplateFor,
-  eventTemplateFor, isRankingSport,
+  eventTemplateFor, isAthleticsDraw, isRankingSport, athleticsEventByName,
   type EventSetupBlueprint, type ScoringFormat, type KnockoutLayout, type MatchFormat, type SetupCompetitorSpec, type SetupDrawSpec,
   type SetupDrawFormat, type SetupFixtureSpec, type SetupIssue, type SetupMatchSide, type SetupPlatformStep, type SetupStepKey,
   type SetupStepMode,
@@ -194,6 +194,25 @@ export function buildDrawScoringFormat(
     return { code: 'bad_scoring', error: `The ${d.sport} scoring format does not validate: ${i?.path.join('.')} ${i?.message}` };
   }
   return { format, notes };
+}
+
+/** Athletics events are entered by college squads and run as rounds and heats, which the
+ *  organiser sets up in the app: the sheet builds the event and its squads, no fixtures. */
+export const isAthleticsSpec = (d: Pick<SetupDrawSpec, 'sport' | 'discipline'>) => isAthleticsDraw(d.sport, d.discipline);
+const ATHLETICS_NOTE = 'athletics: rounds and start lists are set up in the app, so no fixtures from the sheet';
+
+type DisciplineRow = { id: string; sport_id: string; name: string; championship_id: string | null };
+/** The discipline a Draws row means: the exact name first (this event's own wins), else for
+ *  athletics the catalogue event under another name ("100m" is "100m Sprint"). A gendered
+ *  name is never folded: catalogue disciplines carry no gender, so men's and women's would merge. */
+export function pickDiscipline(rows: DisciplineRow[], sportId: string | null, d: Pick<SetupDrawSpec, 'sport' | 'discipline'>) {
+  const exact = rows.filter((x) => x.sport_id === sportId && lc(x.name) === lc(d.discipline));
+  if (exact.length) return { row: exact.find((x) => x.championship_id) ?? exact[0], alias: false };
+  const event = isAthleticsSpec(d) && !/^(men's|women's|mixed)\s/i.test(d.discipline.trim()) ? athleticsEventByName(d.discipline) : undefined;
+  if (!event) return { row: null, alias: false };
+  const same = rows.filter((x) => x.sport_id === sportId && athleticsEventByName(x.name)?.key === event.key);
+  const row = same.find((x) => !x.championship_id) ?? same[0] ?? null;
+  return { row, alias: !!row };
 }
 
 /** What a draw's `format_config.scoring` is. A Rankings draw scores through the multi-
@@ -631,11 +650,20 @@ export async function resolvePlatform(prisma: Prisma, bp: EventSetupBlueprint, m
     })
     : [];
   const draws = new Map<string, DrawResolution>();
+  const aliasTwins = new Set<string>();
   for (const d of bp.draws) {
     const sportId = sportByName.get(lc(d.sport)) ?? null;
     if (!sportId) issue('error', 'unknown_sport', `Sport "${d.sport}" is not in the Sportagon catalogue`, 'draws');
-    const discs = disciplines.filter((x) => x.sport_id === sportId && lc(x.name) === lc(d.discipline));
-    const disciplineId = (discs.find((x) => x.championship_id) ?? discs[0])?.id ?? null;
+    const picked = pickDiscipline(disciplines, sportId, d);
+    const disciplineId = picked.row?.id ?? null;
+    if (picked.row && picked.alias) {
+      steps.draws.notes.push(`"${d.discipline}" is the catalogue's "${picked.row.name}"`);
+      const twin = bp.draws.find((o) => o.key !== d.key && lc(o.sport) === lc(d.sport) && pickDiscipline(disciplines, sportId, o).row?.id === picked.row!.id);
+      if (twin && !aliasTwins.has(picked.row.id)) {
+        aliasTwins.add(picked.row.id);
+        issue('error', 'duplicate_draw', `${d.sport} · "${d.discipline}" and "${twin.discipline}" are the same event. Keep one row on Draws.`, 'draws');
+      }
+    }
     const formatId = formatByName.get(spaceKey(CATALOG_FORMAT_NAME[d.format] ?? d.format)) ?? null;
     if (!formatId) issue('error', 'unknown_format', `Format "${CATALOG_FORMAT_NAME[d.format] ?? d.format}" is not in the tournament formats catalogue. Ask the Sportagon team to add it.`, 'draws');
     let scoring: MatchFormat | null = null;
@@ -711,6 +739,7 @@ export async function resolvePlatform(prisma: Prisma, bp: EventSetupBlueprint, m
     fixturesOnDraw.set(f.drawKey, existing);
     if (!d) { issue('error', 'unknown_draw', 'A schedule names a draw that is not on the sheet', 'fixtures'); continue; }
     const label = `${d.sport} · ${d.discipline}`;
+    if (isAthleticsSpec(d)) { steps.fixtures.notes.push(`${label}: ${ATHLETICS_NOTE}`); continue; }
     let planned = 0;
     try {
       if (f.kind === 'knockout-rows') {
@@ -1264,13 +1293,15 @@ export async function applyBlueprint(prisma: Prisma, bp: EventSetupBlueprint, st
       tsBySport.set(r.sportId, tsId);
     }
     const drawId = randomUUID();
-    const isRanking = d.format === 'Rankings';
+    const athletics = isAthleticsSpec(d);
+    const isRanking = d.format === 'Rankings' && !athletics;
     await prisma.tournament_disciplines.create({
       data: {
         id: drawId, tournament_sport_id: tsId, discipline_id: disciplineId, format_id: r.formatId,
         venue_id: venueId, status: 'upcoming', display_order: drawIdOf.size,
         // Rankings is individual (no squads, no min/max); its athletes are added in the console.
-        entry_type: isRanking ? 'individual' : 'team',
+        // Athletics takes college squads but stays unset, like events built in the app.
+        entry_type: athletics ? null : isRanking ? 'individual' : 'team',
         squad_min: isRanking ? null : d.squadMin, squad_max: isRanking ? null : d.squadMax,
         format_config: { thirdPlaceMatch: d.thirdPlace, scoring: drawScoringTemplate(d.sport, d.format) } as object,
         scoring_format_id: formatId ?? null,
@@ -1304,9 +1335,11 @@ export async function applyBlueprint(prisma: Prisma, bp: EventSetupBlueprint, st
     let removedLeftOut = 0;
     // Rankings draws are individual: athletes are entered in the scoring console, not as
     // squads, so any Squads row pointing at one is skipped (no team / entry / members).
+    // Athletics is the exception: its college squads are what enter athletes in the app.
     const drawFormatOf = new Map(bp.draws.map((d) => [d.key, d.format]));
+    const athleticsDraws = new Set(bp.draws.filter(isAthleticsSpec).map((d) => d.key));
     for (const s of bp.squads) {
-      if (drawFormatOf.get(s.drawKey) === 'Rankings') continue;
+      if (drawFormatOf.get(s.drawKey) === 'Rankings' && !athleticsDraws.has(s.drawKey)) continue;
       const comp = competitorOf.get(s.competitorKey)!;
       const cid = competitorIdOf.get(s.competitorKey);
       const sportId = sportIdOf.get(s.drawKey);
@@ -1390,6 +1423,7 @@ export async function applyBlueprint(prisma: Prisma, bp: EventSetupBlueprint, st
     const drawId = drawIdOf.get(f.drawKey);
     const draw = bp.draws.find((d) => d.key === f.drawKey)!;
     const label = `${draw.sport} · ${draw.discipline}`;
+    if (isAthleticsSpec(draw)) { rFix.notes.push(`${label}: ${ATHLETICS_NOTE}`); continue; }
     const existing = res.fixturesOnDraw.get(f.drawKey) ?? 0;
     const team = (k: string | null | undefined) => (k ? teamIdOf.get(k) ?? null : null);
     let rows: any[];
@@ -1493,6 +1527,8 @@ export async function verifyBlueprint(prisma: Prisma, bp: EventSetupBlueprint, s
     });
     if (f.kind === 'generate') {
       checked += rows.length;
+      const spec = bp.draws.find((x) => x.key === f.drawKey);
+      if (spec && isAthleticsSpec(spec)) continue;
       if (!rows.length) { failures.push(`${f.drawKey}: no fixtures`); continue; }
       // A Rankings draw is one team-less Event fixture, with its athletes added later in
       // the console - there are no squads to be "drawn", so only check the fixture exists.

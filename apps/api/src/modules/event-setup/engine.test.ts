@@ -4,6 +4,7 @@ import {
   CLEANUP_ORDER, CleanupRefusedError, buildDrawScoringFormat, cleanupBlueprint, createdCount, emptyManifest,
   firstFree, generatedFixturesOf, isTwoStageSetupFormat, knockoutFixturesOf, normaliseManifest, orgCodeOf, platformPlanOf,
   provisionalLogin, setupGeneratedFixtures, slugOf, storableCredential, tableOfKey, type Manifest, type ManifestStore, type Resolution,
+  isAthleticsSpec, pickDiscipline,
 } from './engine.js';
 
 // The pure half of the engine. The database half (resolvePlatform / applyBlueprint)
@@ -147,6 +148,36 @@ describe('fixtures without a database', () => {
     expect(gen).toHaveLength(1);
     expect(gen[0]!.round).toBe('Event');
     expect(gen[0]!.homeTeamId).toBeNull();
+  });
+
+  it('athletics events get no fixtures from the sheet; other ranking sports still do', () => {
+    expect(isAthleticsSpec({ sport: 'Athletics', discipline: '100m' })).toBe(true);
+    expect(isAthleticsSpec({ sport: 'Athletics', discipline: '4×100m Relay' })).toBe(true);
+    expect(isAthleticsSpec({ sport: 'Swimming', discipline: '100m Freestyle' })).toBe(false);
+  });
+
+  it('an athletics name the catalogue knows by another name uses the catalogue discipline', () => {
+    const rows = [
+      { id: 'sprint', sport_id: 'ath', name: '100m Sprint', championship_id: null },
+      { id: 'relay', sport_id: 'ath', name: '4×100m Relay', championship_id: null },
+      { id: 'swim', sport_id: 'swim', name: '100m Freestyle', championship_id: null },
+    ];
+    expect(pickDiscipline(rows, 'ath', { sport: 'Athletics', discipline: '100m' })).toEqual({ row: rows[0], alias: true });
+    expect(pickDiscipline(rows, 'ath', { sport: 'Athletics', discipline: '4x100m Relay' })).toEqual({ row: rows[1], alias: true });
+    expect(pickDiscipline(rows, 'ath', { sport: 'Athletics', discipline: '100M SPRINT' })).toEqual({ row: rows[0], alias: false });
+    // A gendered name stays its own discipline, or men's and women's would share one draw.
+    expect(pickDiscipline(rows, 'ath', { sport: 'Athletics', discipline: "Men's 100m" }).row).toBeNull();
+    expect(pickDiscipline(rows, 'ath', { sport: 'Athletics', discipline: 'Mile' }).row).toBeNull();
+    expect(pickDiscipline(rows, 'swim', { sport: 'Swimming', discipline: '100m' }).row).toBeNull();
+  });
+
+  it('an exact name still wins, this event\'s own row first', () => {
+    const rows = [
+      { id: 'cat', sport_id: 'ath', name: '100m', championship_id: null },
+      { id: 'own', sport_id: 'ath', name: '100m', championship_id: 'c1' },
+      { id: 'sprint', sport_id: 'ath', name: '100m Sprint', championship_id: null },
+    ];
+    expect(pickDiscipline(rows, 'ath', { sport: 'Athletics', discipline: '100m' })).toEqual({ row: rows[1], alias: false });
   });
 
   it('League+Knockout builds only the league stage at import - no knockout seeds', () => {

@@ -18,7 +18,7 @@ const event = (disciplineId: string, name: string, standings: Array<{ orgId: str
   },
 });
 
-function fakeDb() {
+function fakeDb(extra: object = {}) {
   const written: any[] = [];
   const db = {
     standings_rules: {
@@ -28,6 +28,7 @@ function fakeDb() {
           enabled: true,
           events: { [MEN]: 'men', [W_RELAY]: 'women' },
           titles: { Men: { places: [10, 7, 4], participation: 1 }, Women: { places: [10, 7, 4], participation: 1 } },
+          ...extra,
         },
       }],
     },
@@ -65,5 +66,14 @@ describe('a sport with titles on scores its title placings in every table', () =
     await recomputeStandings(db, 'evt-1');
     expect(pointsIn(written, 'championship')).toEqual({ iimk: 20, iimi: 7 });
     expect(pointsIn(written, 'tournament')).toEqual({ iimk: 20, iimi: 7 });
+  });
+});
+
+describe("Men's and Women's tables without titles leave event points as they are", () => {
+  it('every table adds the raw event points (5 + 10, and 3)', async () => {
+    const { db, written } = fakeDb({ convert: false });
+    await recomputeStandings(db, 'evt-1');
+    expect(pointsIn(written, 'sport')).toEqual({ iimk: 15, iimi: 3 });
+    expect(pointsIn(written, 'championship')).toEqual({ iimk: 15, iimi: 3 });
   });
 });

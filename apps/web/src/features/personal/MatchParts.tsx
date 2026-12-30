@@ -1,6 +1,9 @@
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ChevronRight } from 'lucide-react';
-import { formatPoints, KHO_END_LABEL, KHO_END_SHORT, type Settlement } from '@semp/shared';
+import { ChevronDown, ChevronRight, Timer } from 'lucide-react';
+import { formatPoints, KHO_END_LABEL, KHO_END_SHORT, type MyRace, type Settlement } from '@semp/shared';
+import { ordinal } from '../stats/event/parts';
+import { AthleticsInlineResults, athleticsResultsPath } from '../athletics/AthleticsResultsModal';
 import { JerseyBadge } from '../scoring/Jersey';
 import { cn } from '../../components/ui';
 import { LiveDot, TeamAvatar } from '../schedule/ScheduleParts';
@@ -15,12 +18,52 @@ export interface MatchLike {
   sport: string | null; discipline: string | null; championship: { name: string } | null;
   my_team: Side; opponent: Side; my_score: number | null; opp_score: number | null;
   result: string | null;
+  /** Athletics: the race this row is, with this person's lane and result. */
+  race?: MyRace | null;
+}
+
+/** Where a row opens: a match page, or for a race My matches with its results open. */
+export const matchHref = (m: { id: string; race?: MyRace | null }) => (m.race ? `/profile/matches?open=${m.id}` : `/profile/matches/${m.id}`);
+
+/** A relay squad member who didn't run: sees the race, isn't credited with it. */
+export const didNotRun = (r: MyRace) => r.official && r.relay && r.ran === false;
+
+/** A relay member's part: their leg, a named reserve, or just the squad. */
+const relayRole = (r: MyRace) => (!r.relay ? null : r.leg ? `Leg ${r.leg}` : r.reserve ? 'Reserve' : 'Relay with your squad');
+
+/** A race in place of a scoreline: the heat, your lane, and once official your result. */
+export function RaceBlock({ m }: { m: MatchLike & { race: MyRace } }) {
+  const r = m.race;
+  const slot = r.lane != null ? `Lane ${r.lane}` : r.order != null ? `Order ${r.order}` : null;
+  const result = r.official && !didNotRun(r) && (r.place != null || !!r.status);
+  const sep = <span aria-hidden className="h-3.5 w-px self-center bg-slate-300 dark:bg-slate-600" />;
+  // Race on top; result, mark and lane on one left-aligned line under it.
+  return (
+    <span className="block space-y-1">
+      <span className="flex items-center gap-2.5">
+        <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-[var(--accent)]/15 text-[var(--accent-deep)] dark:text-[var(--accent)]"><Timer size={14} aria-hidden /></span>
+        <span className="min-w-0 flex-1 truncate text-sm font-black text-slate-900 dark:text-slate-100">{[m.discipline, m.round].filter(Boolean).join(' · ')}</span>
+      </span>
+      {didNotRun(r) ? (
+        <span className="block pl-[38px] text-xs text-slate-500 dark:text-slate-400">You didn't run in this relay, so its result isn't added to your record.</span>
+      ) : (
+        <span className="flex flex-wrap items-baseline gap-x-2.5 pl-[38px] text-xs text-slate-500 dark:text-slate-400">
+          {result && <span className="text-sm font-black tabular-nums text-slate-900 dark:text-slate-100">{r.status ?? ordinal(r.place!)}</span>}
+          {result && r.mark && <>{sep}<span className="text-sm font-semibold tabular-nums text-slate-700 dark:text-slate-200">{r.mark}</span></>}
+          {result && r.qualified && <span className="rounded bg-emerald-100 px-1 text-[11px] font-black text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-200" title={r.qualified === 'Q' ? 'Qualified by place' : 'Qualified by mark'}>{r.qualified}</span>}
+          {result && (slot || r.relay) && sep}
+          <span>{[slot, relayRole(r)].filter(Boolean).join(' · ') || (result ? '' : 'Start list to come')}</span>
+        </span>
+      )}
+    </span>
+  );
 }
 
 export const score = (n: number | null) => (n != null ? formatPoints(n) : '-');
 
 /** Two scoreline rows, crest + name + score; the side that won (or leads) in bold. */
 export function Scoreline({ m, live = false, kicks }: { m: MatchLike; live?: boolean; kicks?: [number, number] | null }) {
+  if (m.race) return <RaceBlock m={m as MatchLike & { race: MyRace }} />;
   const mine = m.my_score ?? 0; const theirs = m.opp_score ?? 0;
   const lead = m.result === 'won' || (live && mine > theirs) ? 'me' : m.result === 'lost' || (live && theirs > mine) ? 'them' : null;
   const row = (team: Side, value: number | null, on: boolean, k?: number) => (
@@ -73,6 +116,8 @@ export function MatchTag({ m }: { m: MatchLike }) {
   if (m.status === 'live') {
     return <span className="inline-flex items-center gap-1 rounded-md bg-rose-500 px-2 py-0.5 text-[11px] font-black uppercase tracking-wider text-white"><LiveDot className="h-1.5 w-1.5" />Live</span>;
   }
+  if (m.race && didNotRun(m.race)) return <span className={cn('rounded-md px-2 py-0.5 text-[11px] font-black uppercase tracking-wider ring-1', RESULT_TAG.draw)}>Didn't run</span>;
+  if (m.race?.official) return <span className={cn('rounded-md px-2 py-0.5 text-[11px] font-black uppercase tracking-wider ring-1', RESULT_TAG.won)}>Official</span>;
   const key = m.result === 'won' || m.result === 'lost' || m.result === 'draw' ? m.result
     : m.status === 'completed' ? 'awaiting' : 'upcoming';
   const label = { won: 'Won', lost: 'Lost', draw: 'Drawn', awaiting: 'Played', upcoming: 'Upcoming' }[key];
@@ -106,9 +151,35 @@ function dayLabel(iso: string | null) {
 const clock = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', hour12: true }).toUpperCase() : 'TBC');
 
 /** One match: kick-off time, the scoreline with its meta, and how it stands. */
-function MatchLine({ m, iconOf }: { m: MatchRowData; iconOf: (s: string | null) => string }) {
+function MatchLine({ m, iconOf, open: startOpen = false }: { m: MatchRowData; iconOf: (s: string | null) => string; open?: boolean }) {
   const nav = useNavigate();
   const live = m.status === 'live';
+  const [open, setOpen] = useState(startOpen);
+  const rowRef = useRef<HTMLDivElement>(null);
+  // A race opened from a link scrolls into view.
+  useEffect(() => { if (startOpen) rowRef.current?.scrollIntoView({ block: 'center' }); }, [startOpen]);
+  // A race opens its results right here; a match goes to its own page.
+  if (m.race) {
+    return (
+      <div ref={rowRef} className="border-t border-slate-100 first:border-t-0 dark:border-slate-800">
+        <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open}
+          className="group flex w-full items-center gap-3 px-4 py-3 text-left transition hover:bg-slate-50/70 focus:outline-none focus-visible:bg-slate-50 dark:hover:bg-slate-800/30">
+          <span className={cn('w-16 shrink-0 text-xs font-black tabular-nums', live ? 'text-rose-600 dark:text-rose-300' : 'text-slate-500 dark:text-slate-400')}>{clock(m.scheduled_at)}</span>
+          <span className="min-w-0 flex-1 space-y-2">
+            <RaceBlock m={m as MatchRowData & { race: MyRace }} />
+            <MatchMeta m={m} iconOf={iconOf} />
+          </span>
+          <span className="flex shrink-0 flex-col items-end gap-1 text-right"><MatchTag m={m} /></span>
+          <ChevronDown size={16} className={cn('shrink-0 text-slate-300 transition max-sm:hidden', open && 'rotate-180')} aria-hidden />
+        </button>
+        {open && (
+          <div className="border-t border-slate-100 bg-slate-50/50 px-3 py-3 dark:border-slate-800 dark:bg-slate-800/20 sm:px-4">
+            <AthleticsInlineResults path={athleticsResultsPath(m.race.td_id)} fixtureId={m.id} />
+          </div>
+        )}
+      </div>
+    );
+  }
   return (
     <button type="button" onClick={() => nav(`/profile/matches/${m.id}`)}
       className="group flex w-full items-center gap-3 border-t border-slate-100 px-4 py-3 text-left transition first:border-t-0 hover:bg-slate-50/70 focus:outline-none focus-visible:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800/30">
@@ -129,7 +200,7 @@ function MatchLine({ m, iconOf }: { m: MatchRowData; iconOf: (s: string | null) 
 
 
 /** A list of matches, each day under its own heading ("Today", "Sat 22 Nov"). */
-export function MatchDayList({ matches, iconOf }: { matches: MatchRowData[]; iconOf: (s: string | null) => string }) {
+export function MatchDayList({ matches, iconOf, openId }: { matches: MatchRowData[]; iconOf: (s: string | null) => string; openId?: string | null }) {
   const days: Array<{ label: string; rows: MatchRowData[] }> = [];
   for (const row of matches) {
     const label = dayLabel(row.scheduled_at);
@@ -142,7 +213,7 @@ export function MatchDayList({ matches, iconOf }: { matches: MatchRowData[]; ico
           <h2 className="flex items-center justify-between border-b border-slate-100 bg-slate-50/70 px-4 py-2 text-[11px] font-black uppercase tracking-[0.12em] text-slate-500 dark:border-slate-800 dark:bg-slate-800/30 dark:text-slate-400">
             {g.label}<span className="font-bold tabular-nums text-slate-400">{g.rows.length}</span>
           </h2>
-          {g.rows.map((row) => <MatchLine key={row.id} m={row} iconOf={iconOf} />)}
+          {g.rows.map((row) => <MatchLine key={row.id} m={row} iconOf={iconOf} open={row.id === openId} />)}
         </section>
       ))}
     </div>

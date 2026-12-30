@@ -42,6 +42,8 @@ export function useDialog(open: boolean, onClose: () => void) {
     }, 40);
 
     const onKey = (e: KeyboardEvent) => {
+      // Escape inside an open dropdown or calendar (portalled outside the dialog) is theirs: it closes them, not the dialog.
+      if (e.key === 'Escape' && (e.target as Element | null)?.closest?.('.z-popover') && !ref.current?.contains(e.target as Node)) return;
       if (e.key === 'Escape') { e.stopPropagation(); onCloseRef.current(); return; }
       if (e.key !== 'Tab' || !ref.current) return;
       const focusable = [...ref.current.querySelectorAll<HTMLElement>(

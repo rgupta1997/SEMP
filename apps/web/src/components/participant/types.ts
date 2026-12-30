@@ -1,5 +1,5 @@
 // Shapes returned by the /me/* participant dashboard endpoints.
-import type { Settlement } from '@semp/shared';
+import type { MyRace, Settlement } from '@semp/shared';
 
 export interface CareerStatsData {
   total_events: number;
@@ -48,6 +48,8 @@ export interface MatchSummary {
   result: MatchResult;
   /** Shirt number worn in this match (its team sheet); null with no sheet. */
   my_jersey?: number | null;
+  /** Athletics: the race this row is. */
+  race?: MyRace | null;
 }
 
 export interface Achievement {

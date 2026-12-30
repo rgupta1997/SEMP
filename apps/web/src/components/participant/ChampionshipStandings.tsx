@@ -35,7 +35,7 @@ interface StandingRow {
   detail: Record<string, number>;
   rank: number | null;
 }
-interface StandingsResponse { scope: string; scope_id: string | null; standings: StandingRow[]; completed_matches: number }
+interface StandingsResponse { scope: string; scope_id: string | null; standings: StandingRow[]; completed_matches: number; updated_at?: string | null }
 
 const TH = 'px-3 py-2.5 text-[10px] font-black uppercase tracking-[0.12em] text-slate-400';
 
@@ -98,7 +98,11 @@ export function ChampionshipStandings({ championshipId, apiBase }: { championshi
               options={[{ value: '', label: 'All sports' }, ...sportOptions]} /></div>
           )}
         </div>
-        <RefreshBar updatedAt={dataUpdatedAt} isFetching={isFetching} onRefresh={() => refetch()} />
+        <div className="flex flex-wrap items-center gap-3">
+          {/* When the points last changed, not when this page last fetched them. */}
+          {data?.updated_at && <span className="text-xs text-slate-500 dark:text-slate-400">Points updated {new Date(data.updated_at).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>}
+          <RefreshBar updatedAt={dataUpdatedAt} isFetching={isFetching} onRefresh={() => refetch()} />
+        </div>
       </div>
 
       {isLoading ? (

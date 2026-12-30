@@ -198,7 +198,9 @@ export async function readSportStats(db: Db, championshipId: string, sportId: st
              home_team_id, away_team_id, winner_team_id, home_score, away_score,
              pool_number, live_started_at, venue_ground_id, home_slot_label, away_slot_label,
              case when locked_at is not null then live_state end as live_state
-      from fixtures where tournament_discipline_id = any(${drawIds}::uuid[])`,
+      from fixtures where tournament_discipline_id = any(${drawIds}::uuid[])
+        and not exists (select 1 from athletics_heats ah join athletics_rounds ar on ar.id = ah.round_id
+                         where ah.fixture_id = fixtures.id and ar.status = 'draft')`,
     db.$queryRaw<Array<{ team_id: string; draw_id: string | null; label: string }>>`
       select te.team_id, te.tournament_discipline_id as draw_id,
              coalesce(tm.short_name, ou.code, ou.name, o.short_name, o.name, tm.name) as label
@@ -428,7 +430,10 @@ export async function readSportStats(db: Db, championshipId: string, sportId: st
       const live = f.status === 'live' || !!f.live_started_at;
       return {
         fixture_id: f.id, draw: drawName.get(f.draw_id) ?? '', round: f.round,
-        home: side(f.home_team_id, f.home_slot_label), away: side(f.away_team_id, f.away_slot_label),
+        // A race or ranking event has no two sides: its round ("Heat 1") names it.
+        ...(!f.home_team_id && !f.away_team_id && !f.home_slot_label && !f.away_slot_label
+          ? { home: f.round ?? 'Event', away: '' }
+          : { home: side(f.home_team_id, f.home_slot_label), away: side(f.away_team_id, f.away_slot_label) }),
         at: f.scheduled_at?.toISOString() ?? null, ground: f.venue_ground_id ? groundName.get(f.venue_ground_id) ?? null : null,
         live, score: live && f.home_score != null && f.away_score != null ? `${f.home_score}-${f.away_score}` : null,
       };

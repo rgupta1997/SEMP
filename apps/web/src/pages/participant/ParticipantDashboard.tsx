@@ -6,7 +6,8 @@ import { useApi, fmtDate, fmtDateRange } from '../../lib/hooks';
 import { eventStatusLook } from '../../lib/eventStatus';
 import { EmptyState, cn } from '../../components/ui';
 import { useSportIcon } from '../../features/personal/SportFilter';
-import { KitStripes } from '../../features/personal/MatchParts';
+import { KitStripes, matchHref } from '../../features/personal/MatchParts';
+import { ordinal } from '../../features/stats/event/parts';
 import { PERSONAL_NAVY } from '../../features/personal/styles';
 import type { AchievementGroup, DashboardData, EventCardData, MatchSummary } from '../../components/participant/types';
 
@@ -71,8 +72,28 @@ const FORM_LOOK: Record<string, { letter: string; band: string }> = {
 };
 
 /** One result in the latest-form row: a coloured band with W/D/L, the score, who it was against. */
+/** Medal colours for a race place; any other place is navy. */
+const RACE_BAND = ['', 'bg-amber-500', 'bg-slate-400', 'bg-orange-400'];
+
 function FormTile({ m, iconOf }: { m: MatchSummary; iconOf: (s: string | null) => string }) {
   const nav = useNavigate();
+  if (m.race) {
+    const r = m.race;
+    return (
+      <button type="button" onClick={() => nav(matchHref(m))}
+        className="group flex w-40 shrink-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md dark:border-slate-800 dark:bg-slate-900">
+        <span className={cn('flex items-center justify-between px-3 py-1.5 text-white', (!r.status && r.place != null && RACE_BAND[r.place]) || 'bg-[#0a1630]')}>
+          <span className="text-sm font-black uppercase tracking-wider">{r.status ?? (r.place != null ? ordinal(r.place) : '-')}</span>
+          <span className="text-sm" aria-hidden>{iconOf(m.sport)}</span>
+        </span>
+        <span className="flex flex-1 flex-col gap-1 p-3">
+          <span className="text-2xl font-black tabular-nums text-slate-900 dark:text-slate-100">{r.mark ?? '-'}</span>
+          <span className="line-clamp-2 text-xs font-semibold leading-snug text-slate-600 dark:text-slate-300">{[m.discipline, m.round].filter(Boolean).join(' · ')}</span>
+          <span className="mt-auto pt-1 text-[10px] font-semibold uppercase tracking-wider text-slate-400">{m.scheduled_at ? fmtDate(m.scheduled_at) : 'Date TBC'}</span>
+        </span>
+      </button>
+    );
+  }
   const look = FORM_LOOK[m.result] ?? (m.status === 'live' ? { letter: 'LIVE', band: 'bg-rose-500' } : { letter: 'NEXT', band: 'bg-sky-500' });
   const scored = m.my_score != null && m.opp_score != null;
   return (

@@ -118,7 +118,9 @@ export async function readEventStats(db: Db, championshipId: string): Promise<Ev
     drawIds.length ? db.$queryRaw<FixtureRow[]>`
       select id, tournament_discipline_id as draw_id, status, round, stage_sequence, locked_at, scheduled_at, venue_ground_id,
              home_team_id, away_team_id, winner_team_id, home_score, away_score, home_slot_label, away_slot_label
-      from fixtures where tournament_discipline_id = any(${drawIds}::uuid[])` : Promise.resolve([] as FixtureRow[]),
+      from fixtures where tournament_discipline_id = any(${drawIds}::uuid[])
+        and not exists (select 1 from athletics_heats ah join athletics_rounds ar on ar.id = ah.round_id
+                         where ah.fixture_id = fixtures.id and ar.status = 'draft')` : Promise.resolve([] as FixtureRow[]),
     // Each entered team and the contingent it stands for (unit, else organisation), like standings.
     db.$queryRaw<EntryRow[]>`
       select te.team_id, te.organization_id, te.org_unit_id, t.sport_id,

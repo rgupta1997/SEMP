@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Activity, AlertCircle, ArrowRight, BarChart3, CalendarClock, CalendarRange, Check, CheckCircle2, ChevronDown, ChevronLeft,
@@ -14,6 +14,7 @@ import { eventStatusLook } from '../../lib/eventStatus';
 import { useEventSections } from '../../lib/eventSections';
 import { SectionVisibility } from '../../features/event-setup/SectionVisibility';
 import { BetaTag } from '../../components/BetaTag';
+import { withoutDraftRaces } from '../../features/athletics/draftRaces';
 
 const CARD = 'overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900';
 const CARD_HEAD = 'flex items-center justify-between gap-3 border-b border-slate-100 px-4 py-3 dark:border-slate-800';
@@ -67,7 +68,8 @@ export function EventDashboard() {
   const { data: teams = [], isLoading: teamsLoading } = useApi<any[]>(`/teams?championship_id=${eventId}`);
   const { data: enrollments = [], isLoading: enrollmentsLoading } = useApi<any[]>(`/championships/${eventId}/enrollments`);
   const { data: draws = [], isLoading: drawsLoading } = useApi<any[]>(`/championships/${eventId}/draws`);
-  const { data: fixtures = [], isLoading: fixturesLoading } = useApi<any[]>(`/championships/${eventId}/fixtures`);
+  const { data: rawFixtures = [], isLoading: fixturesLoading } = useApi<any[]>(`/championships/${eventId}/fixtures`);
+  const fixtures = useMemo(() => withoutDraftRaces(rawFixtures), [rawFixtures]);
   const { data: officials = [], isLoading: officialsLoading } = useApi<any[]>(organises ? `/championships/${eventId}/officials` : null);
   const { data: venues = [], isLoading: venuesLoading } = useApi<any[]>(`/venues?championship_id=${eventId}`);
   const { data: grounds = [] } = useApi<any[]>(organises ? `/championships/${eventId}/grounds` : null);

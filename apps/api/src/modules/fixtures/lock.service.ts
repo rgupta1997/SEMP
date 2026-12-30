@@ -1,6 +1,6 @@
 import type { Request } from 'express';
 import { KNOCKOUT_ROUND, THIRD_PLACE_ROUND, formatPoints, isKnockoutFixture } from '@semp/shared';
-import type { Db, Prisma } from '../../infra/prisma.js';
+import { LOCK_TX_TIMEOUT_MS, type Db, type Prisma } from '../../infra/prisma.js';
 import { BusinessRuleError, NotFoundError } from '../../shared/errors.js';
 import { friendlyError } from '../../http/middleware/error.js';
 import { audit, auditSystem, AUDIT_ACTIONS } from '../iam/audit.service.js';
@@ -40,8 +40,11 @@ import { resolveFixtureParticipants, type FixtureParticipants } from './particip
  * maxWait (waiting for a pooled connection) comes first and counts toward the same
  * ceiling, so the two together stay at 15s.
  */
-const LOCK_TX = { timeout: 12_000, maxWait: 3_000 } as const;
+// Configurable for a slow local link (LOCK_TX_TIMEOUT_MS); deployed it stays 12 s, see above.
+const LOCK_TX = { timeout: LOCK_TX_TIMEOUT_MS, maxWait: LOCK_TX_TIMEOUT_MS > 12_000 ? 10_000 : 3_000 } as const;
 import { refreshCareerStatsForFixture } from '../records/career-stats.service.js';
+import { athleticsHeatOf, lockAthleticsHeat, reopenAthleticsHeat, type AthleticsLockOutcome } from '../athletics/progression.service.js';
+import { afterAthleticsLock, afterAthleticsReopen } from '../athletics/after-lock.js';
 
 // The scorecard state machine - the spine of every "verified" claim in the product.
 //
@@ -178,6 +181,11 @@ function eventRankingRows(live: unknown): Array<{ place?: number | null }> | nul
 
 // A label the audit trail can keep after the teams are gone: "IIMB vs IIMA, Football".
 function fixtureLabel(fx: any): string {
+  // A race has no sides: "Athletics · 100m Sprint, Heat 1".
+  if (!fx.teams_fixtures_home_team_idToteams && !fx.teams_fixtures_away_team_idToteams && !fx.home_team_id && !fx.away_team_id) {
+    const where = [fx.tournament_disciplines?.tournament_sports?.sports?.name, fx.tournament_disciplines?.disciplines?.name].filter(Boolean).join(' · ');
+    if (where || fx.round) return [where, fx.round].filter(Boolean).join(', ');
+  }
   const home = fx.teams_fixtures_home_team_idToteams?.name ?? 'TBD';
   const away = fx.teams_fixtures_away_team_idToteams?.name ?? 'TBD';
   const sport = fx.tournament_disciplines?.tournament_sports?.sports?.name;
@@ -284,10 +292,14 @@ export async function lockScorecard(prisma: Prisma, req: Request | null, fixture
   // Everything that must be all-or-nothing happens in here. The audit entry and any
   // notification are deliberately OUTSIDE: an audit row describing a rolled-back lock
   // would be a lie, and an email cannot be un-sent.
-  const { fx, label, championshipId, fromStatus, participants, newAchievements } = await prisma.$transaction(async (tx) => {
+  const { fx, label, championshipId, fromStatus, participants, newAchievements, athletics } = await prisma.$transaction(async (tx) => {
     const current = await tx.fixtures.findUnique({ where: { id: fixtureId }, ...FIXTURE_FOR_LOCK });
     if (!current) throw new NotFoundError('Fixture');
-    assertLockable(current);
+    // An athletics race has its own completeness rules, places, qualifiers and final points.
+    const heat = current.scorecard_status === 'locked' ? null : await athleticsHeatOf(tx, current.id);
+    let athletics: AthleticsLockOutcome | null = null;
+    if (heat) athletics = await lockAthleticsHeat(tx, current.id, heat);
+    else assertLockable(current);
     // Before publishing anything: a bracket match with nobody to advance would
     // stall the next round silently.
     await assertKnockoutHasWinner(tx, current);
@@ -351,8 +363,13 @@ export async function lockScorecard(prisma: Prisma, req: Request | null, fixture
       fromStatus: current.scorecard_status,
       participants,
       newAchievements,
+      athletics,
     };
   }, LOCK_TX);
+
+  // Drawing the next round makes races of its own: after the commit, and best-effort -
+  // the organiser can always draw it from the Start lists tab.
+  if (athletics) await afterAthleticsLock(prisma, req, fixtureId, athletics);
 
   /**
    * PER-PLAYER STATISTICS, AFTER THE COMMIT - and this position is the whole point.
@@ -503,12 +520,14 @@ export async function unlockScorecard(prisma: Prisma, req: Request, fixtureId: s
     throw new BusinessRuleError('Give a reason for the correction - it is recorded against the result.');
   }
 
-  const { fx, label, championshipId, fromVersion } = await prisma.$transaction(async (tx) => {
+  const { fx, label, championshipId, fromVersion, reopened } = await prisma.$transaction(async (tx) => {
     const current = await tx.fixtures.findUnique({ where: { id: fixtureId }, ...FIXTURE_FOR_LOCK });
     if (!current) throw new NotFoundError('Fixture');
     if (current.scorecard_status !== 'locked') {
       throw new BusinessRuleError('This scorecard is not locked, so there is nothing to correct.');
     }
+    const heat = await athleticsHeatOf(tx, current.id);
+    const reopened = heat ? await reopenAthleticsHeat(tx, current.id, heat) : null;
 
     // Back to submitted, and the version moves on so anything generated from the old
     // one (certificates, lifetime entries) can be told apart from what comes next.
@@ -540,8 +559,10 @@ export async function unlockScorecard(prisma: Prisma, req: Request, fixtureId: s
       label: fixtureLabel(current),
       championshipId: championshipOf(current),
       fromVersion: current.lock_version,
+      reopened,
     };
   }, LOCK_TX);
+  if (reopened?.clearedNext) await afterAthleticsReopen(prisma, championshipId);
 
   await audit(prisma, req, {
     action: AUDIT_ACTIONS.fixtureUnlocked,

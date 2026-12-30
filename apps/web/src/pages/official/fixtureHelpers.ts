@@ -10,7 +10,8 @@ export function teamShort(t: any): string { return t?.short_name?.trim() || team
 // every competitor is ranked together - so the generator emits one team-less fixture
 // with round 'Event'. There's no opponent to decide, so showing "TBD vs TBD" is wrong;
 // callers show the discipline name instead.
-export function isRankingEvent(f: any): boolean { return f?.round === 'Event' && !homeTeam(f) && !awayTeam(f); }
+// Athletics races ("Heat 1", "Final") carry athletics_heats and are team-less too.
+export function isRankingEvent(f: any): boolean { return (f?.round === 'Event' || !!f?.athletics_heats) && !homeTeam(f) && !awayTeam(f); }
 // Organization sub-heading for a team (short name preferred), '' when unaffiliated.
 export function orgLabel(t: any): string { return t?.organizations?.short_name || t?.organizations?.name || ''; }
 

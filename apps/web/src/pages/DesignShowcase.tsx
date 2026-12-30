@@ -64,7 +64,7 @@ export function DesignShowcase() {
           <SearchInput value={search} onChange={setSearch} placeholder="Search…" className="w-full" />
           <div className="flex items-center gap-4">
             <label className="flex items-center gap-2 text-sm"><Checkbox checked={checked} onChange={setChecked} /> Checkbox</label>
-            <Toggle checked={on} onChange={setOn} />
+            <Toggle label="Toggle" checked={on} onChange={setOn} />
             <Segmented value={seg} onChange={setSeg} options={[{ value: 'grid', label: 'Grid' }, { value: 'list', label: 'List' }]} />
           </div>
         </div>

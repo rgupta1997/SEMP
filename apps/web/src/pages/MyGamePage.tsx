@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight, CalendarClock, ChevronRight, ClipboardPen, Compass, Medal, Trophy, Users, type LucideIcon } from 'lucide-react';
-import { KHO_END_LABEL, KHO_END_SHORT } from '@semp/shared';
+import { type MyRace, KHO_END_LABEL, KHO_END_SHORT } from '@semp/shared';
 import { useApi } from '../lib/hooks';
 import { useAuth } from '../lib/auth';
 import { usePageTitle } from '../lib/pageTitle';
@@ -10,7 +10,7 @@ import { LiveDot, TeamAvatar } from '../features/schedule/ScheduleParts';
 import { PILL_GHOST, PILL_TEAL, TEAL_TILE } from '../features/personal/styles';
 import { MyGameSkeleton } from '../features/personal/MyGameSkeleton';
 import { PlayerBadge } from '../features/personal/PlayerBadge';
-import { DayTile, MatchMeta, RESULT_TAG, Scoreline, score } from '../features/personal/MatchParts';
+import { DayTile, MatchMeta, matchHref, RaceBlock, RESULT_TAG, Scoreline, score } from '../features/personal/MatchParts';
 
 // My Game - personal landing screen (PG-10, F-040..F-044). A new account lands here with
 // nothing, so empty states must read as a beginning, not a broken page.
@@ -27,6 +27,8 @@ interface Match {
   /** Kho kho: settled on minimum chase or won by an innings. */
   settled?: 'minimum_chase' | 'innings' | null;
   result: 'won' | 'lost' | 'draw' | 'pending' | null;
+  /** Athletics: the race this row is. */
+  race?: MyRace | null;
   reason?: string;
 }
 
@@ -134,6 +136,15 @@ function FixtureCard({ next, iconOf, onOpen, emptyAction }: {
       </div>
       {next ? (
         <>
+          {next.race ? (
+            <div className="flex items-center gap-3 px-4 py-4">
+              <div className="min-w-0 flex-1"><RaceBlock m={next as Match & { race: NonNullable<Match['race']> }} /></div>
+              <div className="shrink-0 text-center">
+                <div className="text-xl font-black tabular-nums sm:text-2xl">{at ? clock(at) : 'TBC'}</div>
+                <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">{at ? at.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }) : 'Time to be confirmed'}</div>
+              </div>
+            </div>
+          ) : (
           <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 px-4 py-4">
             <Side team={next.my_team} />
             <div className="text-center">
@@ -142,11 +153,12 @@ function FixtureCard({ next, iconOf, onOpen, emptyAction }: {
             </div>
             <Side team={next.opponent} />
           </div>
+          )}
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50 px-4 py-2.5 dark:border-slate-800 dark:bg-slate-800/40">
             <span className="min-w-0 truncate text-xs font-semibold text-slate-600 dark:text-slate-300">
               <span aria-hidden>{iconOf(next.sport)} </span>{[next.sport, next.discipline, next.round].filter(Boolean).join(' · ')}
             </span>
-            <button type="button" onClick={onOpen} className={PILL_TEAL}>Open match<ArrowRight size={14} aria-hidden /></button>
+            <button type="button" onClick={onOpen} className={PILL_TEAL}>{next.race ? 'Open race' : 'Open match'}<ArrowRight size={14} aria-hidden /></button>
           </div>
         </>
       ) : (
@@ -280,7 +292,7 @@ export function MyGamePage() {
             </div>
           </div>
           <FixtureCard next={n} iconOf={iconOf}
-            onOpen={() => n && nav(`/profile/matches/${n.id}`)}
+            onOpen={() => n && nav(matchHref(n))}
             emptyAction={d.teams.length
               ? <Link to="/profile/matches" className={PILL_TEAL}><CalendarClock size={14} aria-hidden />My matches</Link>
               : <Link to="/discover" className={PILL_TEAL}><Compass size={14} aria-hidden />Find an event</Link>} />
@@ -314,9 +326,9 @@ export function MyGamePage() {
               </div>
               <ul>
                 {d.live.slice(0, LIVE_LIMIT).map((g) => (
-                  <li key={g.id}>
-                    <button type="button" onClick={() => nav(`/profile/matches/${g.id}`)}
-                      className="group flex w-full items-center gap-3 border-t border-slate-100 px-4 py-3 text-left transition first:border-t-0 hover:bg-rose-50/40 dark:border-slate-800 dark:hover:bg-rose-500/5">
+                  <li key={g.id} className="border-t border-slate-100 first:border-t-0 dark:border-slate-800">
+                    <button type="button" onClick={() => nav(matchHref(g))}
+                      className="group flex w-full items-center gap-3 px-4 py-3 text-left transition hover:bg-rose-50/40 dark:hover:bg-rose-500/5">
                       <span className="min-w-0 flex-1 space-y-2">
                         <Scoreline m={g} live />
                         <MatchMeta m={g} iconOf={iconOf} />
@@ -351,7 +363,12 @@ export function MyGamePage() {
                     <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-slate-50 text-xl dark:bg-slate-800/60" aria-hidden>{iconOf(p.sport)}</span>
                     <span className="min-w-0 flex-1">
                       <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                        <span className="truncate text-sm font-black text-slate-900 dark:text-slate-100">{p.my_team?.name ?? 'TBC'} <span className="font-semibold text-slate-400">vs</span> {p.opponent?.name ?? 'TBC'}</span>
+                        <span className="truncate text-sm font-black text-slate-900 dark:text-slate-100">
+                          {/* A race or ranking event has no two sides: name it by event and round. */}
+                          {!p.my_team && !p.opponent
+                            ? [p.discipline ?? p.sport, p.round].filter(Boolean).join(' · ')
+                            : <>{p.my_team?.name ?? 'TBC'} <span className="font-semibold text-slate-400">vs</span> {p.opponent?.name ?? 'TBC'}</>}
+                        </span>
                       </span>
                       <MatchMeta m={p} iconOf={() => ''} />
                       <span className="mt-1 inline-flex items-center gap-1 rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-amber-800 dark:bg-amber-500/15 dark:text-amber-200">{p.reason ?? 'Needs your attention'}</span>
@@ -386,9 +403,9 @@ export function MyGamePage() {
                 {(expanded.recent ? d.recent : d.recent.slice(0, ROW_LIMIT)).map((r) => {
                   const look = lookOf(r.result);
                   return (
-                    <li key={r.id}>
-                      <button type="button" onClick={() => nav(`/profile/matches/${r.id}`)}
-                        className="group flex w-full items-center gap-3 border-t border-slate-100 px-4 py-3 text-left transition first:border-t-0 hover:bg-slate-50/70 dark:border-slate-800 dark:hover:bg-slate-800/30">
+                    <li key={r.id} className="border-t border-slate-100 first:border-t-0 dark:border-slate-800">
+                      <button type="button" onClick={() => nav(matchHref(r))}
+                        className="group flex w-full items-center gap-3 px-4 py-3 text-left transition hover:bg-slate-50/70 dark:hover:bg-slate-800/30">
                         <DayTile iso={r.scheduled_at} />
                         <span className="min-w-0 flex-1 space-y-2">
                           <Scoreline m={r} />

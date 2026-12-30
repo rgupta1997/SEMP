@@ -1,8 +1,26 @@
 import { PrismaClient } from '@prisma/client';
 
+/** A whole number of milliseconds from the environment, or the fallback. */
+const msFromEnv = (name: string, fallback: number): number => {
+  const n = Number(process.env[name]);
+  return Number.isFinite(n) && n >= 1000 ? Math.floor(n) : fallback;
+};
+
+/**
+ * Transaction budgets, raisable for a slow link (a laptop far from the database).
+ * Deployed defaults stay short: Lambda ends a request at 15 s, so a longer budget there
+ * turns an honest "not saved" into a bare gateway error. Only raise them locally.
+ */
+export const TX_TIMEOUT_MS = msFromEnv('PRISMA_TX_TIMEOUT_MS', 5_000);
+export const LOCK_TX_TIMEOUT_MS = msFromEnv('LOCK_TX_TIMEOUT_MS', 12_000);
+
 // Single PrismaClient, created here and shared with every persistence adapter
 // via the composition root. The domain/application layers never import this.
-export const prisma = new PrismaClient();
+export const prisma = new PrismaClient({
+  // Applies to transactions that don't set their own budget.
+  // Unraised, maxWait stays Prisma's own 2 s default.
+  transactionOptions: { timeout: TX_TIMEOUT_MS, maxWait: TX_TIMEOUT_MS > 5_000 ? Math.min(TX_TIMEOUT_MS, 10_000) : 2_000 },
+});
 
 export type Prisma = typeof prisma;
 

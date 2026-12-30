@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { isAthleticsDraw } from '@semp/shared';
+import { AthleticsConsoleSkeleton, AthleticsScoringPage } from '../../features/athletics/AthleticsScoringPage';
 import { ArrowLeft, Hourglass, Plus, Trash2, Users, type LucideIcon } from 'lucide-react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../../lib/api';
@@ -17,7 +19,7 @@ import {
   type TieState, type RubberInstance,
 } from '../../features/scoring/tie';
 import { hydrateEvent, hasResultIn, moveUnplacedTo, chosenEvents, toggleRace as toggleRaceState, withRelayRows, lineupOf, raceField, setInLineup, setRelayMembers, relayLegs, rankSubEvent, aggregateEvent, subEventResults, readTimeInput, formatTime, placementPoints, type EventState, type ParticipantResult } from '../../features/scoring/event';
-import { ARCHIVED_READ_ONLY_MESSAGE, rankingContributions, detailedContributions, disciplineResultType, effectiveEventSpec, mixesSubEvents, subEventScopeOf, withExtraSubEvents, type ExtraSubEvent, isRelaySubEvent, resultStatusOf, RESULT_STATUSES, RESULT_STATUS_LABEL, type ResultStatus, foldCricket, foldRally, rallyTiming, formatClock, clockReading, isCricketSport, isKernelSport, isRacquetSport, statSpecFor, eventMinuteLabels, resolveFormat, resolveMatchFormat, resultEnvelope, setResultUnits, formatResultUnit, type ResultUnit, isCricketFormat, cricketHeadline, cricketSideTotals, inningsLine, EVENT_UNIT_LABEL, type CricketLog, type CricketState, type CricketEvent } from '@semp/shared';
+import { ARCHIVED_READ_ONLY_MESSAGE, rankingContributions, detailedContributions, disciplineResultType, effectiveEventSpec, mixesSubEvents, subEventScopeOf, withExtraSubEvents, type ExtraSubEvent, isRelaySubEvent, withRulePoints, resultStatusOf, RESULT_STATUSES, RESULT_STATUS_LABEL, type ResultStatus, foldCricket, foldRally, rallyTiming, formatClock, clockReading, isCricketSport, isKernelSport, isRacquetSport, statSpecFor, eventMinuteLabels, resolveFormat, resolveMatchFormat, resultEnvelope, setResultUnits, formatResultUnit, type ResultUnit, isCricketFormat, cricketHeadline, cricketSideTotals, inningsLine, EVENT_UNIT_LABEL, type CricketLog, type CricketState, type CricketEvent } from '@semp/shared';
 import { POWERLIFTING_LIFTS, liftsOf, liftsTotal, withLift, type LiftKey } from '@semp/shared';
 import { carromHeadline, carromMatchOf, carromRulesOf, drawSettlement, isCarromSport } from '@semp/shared';
 import { CarromResult, carromDecider, hydrateCarrom, type CarromState } from '../../features/scoring/CarromResult';
@@ -102,8 +104,13 @@ export function MatchConsolePage() {
   const [adminOpen, setAdminOpen] = useState(false);
   const mobile = useIsMobile();
 
-  if (isLoading) return <Spinner />;
+  // Opened from an athletics screen: show the athletics console's shape while it loads.
+  if (isLoading) return (location.state as { athletics?: boolean } | null)?.athletics ? <AthleticsConsoleSkeleton /> : <Spinner />;
   if (!fixture) return <EmptyState icon="⚑" title="Match not found" description="This fixture isn't available to you." action={<Button onClick={() => navigate(back)}>Back</Button>} />;
+  // Athletics heats and flights have their own scoring screen.
+  if (isAthleticsDraw(fixture.tournament_disciplines?.tournament_sports?.sports?.name, fixture.tournament_disciplines?.disciplines?.name)) {
+    return <AthleticsScoringPage fixtureId={fixture.id} back={back} backLabel={backLabel} />;
+  }
 
   /**
    * ONCE THE MATCH IS OVER, THE CONSOLE GOES BACK TO BEING A PAGE.
@@ -3519,9 +3526,9 @@ function EventConsole({ fixture, fixtureId, spec: baseSpec, live, invalidate }:
   // place (the draw's ranking rule), whether only each institute's best finisher is placed,
   // and the participation floor.
   const rulePoints: number[] | null = Array.isArray((fixture as any)?.ranking_points) ? (fixture as any).ranking_points : null;
-  const scoreSpec: EventSpec = rulePoints
-    ? { ...spec, result: { ...spec.result, medalPoints: rulePoints }, subEvents: spec.subEvents.map(({ medalPoints: _m, ...se }) => se) }
-    : spec;
+  // The rule's relay points, if set; otherwise relays pay the rule's places like any race.
+  const ruleRelayPoints: number[] | null = Array.isArray((fixture as any)?.ranking_relay_points) ? (fixture as any).ranking_relay_points : null;
+  const scoreSpec: EventSpec = rulePoints ? withRulePoints(spec, rulePoints, ruleRelayPoints) : spec;
   const scoringOpts: EventScoringOpts = {
     bestPerSide: !!(fixture as any)?.ranking_best_only,
     participation: Number((fixture as any)?.ranking_participation) || 0,
@@ -3660,13 +3667,17 @@ function EventConsole({ fixture, fixtureId, spec: baseSpec, live, invalidate }:
   const activeSubEvent = category ? spec.subEvents.find((se) => se.key === category) : undefined;
   const activeMeta = markMetaFor(spec, activeSubEvent);
   const unit = activeMeta.unit ? ` (${activeMeta.unit})` : '';
-  const pts = (scoreSpec.result.medalPoints ?? [5, 3, 1]).join(' / ');
+  const basePts = (scoreSpec.result.medalPoints ?? [5, 3, 1]).join(' / ');
+  const relayPts = scoreSpec.subEvents.find((se) => isRelaySubEvent(se) && se.medalPoints)?.medalPoints?.join(' / ');
+  const onlyRelays = scoreSpec.subEvents.every((se) => isRelaySubEvent(se));
+  const pts = onlyRelays && relayPts ? relayPts : basePts;
+  const relayNote = relayPts && !onlyRelays && relayPts !== basePts ? ` (relays ${relayPts})` : '';
   const best = (activeSubEvent?.winnerIs ?? spec.result.winnerIs) === 'min' ? 'fastest' : 'best';
   // Plain-English explanation of how marks become org points, by aggregate rule.
   const scoringText = spec.result.aggregate === 'sumBest'
     ? `Each org's points are the sum of its athletes' marks.`
     : spec.result.aggregate === 'medals'
-      ? `Each ${nounLower} is ranked (${best} wins) - the top finishers earn ${pts} points for their institute${scoringOpts.bestPerSide ? ' (only its best finisher is placed)' : ''}. A ${nounLower} counts in the standings once it is signed off.`
+      ? `Each ${nounLower} is ranked (${best} wins) - the top finishers earn ${pts} points${relayNote} for their institute${scoringOpts.bestPerSide ? ' (only its best finisher is placed)' : ''}. A ${nounLower} counts in the standings once it is signed off.`
       : `Each ${nounLower} awards placement points down the order to each finisher's org; an org's total is the sum across every ${nounLower}.`;
   const subtitle = pickOne
     ? isNamedDiscipline
@@ -3759,7 +3770,7 @@ function EventConsole({ fixture, fixtureId, spec: baseSpec, live, invalidate }:
 
       <div className="space-y-5">
         <Card>
-          <CardHeader title="Team points" subtitle={spec.result.aggregate === 'sumBest' ? 'Sum of marks' : spec.result.aggregate === 'medals' ? `Medals ${pts}` : 'Placement points'} />
+          <CardHeader title="Team points" subtitle={spec.result.aggregate === 'sumBest' ? 'Sum of marks' : spec.result.aggregate === 'medals' ? `Medals ${pts}${relayNote}` : 'Placement points'} />
           <CardBody>
             {agg.length === 0 ? <p className="text-sm text-slate-400 dark:text-slate-500">No results yet.</p> : (
               <ul className="space-y-1.5">

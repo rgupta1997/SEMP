@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { canonicalTeamSport, khoSettlementOf, matchJerseys, shootoutOf, type Shootout, type Settlement as KhoSettlement } from '@semp/shared';
 import { myMatchStats } from '../records/my-match-stats.service.js';
+import { myRaces } from '../athletics/my-races.js';
 import type { Prisma } from '../../infra/prisma.js';
 import { asyncHandler } from '../../http/middleware/error.js';
 import { ForbiddenError, NotFoundError } from '../../shared/errors.js';
@@ -515,6 +516,8 @@ export function makeMeRouter(prisma: Prisma): Router {
           },
         },
         venue_grounds: { include: { venues: true } },
+        // Marks an athletics race, which has no two sides.
+        athletics_heats: { select: { id: true } },
       },
       orderBy: [{ scheduled_at: 'asc' }, { created_at: 'asc' }],
     });
@@ -566,11 +569,17 @@ export function makeMeRouter(prisma: Prisma): Router {
       return;
     }
 
-    const fixtures = await prisma.fixtures.findMany({
-      where: myFixturesWhere(memberships),
-      select: matchSelect,
-      orderBy: [{ scheduled_at: 'desc' }, { created_at: 'desc' }],
-    });
+    // Races have no home or away team: the official ones the athlete ran come from their entries.
+    const races = await myRaces(prisma, req.user!.id, memberships);
+    const ranIds = [...races].filter(([, r]) => r.official && r.ran !== false).map(([id]) => id);
+    const [fixtures, raceRows] = await Promise.all([
+      prisma.fixtures.findMany({
+        where: myFixturesWhere(memberships),
+        select: matchSelect,
+        orderBy: [{ scheduled_at: 'desc' }, { created_at: 'desc' }],
+      }),
+      ranIds.length ? prisma.fixtures.findMany({ where: { id: { in: ranIds } }, select: matchSelect }) : Promise.resolve([]),
+    ]);
 
     // Championship cards from the rosters' entries; counts attributed by each
     // fixture's own championship.
@@ -626,16 +635,16 @@ export function makeMeRouter(prisma: Prisma): Router {
     const { wins, losses, draws } = tally(fixtures, teamIds);
     // Latest form is results only, newest played first: an unscheduled match dates from its lock.
     const playedAt = (f: { scheduled_at: Date | null; locked_at: Date | null }) => (f.scheduled_at ?? f.locked_at)?.getTime() ?? 0;
-    const recentRows = fixtures.filter((f) => PLAYED_STATUSES.includes(f.status))
+    const recentRows = [...fixtures.filter((f) => PLAYED_STATUSES.includes(f.status)), ...raceRows]
       .sort((a, b) => playedAt(b) - playedAt(a)).slice(0, LATEST_FORM_SIZE);
     const [recentPens, recentJerseys] = await Promise.all([loadShootouts(recentRows), loadMyJerseys(recentRows, req.user!.id)]);
-    const recent_matches = recentRows.map((f) => ({ ...summariseLean(f, teamIds, recentPens), my_jersey: recentJerseys.get(f.id) ?? null }));
+    const recent_matches = recentRows.map((f) => ({ ...summariseLean(f, teamIds, recentPens), my_jersey: recentJerseys.get(f.id) ?? null, race: races.get(f.id) ?? null }));
 
     // Achievements - awards this user has received, newest first, with match context.
     const achievements = await loadMyAwards(req.user!.id, teamIds);
 
     res.json({
-      stats: { total_events: eventMap.size, total_matches: fixtures.length, wins, losses, draws },
+      stats: { total_events: eventMap.size, total_matches: fixtures.length + raceRows.length, wins, losses, draws },
       championships,
       recent_matches,
       achievements,
@@ -667,8 +676,13 @@ export function makeMeRouter(prisma: Prisma): Router {
     };
     if (places.length === 0) { res.json(empty); return; }
 
-    const mine = { OR: [{ home_team_id: { in: ids } }, { away_team_id: { in: ids } }] };
+    const races = await myRaces(prisma, req.user!.id, places);
+    const raceClause = races.size ? [{ id: { in: [...races.keys()] } }] : [];
+    const mine = { OR: [{ home_team_id: { in: ids } }, { away_team_id: { in: ids } }, ...raceClause] };
     const record = myFixturesWhere(places);
+    const withRace = <T extends { id: string }>(m: T) => ({ ...m, race: races.get(m.id) ?? null });
+    // A race counts as played once it's official and they took part (a relay reserve didn't).
+    const racesRun = [...races.values()].filter((r) => r.official && r.ran !== false).length;
     const leftPlaces = places.filter((m) => !m.is_active);
     // Archived events drop out of what is still to do - next, live, owed scorecards.
     // Played results stay: they are the player's history.
@@ -688,7 +702,7 @@ export function makeMeRouter(prisma: Prisma): Router {
         select: matchSelect, orderBy: { scheduled_at: 'asc' }, take: 2,
       }),
       prisma.fixtures.findMany({
-        where: { ...record, status: { in: PLAYED_STATUSES } },
+        where: { OR: [record, ...raceClause], status: { in: PLAYED_STATUSES } },
         select: matchSelect, orderBy: [{ scheduled_at: 'desc' }, { created_at: 'desc' }], take: 5,
       }),
       // Anything this person is the official on that still owes a scorecard. This is
@@ -747,10 +761,10 @@ export function makeMeRouter(prisma: Prisma): Router {
     const { wins: allWins, draws: allDraws, losses: allLosses } = tally(playedRows as FixtureRow[], teamIds);
 
     res.json({
-      next: upcoming[0] ? summariseLean(upcoming[0] as FixtureRow, teamIds) : null,
-      live: live.map((f) => summariseLean(f as FixtureRow, teamIds)),
+      next: upcoming[0] ? withRace(summariseLean(upcoming[0] as FixtureRow, teamIds)) : null,
+      live: live.map((f) => withRace(summariseLean(f as FixtureRow, teamIds))),
       live_total: liveTotal,
-      recent: played.map((f) => summariseLean(f as FixtureRow, teamIds, playedPens)),
+      recent: played.map((f) => withRace(summariseLean(f as FixtureRow, teamIds, playedPens))),
       pending: officiating.map((f) => ({
         ...summariseLean(f as FixtureRow, teamIds),
         reason: f.scorecard_status === 'draft' ? 'Submit the scorecard' : 'Awaiting lock',
@@ -762,7 +776,7 @@ export function makeMeRouter(prisma: Prisma): Router {
         sport: m.teams?.sports?.name ?? null,
         role: m.role ?? 'player',
       })),
-      stats: { games: allPlayed, events: eventIds.size, sports: sportIds.size, wins: allWins, draws: allDraws, losses: allLosses },
+      stats: { games: allPlayed + racesRun, events: eventIds.size, sports: sportIds.size, wins: allWins, draws: allDraws, losses: allLosses },
     });
   }));
 
@@ -797,9 +811,11 @@ export function makeMeRouter(prisma: Prisma): Router {
     const eventId = typeof req.query.championship_id === 'string' ? req.query.championship_id : undefined;
     const status = typeof req.query.status === 'string' ? req.query.status : undefined;
 
+    // Races have no home or away team, so they come from the athlete's own entries.
+    const races = await myRaces(prisma, req.user!.id, places);
     const fixtures = await prisma.fixtures.findMany({
       where: {
-        ...myFixturesWhere(places),
+        OR: [myFixturesWhere(places), ...(races.size ? [{ id: { in: [...races.keys()] } }] : [])],
         ...(status ? { status } : {}),
         ...(eventId
           ? { tournament_disciplines: { tournament_sports: { tournaments: { championship_id: eventId } } } }
@@ -809,7 +825,7 @@ export function makeMeRouter(prisma: Prisma): Router {
       orderBy: [{ scheduled_at: 'desc' }, { created_at: 'desc' }],
     });
 
-    const matches = fixtures.map((f) => toMatchSummary(f, teamIds, req.user!.id));
+    const matches = fixtures.map((f) => ({ ...toMatchSummary(f, teamIds, req.user!.id), race: races.get(f.id) ?? null }));
     res.json({ matches, total: matches.length, ...(org !== undefined ? { organization: org } : {}) });
   }));
 

@@ -1023,6 +1023,8 @@ export const rankingRuleSchema = z.object({
    * placed, and the rest are passed over.
    */
   bestPerSide: z.boolean().optional(),
+  /** Relay races' own points per place (e.g. 10/7/4 beside 5/3/1). Missing: relays pay `places`. */
+  relayPlaces: z.array(z.number().int().min(0)).min(1).max(16).optional(),
 });
 
 export const standingsRuleSchema = z.discriminatedUnion('scheme', [
@@ -1073,13 +1075,32 @@ export const titlePlacingSchema = z.object({
 export type TitlePlacing = z.infer<typeof titlePlacingSchema>;
 export const DEFAULT_TITLE_PLACING: TitlePlacing = { places: [10, 7, 4, 1], participation: 0 };
 
-/** One sport's title setup. Off = raw event points; an event not listed counts to Whole sport. */
+/** One sport's title setup. Off = raw event points; an event not listed counts to Whole sport.
+ *  `convert` false = Men's and Women's tables only: event points still go to the overall table as they are. */
 export const sportTitlesSchema = z.object({
   enabled: z.boolean().default(false),
+  convert: z.boolean().default(true),
   events: z.record(uuid, z.enum(EVENT_TITLES)).default({}),
   titles: z.record(z.string().trim().min(1).max(60), titlePlacingSchema).default({}),
 });
 export type SportTitlesConfig = z.infer<typeof sportTitlesSchema>;
+
+/** Titles that replace event points with placing points in the overall table. */
+export const titlesConvert = (config: SportTitlesConfig | null | undefined) => !!config?.enabled && config.convert !== false;
+/** Men's and Women's tables shown beside Overall, with event points left as they are. */
+export const categoryTablesOn = (config: SportTitlesConfig | null | undefined) => !!config?.enabled && config.convert === false;
+
+/** What an event can count toward in category tables: Overall only (mixed or untagged), Men's or Women's. */
+export const CATEGORY_TITLES = ['sport', 'men', 'women'] as const satisfies readonly EventTitle[];
+export const CATEGORY_TITLE_LABEL: Record<(typeof CATEGORY_TITLES)[number], string> = { sport: 'Overall only', men: "Men's", women: "Women's" };
+
+/** A first guess from the event's name ("Men's 100m", "Girls Long Jump"); the organiser can change it. */
+export function guessEventTitle(name: string): EventTitle {
+  const n = name.toLowerCase();
+  if (/\b(women|women's|womens|girls?|ladies)\b/.test(n)) return 'women';
+  if (/\b(men|men's|mens|boys?)\b/.test(n)) return 'men';
+  return 'sport';
+}
 
 /** The title an event (discipline id) counts toward. */
 export const eventTitleIn = (config: SportTitlesConfig | null | undefined, disciplineId: string): EventTitle =>
@@ -1103,7 +1124,7 @@ export const TITLE_GROUP_LABEL: Record<string, string> = {
   [EVENT_TITLE_GROUP.mixed.toLowerCase()]: 'Mixed',
 };
 
-// Groups each sport's events by title. Only sports with titles switched on appear.
+// Groups each sport's events by title. Only sports whose titles convert points appear.
 // Mixing a whole-sport title with gender titles is allowed, but usually an event left behind.
 export function sportTitles(
   events: Array<{ id: string; name: string; sport: string; sportId: string }>,
@@ -1112,7 +1133,7 @@ export function sportTitles(
   const bySport = new Map<string, { sport: string; titles: Map<string, { name: string; label: string; events: string[] }> }>();
   for (const e of events) {
     const config = configFor(e.sportId);
-    if (!config?.enabled) continue;
+    if (!titlesConvert(config)) continue;
     const entry = bySport.get(e.sportId) ?? { sport: e.sport, titles: new Map() };
     bySport.set(e.sportId, entry);
     for (const g of groupsForTitle(eventTitleIn(config, e.id))) {

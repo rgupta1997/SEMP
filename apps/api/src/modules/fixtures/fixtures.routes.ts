@@ -11,7 +11,8 @@ import { makeCrudRouter } from '../../http/crud.js';
 import { asyncHandler } from '../../http/middleware/error.js';
 import { validateBody } from '../../http/middleware/validate.js';
 import { makeGuards } from '../../http/middleware/permissions.js';
-import { BusinessRuleError, NotFoundError, ValidationError } from '../../shared/errors.js';
+import { BusinessRuleError, ForbiddenError, NotFoundError, ValidationError } from '../../shared/errors.js';
+import { canIssueFor, fixtureCertificateSummary, liveFixtureCertificates, revokeCertificate } from '../certificates/revoke.js';
 import { allowedAwardTypes } from '../awards/award-types.service.js';
 import { resolveMatchAwards, type MatchAwardInput } from '../awards/match-awards.service.js';
 import { generateFixtures, type TeamRef } from './domain/generators/index.js';
@@ -36,6 +37,8 @@ import {
   retractScorecard, submitScorecard, unlockScorecard,
 } from './lock.service.js';
 import { assignMatchNos, championshipOfDiscipline } from './match-no.js';
+import { ATHLETICS_GENERATE_MESSAGE } from '../athletics/athletics.service.js';
+import { isAthleticsDraw } from '@semp/shared';
 import { assertScoreShape } from './score-shape.js';
 import { liveWriteAffectsStandings, type FixtureStandingsView } from './standings-trigger.js';
 import { DECIDED_STATUSES, resultWinner, UNFINISHED_STATUSES } from './result-winner.js';
@@ -170,6 +173,7 @@ export function makeFixturesRouter(prisma: Prisma): Router {
         },
       });
       if (!td) throw new NotFoundError('Tournament discipline');
+      if (isAthleticsDraw(td.tournament_sports.sports?.name, td.disciplines?.name)) throw new BusinessRuleError(ATHLETICS_GENERATE_MESSAGE);
 
       const formatName = td.tournament_formats?.name ?? td.tournament_sports.tournament_formats?.name;
       if (!formatName) throw new BusinessRuleError('No format configured for this draw');
@@ -380,6 +384,7 @@ export function makeFixturesRouter(prisma: Prisma): Router {
         },
       });
       if (!td) throw new NotFoundError('Tournament discipline');
+      if (isAthleticsDraw(td.tournament_sports.sports?.name, td.disciplines?.name)) throw new BusinessRuleError(ATHLETICS_GENERATE_MESSAGE);
 
       // Registration order, not shuffled: the wizard tells the organiser unpinned
       // slots fill "in registration order," and applyManualAllocation places the
@@ -656,6 +661,7 @@ export function makeFixturesRouter(prisma: Prisma): Router {
     // every ranked org, instead of the template default.
     const ranking_points = rule?.scheme === 'ranking' ? rule.places : null;
     const ranking_participation = rule?.scheme === 'ranking' ? rule.participation : 0;
+    const ranking_relay_points = rule?.scheme === 'ranking' ? rule.relayPlaces ?? null : null;
     // Several competitors per institute: only its best one placed, when the rule says so.
     const ranking_best_only = rule?.scheme === 'ranking' ? !!rule.bestPerSide : false;
     // Every scoring format this fixture could resolve to, so the console can walk
@@ -741,7 +747,7 @@ export function makeFixturesRouter(prisma: Prisma): Router {
     const sportId = tdx?.tournament_sports?.sport_id;
     const can_add_players = !!champId && (!!req.user!.isSuperAdmin || await guards.managesSport(req.user!.id, champId, sportId));
     res.json({
-      ...fixture, point_scheme: rule?.scheme ?? null, ranking_points, ranking_participation, ranking_best_only,
+      ...fixture, point_scheme: rule?.scheme ?? null, ranking_points, ranking_relay_points, ranking_participation, ranking_best_only,
       scoring_formats, event_entrants, event_disciplines, can_add_players,
     });
   }));
@@ -1009,7 +1015,7 @@ export function makeFixturesRouter(prisma: Prisma): Router {
       const fx = await prisma.fixtures.findUnique({
         where: { id: req.params.id },
         select: {
-          id: true, official_id: true, scheduled_at: true,
+          id: true, official_id: true, scheduled_at: true, round: true,
           teams_fixtures_home_team_idToteams: { select: { name: true } },
           teams_fixtures_away_team_idToteams: { select: { name: true } },
           venue_grounds: { select: { name: true, venues: { select: { name: true } } } },
@@ -1111,8 +1117,20 @@ export function makeFixturesRouter(prisma: Prisma): Router {
 
   // locked -> submitted, with a mandatory reason that lands in the audit trail.
   router.post('/fixtures/:id/unlock', fixtureOrganiser, asyncHandler(async (req, res) => {
-    const { reason } = req.body as { reason?: string };
-    res.json(await unlockScorecard(prisma, req, req.params.id, reason ?? ''));
+    const { reason, revoke_certificates } = req.body as { reason?: string; revoke_certificates?: boolean };
+    // Checked before reopening, so a refused revoke never leaves a half-done correction.
+    const certs = revoke_certificates ? await liveFixtureCertificates(prisma, req.params.id) : [];
+    for (const org of new Set(certs.map((c) => c.organization_id))) {
+      if (!(await canIssueFor(prisma, req.user!, org))) throw new ForbiddenError("Only the institution's certificate issuers can revoke these certificates.");
+    }
+    const fx = await unlockScorecard(prisma, req, req.params.id, reason ?? '');
+    for (const cert of certs) await revokeCertificate(prisma, req, cert, `Result reopened: ${(reason ?? '').trim()}`);
+    res.json(fx);
+  }));
+
+  // Certificates issued from this result, so the reopen dialog can warn about them.
+  router.get('/fixtures/:id/issued-certificates', fixtureOrganiser, asyncHandler(async (req, res) => {
+    res.json(await fixtureCertificateSummary(prisma, req.user!, req.params.id));
   }));
 
   // Finishing a 90-match meet is not 90 separate actions. Per-fixture transactions,

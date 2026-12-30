@@ -1,6 +1,6 @@
 import {
   KNOCKOUT_ROUND, comparePlayOrder, DEFAULT_RANKING_RULE, DEFAULT_STANDINGS_RULE, EVENT_TITLE_GROUP, TITLE_GROUP_LABEL, chessStandingsRule, formatPoints, groupRankingFor, inheritRanking,
-  eventLocalDay, isCalledDraw, isChessSport, isNoPointsDraw, isNoResult, walkoverCountsOf, isRankingFormatName, isRankingSport, readTieResolutions, SPORT_TITLES_SCOPE, eventTitleIn, groupsForTitle, sportTitlesSchema, stageConfigSchema, standingsRuleSchema, titlePlacingFor,
+  eventLocalDay, isCalledDraw, isChessSport, isNoPointsDraw, isNoResult, walkoverCountsOf, isRankingFormatName, isRankingSport, readTieResolutions, SPORT_TITLES_SCOPE, titlesConvert, eventTitleIn, groupsForTitle, sportTitlesSchema, stageConfigSchema, standingsRuleSchema, titlePlacingFor,
   type SportTitlesConfig, type StandingsRule,
   type StandingsAggScope, type StandingsScheme, type StandingsTiebreaker,
 } from '@semp/shared';
@@ -301,7 +301,7 @@ function eventContributions(
     const rule = ruleFromIndex(index, td.discipline_id, td.format_id ?? ts.format_id, ts.sports?.name, td.disciplines?.entry_type);
     // Titles are set per sport: switched on, each event feeds the title chosen for it.
     const titles = index.sportTitles.get(ts.sport_id);
-    const title = rule.scheme === 'ranking' && titles?.enabled ? eventTitleIn(titles, td.discipline_id ?? '') : null;
+    const title = rule.scheme === 'ranking' && titlesConvert(titles) ? eventTitleIn(titles, td.discipline_id ?? '') : null;
     contributions.push({ fixture: f, tallies, converted: !!title });
     if (!title) continue;
     for (const g of groupsForTitle(title)) {
@@ -790,6 +790,12 @@ export async function readStandingsBreakdown(
 // `organization` is still returned beside it. A campus row belongs to an
 // institution, and the certificate, the logo and the drill-down all still need to
 // know which.
+/** When the championship's tables were last rebuilt, or null before any result counts. */
+export async function standingsUpdatedAt(prisma: Db, championshipId: string): Promise<string | null> {
+  const row = await prisma.standings.aggregate({ where: { championship_id: championshipId }, _max: { computed_at: true } });
+  return row._max.computed_at?.toISOString() ?? null;
+}
+
 export async function readStandings(prisma: Db, championshipId: string, scope: StandingsAggScope, scopeId: string | null) {
   const rows = await prisma.standings.findMany({
     where: { championship_id: championshipId, scope_type: scope, scope_id: scopeId },

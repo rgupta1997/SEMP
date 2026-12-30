@@ -28,11 +28,15 @@ interface AssignedFixture {
   id: string;
   status: string;
   scheduled_at: string | null;
+  round?: string | null;
   teams_fixtures_home_team_idToteams?: { name?: string } | null;
   teams_fixtures_away_team_idToteams?: { name?: string } | null;
   tournament_disciplines?: {
+    disciplines?: { name?: string } | null;
     tournament_sports?: { sports?: { name?: string } | null } | null;
   } | null;
+  /** Set on an athletics race. */
+  athletics_heats?: { id: string } | null;
 }
 
 interface EntitlementSnapshot {
@@ -194,7 +198,8 @@ export function useWorkspace() {
         // A bracket slot with neither side decided is not yet a match anybody can
         // officiate. Listing it would fill the switcher with "TBD v TBD" and bury
         // the assignments that are real.
-        return !!(f.teams_fixtures_home_team_idToteams || f.teams_fixtures_away_team_idToteams);
+        // An athletics race never has sides, and is a real assignment.
+        return !!(f.teams_fixtures_home_team_idToteams || f.teams_fixtures_away_team_idToteams || f.athletics_heats);
       })
       .map((f) => {
         const home = f.teams_fixtures_home_team_idToteams?.name ?? TBD_LABEL;
@@ -206,7 +211,9 @@ export function useWorkspace() {
         return {
           id: f.id,
           kind: 'assignment' as const,
-          name: `${home} v ${away}`,
+          name: f.athletics_heats && !f.teams_fixtures_home_team_idToteams
+            ? [f.tournament_disciplines?.disciplines?.name, f.round].filter(Boolean).join(' · ')
+            : `${home} v ${away}`,
           roleCodes: ['official'],
           sub: [sport, when].filter(Boolean).join(' · '),
         };

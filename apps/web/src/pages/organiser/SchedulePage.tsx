@@ -5,12 +5,14 @@ import { ArrowRight, CalendarRange, ClipboardList, ClipboardPen, Eye, Flag, Scal
 import { DEFAULT_MATCH_LABEL, FIXTURE_STATUS, inheritedOverrides, isGroupBye, isKnockoutRound, isReservedRoundLabel, isTableFixture, KNOCKOUT_ROUND, knockoutRoundLabel, knockoutRoundSize, resolveFormat, slotChangedFor, TBD_LABEL } from '@semp/shared';
 import { useEvent } from './EventLayout';
 import { api } from '../../lib/api';
-import { ARCHIVED_READ_ONLY_MESSAGE, isChessSport, isRankingSport, isScoredSport, type ScoringMode } from '@semp/shared';
+import { ARCHIVED_READ_ONLY_MESSAGE, isAthleticsDraw, isChessSport, isRankingSport, isScoredSport, type ScoringMode } from '@semp/shared';
+import { AthleticsDrawPanel } from '../../features/athletics/AthleticsDrawPanel';
 import { FormatPicker } from '../../features/scoring/FormatPicker';
 import { usePageFilters, useFilterBar } from '../../lib/filters';
 import { useApi, useApiMutation } from '../../lib/hooks';
-import { Badge, Button, Card, cn, confirmDialog, EmptyState, Field, Input, Modal, Spinner, StatusLegend, toast } from '../../components/ui';
+import { Badge, Button, Card, cn, confirmDialog, EmptyState, Field, Input, Modal, Spinner, StatusLegend, toast, PILL_PICK } from '../../components/ui';
 import { PickSelect } from '../../components/PickList';
+import { DateTimePick } from '../../components/DatePick';
 import { MODAL_BTN_DELETE, MODAL_BTN_GHOST, MODAL_BTN_PRIMARY } from '../../features/organization/ModalParts';
 import { BackToTop } from '../../components/BackToTop';
 import { Bracket } from '../../components/Bracket';
@@ -22,7 +24,8 @@ import { StageConfigWizard } from '../../components/StageConfigWizard';
 import { describeTieBlocked, isTieBlockedFor, resolveBranchLabels, slotTextFor, SLOT_CHANGED_NOTE } from '../../lib/stageTree';
 import { isPoolShapedFormat, titleCase } from '../../lib/format';
 import { LockMark, useEventPlan } from '../../lib/eventPlan';
-import { AllPlayedPill, BannerSkeleton, MatchCardSkeleton, PageSkeleton, SportSectionSkeleton, countPhases, DrawSteps, EventPulse, MatchCard, matchPhase, PillButton, ProgressRing, realMatch, refreshWhileLive, SportChips, sortByCategory, TeamChips, ViewTabs, type CardSide, type PhaseFilter, type TeamSide } from '../../features/schedule/ScheduleParts';
+import { AllPlayedPill, BannerSkeleton, DrawNotice, MatchCardSkeleton, PageSkeleton, SportSectionSkeleton, countPhases, DrawSteps, EventPulse, MatchCard, matchPhase, PillButton, ProgressRing, realMatch, refreshWhileLive, SportChips, sortByCategory, TeamChips, ViewTabs, type CardSide, type PhaseFilter, type TeamSide } from '../../features/schedule/ScheduleParts';
+import { withoutDraftRaces } from '../../features/athletics/draftRaces';
 
 /**
  * The scoring entry point, on Schedule.
@@ -508,8 +511,7 @@ function FixtureModal({ fixture, tdId, drawConfig, drawPath, sportName, grounds,
           <SectionLabel>Schedule</SectionLabel>
           <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2 lg:grid-cols-4 [&>*]:min-w-0">
             <Field compact label="Date & time">
-              <input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} aria-label="Date and time"
-                className="h-9 w-full rounded-full border border-slate-200 bg-white px-4 text-sm text-slate-900 shadow-sm focus:border-brand-500 focus:outline-none focus:ring-[3px] focus:ring-brand-500/20 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100" />
+              <DateTimePick value={when} onChange={setWhen} pickClassName={PILL_PICK} />
             </Field>
             <Field compact label="Duration" hint="Defaults to the draw's match length">
               <PickSelect className="w-full" value={duration} onChange={(e) => setDuration(e.target.value)}>
@@ -698,6 +700,8 @@ function DrawCard({ td, fixtures: drawFixtures, fixturesLoading, teamsLoading, f
     onTimeline: () => void }) {
   // The championship-wide list is ordered by schedule; restore the per-draw
   // pool → bracket order the visual (bracket / grid) view needs for layout.
+  // Athletics events run in rounds from their own panel, not the generic generator.
+  const isAthletics = isAthleticsDraw(sportName, td.disciplines?.name);
   const fixtures = [...drawFixtures].sort((a, b) => (a.pool_number ?? 0) - (b.pool_number ?? 0) || (a.bracket_position ?? 0) - (b.bracket_position ?? 0));
   // The List view reads top-to-bottom, so order it chronologically (matching the
   // official / participant match lists). bracket_position can collide across rounds,
@@ -784,7 +788,7 @@ function DrawCard({ td, fixtures: drawFixtures, fixturesLoading, teamsLoading, f
   // A bracket / grid needs the whole draw, so a team filter shows the list instead.
   const showVisual = !isRanking && fixtures.length > 0 && view === 'visual' && !teamPick && !phaseFilter;
   // League / group tables, with ties the tie-breakers left for a hand-picked order.
-  const hasTables = !isRanking && fixtures.some((f) => isTableFixture(f));
+  const hasTables = !isRanking && !isAthletics && fixtures.some((f) => isTableFixture(f));
   const { data: drawTables } = useApi<DrawTables>(hasTables ? tablesPath(td.id) : null, true, { refetchInterval: TABLES_REFRESH_MS });
   const openTies = openTieCount(drawTables);
 
@@ -869,14 +873,17 @@ function DrawCard({ td, fixtures: drawFixtures, fixturesLoading, teamsLoading, f
               {phases.live > 0 && <span className="rounded-full bg-rose-500 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-white">{phases.live} live</span>}
             </div>
             <div className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              {titleCase(td.entry_type)} draw · {matchCount} match{matchCount === 1 ? '' : 'es'}{playable > 0 && ` · ${phases.done} played`}
+              {/* Athletics is an event of races; other sports are a draw of matches. */}
+              {[!isAthletics && td.entry_type ? `${titleCase(td.entry_type)} draw` : null,
+                isAthletics ? `${matchCount} race${matchCount === 1 ? '' : 's'}` : `${matchCount} match${matchCount === 1 ? '' : 'es'}`,
+                playable > 0 ? `${phases.done} ${isAthletics ? 'official' : 'played'}` : null].filter(Boolean).join(' · ')}
             </div>
           </div>
         </div>
         {/* Wraps: five controls do not fit one line on a narrow phone (Regenerate ran off
             the card). Under 427px every button is also tightened so they fit one line. */}
         <div className="flex flex-wrap items-center gap-2 max-[427px]:gap-1.5">
-          {fixtures.length > 0 && !isRanking && !teamPick && !phaseFilter && (
+          {fixtures.length > 0 && !isRanking && !isAthletics && !teamPick && !phaseFilter && (
             <ViewTabs size="sm" value={view} onChange={setView}
               options={[{ value: 'list', label: 'List', icon: LayoutList }, { value: 'visual', label: visualLabel, icon: hasBracket ? Network : Grid3x3 }]} />
           )}
@@ -888,14 +895,14 @@ function DrawCard({ td, fixtures: drawFixtures, fixturesLoading, teamsLoading, f
           {canManage && isScoredSport(sportName) && (
             <PillButton icon={SlidersHorizontal} disabled={archived} title={archivedTitle ?? 'Scoring rules for this category'} onClick={() => setEditingFormat(true)}>Format</PillButton>
           )}
-          {canManage && (
+          {canManage && !isAthletics && (
             <PillButton icon={manualOk ? Plus : undefined} disabled={archived || !manualOk}
               title={!manualOk ? 'Manual schedule changes are not on this event’s plan - generate the schedule instead' : archivedTitle ?? 'Add a match by hand'}
               onClick={() => setCreating(true)}>
               {!manualOk && <LockMark capability="manual_schedule" />}Add fixture
             </PillButton>
           )}
-          {canManage && (
+          {canManage && !isAthletics && (
             poolShaped ? (
               // Pools feeding a bracket can only ever come from the stage-config
               // wizard (generate-all) - the plain single-stage route below can never
@@ -928,7 +935,7 @@ function DrawCard({ td, fixtures: drawFixtures, fixturesLoading, teamsLoading, f
         </div>
       </div>
       <div className="mt-3">
-        {canManage && !archived && !isLoading && !phaseFilter && !(fixtures.length > 0 && phases.done === playable && playable > 0) && (
+        {canManage && !isAthletics && !archived && !isLoading && !phaseFilter && !(fixtures.length > 0 && phases.done === playable && playable > 0) && (
           <DrawSteps hasFixtures={fixtures.length > 0} unscheduled={phases.unscheduled} live={phases.live}
             done={phases.done} total={playable} onTimeline={onTimeline} />
         )}
@@ -943,7 +950,10 @@ function DrawCard({ td, fixtures: drawFixtures, fixturesLoading, teamsLoading, f
             text="The tie-breakers can't split these teams. Pick their order before the next stage or the placings can be settled."
             action="View point tally" onAction={() => drawNavigate(`/championships/${drawEventId}/results?tally=${td.id}`)} />
         )}
-        {isLoading ? <div className="space-y-2"><MatchCardSkeleton /><MatchCardSkeleton /></div> : fixtures.length === 0 ? (
+        {isAthletics ? (
+          <AthleticsDrawPanel tdId={td.id} eventId={drawEventId!} canManage={canManage} archived={archived}
+            fixtures={drawFixtures} fixturesPath={fixturesPath} onEditFixture={setEditing} officialName={officialName} />
+        ) : isLoading ? <div className="space-y-2"><MatchCardSkeleton /><MatchCardSkeleton /></div> : fixtures.length === 0 ? (
           <div className="flex items-center gap-3 rounded-xl border border-dashed border-slate-300 px-4 py-5 text-sm text-slate-500 dark:border-slate-700 dark:text-slate-400">
             <span className="text-2xl" aria-hidden>🏟️</span>
             <span>{isRanking
@@ -1084,45 +1094,25 @@ function DrawCard({ td, fixtures: drawFixtures, fixturesLoading, teamsLoading, f
 }
 
 /** A notice on a draw: what needs doing, why, and one pill to go do it. */
-function DrawNotice({ tone, icon: Icon, title, text, action, onAction }: {
-  tone: 'amber' | 'brand'; icon: typeof Scale; title: string; text: string; action: string; onAction: () => void;
-}) {
-  const amber = tone === 'amber';
-  return (
-    <div role="status" className={cn('mb-3 flex flex-wrap items-center gap-3 rounded-xl border px-3 py-2.5 sm:flex-nowrap sm:px-4',
-      amber ? 'border-amber-200 bg-amber-50/70 dark:border-amber-500/30 dark:bg-amber-500/10' : 'border-brand-200 bg-brand-50/60 dark:border-brand-500/30 dark:bg-brand-500/10')}>
-      <span className={cn('grid h-9 w-9 shrink-0 place-items-center rounded-full',
-        amber ? 'bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300' : 'bg-brand-100 text-brand-700 dark:bg-brand-500/20 dark:text-brand-300')} aria-hidden>
-        <Icon size={17} />
-      </span>
-      <div className="min-w-0 flex-1">
-        <div className={cn('text-sm font-black', amber ? 'text-amber-900 dark:text-amber-100' : 'text-brand-900 dark:text-brand-100')}>{title}</div>
-        <div className={cn('text-xs leading-snug', amber ? 'text-amber-800/90 dark:text-amber-200/90' : 'text-brand-800/90 dark:text-brand-200/90')}>{text}</div>
-      </div>
-      <button type="button" onClick={onAction}
-        className={cn('inline-flex shrink-0 items-center gap-1.5 rounded-full border bg-white px-3.5 py-1.5 text-[13px] font-semibold shadow-sm transition max-sm:ml-12 dark:bg-slate-900',
-          amber ? 'border-amber-300 text-amber-800 hover:border-amber-400 hover:bg-amber-50 dark:border-amber-500/40 dark:text-amber-200' : 'border-brand-300 text-brand-700 hover:bg-brand-50 dark:border-brand-500/40 dark:text-brand-200')}>
-        {action}<ArrowRight size={14} aria-hidden />
-      </button>
-    </div>
-  );
-}
 
 function SportBlock({ ts, draws: allSportDraws, allFixtures, fixturesLoading, teamsLoading, fixturesPath, teamsPath, sportName, sportIcon, formatName, teamName, teamShort, teamOrg, grounds, venues, officials, canManage, teamPick = null, phaseFilter = '', onTimeline }:
   { ts: any; draws: any[]; allFixtures: any[]; fixturesLoading: boolean; teamsLoading: boolean; fixturesPath: string; teamsPath: string; sportName: string; sportIcon?: string | null; formatName: (id: string | null | undefined) => string | null; teamName: (id: string | null) => string; teamShort?: (id: string | null) => string | null; teamOrg: (id: string | null) => string; grounds: Ground[]; venues: Venue[]; officials: Official[]; canManage: boolean; teamPick?: TeamPick; phaseFilter?: PhaseFilter; onTimeline: () => void }) {
   // With a team or phase picked, only the draws that have such a match. Ordered
   // Men > Women > Mixed > the rest, so every sport opens on the same category.
-  const draws = sortDraws(allSportDraws).filter((td) => (!teamPick && !phaseFilter) || allFixtures.some((f) =>
+  const notDraft = withoutDraftRaces(allFixtures);
+  const draws = sortDraws(allSportDraws).filter((td) => (!teamPick && !phaseFilter) || notDraft.some((f) =>
     f.tournament_discipline_id === td.id && realMatch(f)
     && involves(f, teamPick) && (!phaseFilter || matchPhase(f) === phaseFilter)));
   // Several categories (Men's / Women's / Mixed) share ONE card, switched by tabs.
   const [pickedDraw, setPickedDraw] = useState('');
   if (draws.length === 0) return null;
   const shown = draws.find((d) => d.id === pickedDraw) ?? draws[0];
-  const liveIn = (drawId: string) => allFixtures.filter((f) => f.tournament_discipline_id === drawId && f.status === 'live').length;
-  const sportFixtures = allFixtures.filter((f) => allSportDraws.some((td) => td.id === f.tournament_discipline_id));
+  const liveIn = (drawId: string) => notDraft.filter((f) => f.tournament_discipline_id === drawId && f.status === 'live').length;
+  const sportFixtures = notDraft.filter((f) => allSportDraws.some((td) => td.id === f.tournament_discipline_id));
   const c = countPhases(sportFixtures);
   const total = c.live + c.upcoming + c.unscheduled + c.done;
+  // Athletics counts events and races, not categories and matches.
+  const athleticsSport = allSportDraws.some((d) => isAthleticsDraw(sportName, d.disciplines?.name));
   // Effective format: the draw's own format wins, else the sport's (matches the
   // generate route's fallback).
   return (
@@ -1134,9 +1124,9 @@ function SportBlock({ ts, draws: allSportDraws, allFixtures, fixturesLoading, te
         <div className="min-w-0 flex-1">
           <h3 className="text-lg font-black tracking-tight text-slate-900 dark:text-white">{sportName}</h3>
           <div className="flex flex-wrap items-center gap-x-2 text-xs text-slate-500 dark:text-slate-400">
-            <span>{allSportDraws.length} categor{allSportDraws.length === 1 ? 'y' : 'ies'}</span>
+            <span>{allSportDraws.length} {athleticsSport ? `event${allSportDraws.length === 1 ? '' : 's'}` : `categor${allSportDraws.length === 1 ? 'y' : 'ies'}`}</span>
             <span aria-hidden>·</span>
-            <span>{total} match{total === 1 ? '' : 'es'}</span>
+            <span>{total} {athleticsSport ? `race${total === 1 ? '' : 's'}` : `match${total === 1 ? '' : 'es'}`}</span>
             {c.live > 0 && <><span aria-hidden>·</span><span className="font-bold text-rose-600 dark:text-rose-300">{c.live} live</span></>}
             {total > 0 && <><span aria-hidden>·</span><span>{Math.round((c.done / total) * 100)}% done</span></>}
           </div>
@@ -1256,6 +1246,8 @@ export function SchedulePage() {
     return rawFixtures.map((fx: any) => (rankingDraws.has(fx.tournament_discipline_id) && !fx.home_team_id && !fx.away_team_id
       ? { ...fx, entrant_team_ids: entrants.get(fx.tournament_discipline_id) ?? [] } : fx));
   }, [rawFixtures, allDraws, teams]);
+  // Everything but the start list editor leaves out races still in draft.
+  const shownFixtures = useMemo(() => withoutDraftRaces(allFixtures), [allFixtures]);
   const { data: grounds = [] } = useApi<Ground[]>(`/championships/${eventId}/grounds`);
   // Venues come from the venues list directly (not derived from grounds) so a venue
   // with no courts yet still appears in the fixture's venue picker.
@@ -1315,9 +1307,9 @@ export function SchedulePage() {
   // opening a match and pressing Back keeps it.
   const [teamFilter, setTeamFilter] = useUrlState<string>('team', '');
   const teamOptions = useMemo(() => {
-    const inPlay = new Set(allFixtures.flatMap((f: any) => [f.home_team_id, f.away_team_id, ...(f.entrant_team_ids ?? [])]).filter(Boolean));
+    const inPlay = new Set(shownFixtures.flatMap((f: any) => [f.home_team_id, f.away_team_id, ...(f.entrant_team_ids ?? [])]).filter(Boolean));
     return sortTeamsForPicker(teams.filter((t) => inPlay.has(t.id)));
-  }, [allFixtures, teams]);
+  }, [shownFixtures, teams]);
 
   // Institute chips: every squad an institute (or, in an intra event, a batch) fields,
   // so one tap shows all its matches across sports. In the URL like the team.
@@ -1332,20 +1324,20 @@ export function SchedulePage() {
       s.ids.add(t.id);
       map.set(key, s);
     }
-    for (const f of allFixtures) {
+    for (const f of shownFixtures) {
       if (!realMatch(f)) continue;
       for (const s of map.values()) {
         if (involves(f, s.ids)) { s.matches += 1; if (f.status === 'live') s.live += 1; }
       }
     }
     return [...map.values()].sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base', numeric: true }));
-  }, [teamOptions, allFixtures]);
+  }, [teamOptions, shownFixtures]);
   // A picked squad narrows further than a picked institute.
   const teamPick: TeamPick = useMemo(() => (teamFilter ? new Set([teamFilter])
     : sideFilter ? sides.find((s) => s.key === sideFilter)?.ids ?? null : null), [teamFilter, sideFilter, sides]);
   const pickedSide = sides.find((s) => s.key === sideFilter);
   const teamHasMatch = !teamPick || visibleTsports.some((ts) => allDraws.some((d) => d.tournament_sport_id === ts.id
-    && allFixtures.some((f: any) => f.tournament_discipline_id === d.id && involves(f, teamPick))));
+    && shownFixtures.some((f: any) => f.tournament_discipline_id === d.id && involves(f, teamPick))));
 
   // The pulse tiles' filter. In the URL, like the team, so Back from a match keeps it.
   const [phaseRaw, setPhaseFilter] = useUrlState<string>('show', '');
@@ -1355,15 +1347,15 @@ export function SchedulePage() {
   const scope = useMemo(() => {
     const drawSport = new Map<string, any>();
     for (const ts of visibleTsports) for (const d of allDraws) if (d.tournament_sport_id === ts.id) drawSport.set(d.id, { ts, d });
-    return allFixtures.filter((f: any) => drawSport.has(f.tournament_discipline_id) && realMatch(f) && involves(f, teamPick))
+    return shownFixtures.filter((f: any) => drawSport.has(f.tournament_discipline_id) && realMatch(f) && involves(f, teamPick))
       .map((f: any) => ({ f, ...drawSport.get(f.tournament_discipline_id) }));
-  }, [allFixtures, allDraws, visibleTsports, teamPick]);
+  }, [shownFixtures, allDraws, visibleTsports, teamPick]);
   const pulseCounts = countPhases(scope.map((s) => s.f));
   const phaseHasMatch = !phaseFilter || pulseCounts[phaseFilter] > 0;
   // Every sport gets a chip (not just the picked one), counted within the team filter.
   const chipSports = tsports.map((ts) => {
     const drawIds = new Set(allDraws.filter((d) => d.tournament_sport_id === ts.id).map((d) => d.id));
-    const mine = allFixtures.filter((f: any) => drawIds.has(f.tournament_discipline_id) && realMatch(f) && involves(f, teamPick));
+    const mine = shownFixtures.filter((f: any) => drawIds.has(f.tournament_discipline_id) && realMatch(f) && involves(f, teamPick));
     return { id: ts.sport_id, name: sportName(ts.sport_id), icon: sportIcon(ts.sport_id), live: mine.filter((f: any) => f.status === 'live').length, total: mine.length };
   })
     // With a team picked, a sport it never plays is just noise.
@@ -1377,7 +1369,7 @@ export function SchedulePage() {
 
   // The picked institute's squads, with their sport and match counts, for the squad chips.
   const squadChips = pickedSide ? teamOptions.filter((t) => pickedSide.ids.has(t.id)).map((t) => {
-    const mine = allFixtures.filter((f: any) => realMatch(f) && involves(f, new Set([t.id])));
+    const mine = shownFixtures.filter((f: any) => realMatch(f) && involves(f, new Set([t.id])));
     // The institute is already picked, so "IIMB Football Men's" reads "Football Men's".
     const name = t.name.startsWith(pickedSide.label + ' ') ? t.name.slice(pickedSide.label.length + 1) : t.name;
     return { id: t.id, name, icon: t.sports?.icon ?? sportIcon(t.sport_id), live: mine.filter((f: any) => f.status === 'live').length, total: mine.length };
@@ -1413,7 +1405,7 @@ export function SchedulePage() {
             <StatusLegend value={timelineStatus} onSelect={setTimelineStatus} />
             <ScheduleTimeline
               rows={timelineRows}
-              fixtures={timelineStatus ? allFixtures.filter((f: any) => f.status === timelineStatus) : allFixtures}
+              fixtures={timelineStatus ? shownFixtures.filter((f: any) => f.status === timelineStatus) : shownFixtures}
               days={days}
               canManage={organises}
               canManageRow={canManageDraw}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { CalendarClock, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock, MapPin, Radio, UserRound } from 'lucide-react';
+import { ArrowRight, CalendarClock, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock, MapPin, Radio, UserRound } from 'lucide-react';
 import { WALKOVER_SHORT, formatClock, formatPoints, isGroupBye, KNOCKOUT_ROUND, knockoutRoundSize, periodView, teamPresetsFor, type PeriodScore } from '@semp/shared';
 import { cn } from '../../components/ui';
 import { useApi } from '../../lib/hooks';
@@ -599,7 +599,8 @@ export function MatchCard({ f, home, away, ground, official, canManage, actions,
 
   // A line under the teams that says what happened, like a scores app does.
   const winnerName = f.winner_team_id && home && away ? (f.winner_team_id === home.id ? home.full : f.winner_team_id === away.id ? away.full : null) : null;
-  const note = phase === 'done' ? (winnerName ? `${winnerName} won${f.status === 'walkover' ? ' by walkover' : ''}` : f.status === 'walkover' ? 'Walkover' : 'Match drawn')
+  // A ranking event or race has no winner to name: "Finished", never "Match drawn".
+  const note = phase === 'done' ? (winnerName ? `${winnerName} won${f.status === 'walkover' ? ' by walkover' : ''}` : f.status === 'walkover' ? 'Walkover' : eventTitle ? 'Finished' : 'Match drawn')
     : phase === 'live' ? 'Match in progress'
       : phase === 'unscheduled' ? 'Time to be announced'
         : null;
@@ -632,7 +633,8 @@ export function MatchCard({ f, home, away, ground, official, canManage, actions,
             {/* The dot travels with the court, so a wrap never leaves it dangling. */}
             <span className={cn('flex items-center gap-1', !ground && canManage && 'text-amber-600 dark:text-amber-400')}>
               <span aria-hidden className="mr-0.5 text-slate-500 dark:text-slate-400">•</span>
-              <MapPin size={11} aria-hidden />{ground ?? (canManage ? 'No court yet' : 'Court TBD')}
+              {/* Races and ranking events are held at a venue, not on a court. */}
+              <MapPin size={11} aria-hidden />{ground ?? (eventTitle ? (canManage ? 'No venue yet' : 'Venue TBD') : canManage ? 'No court yet' : 'Court TBD')}
             </span>
             {badge}
           </div>
@@ -1044,6 +1046,31 @@ export function PageSkeleton({ kind }: { kind: 'schedule' | 'results' | 'standin
       <ChipsSkeleton />
       <SportSectionSkeleton />
       <SportSectionSkeleton cards={2} />
+    </div>
+  );
+}
+
+/** A one-line call to action at the top of a draw. */
+export function DrawNotice({ tone, icon: Icon, title, text, action, onAction }: {
+  tone: 'amber' | 'brand'; icon: typeof Radio; title: string; text: string; action: string; onAction: () => void;
+}) {
+  const amber = tone === 'amber';
+  return (
+    <div role="status" className={cn('mb-3 flex flex-wrap items-center gap-3 rounded-xl border px-3 py-2.5 sm:flex-nowrap sm:px-4',
+      amber ? 'border-amber-200 bg-amber-50/70 dark:border-amber-500/30 dark:bg-amber-500/10' : 'border-brand-200 bg-brand-50/60 dark:border-brand-500/30 dark:bg-brand-500/10')}>
+      <span className={cn('grid h-9 w-9 shrink-0 place-items-center rounded-full',
+        amber ? 'bg-amber-100 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300' : 'bg-brand-100 text-brand-700 dark:bg-brand-500/20 dark:text-brand-300')} aria-hidden>
+        <Icon size={17} />
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className={cn('text-sm font-black', amber ? 'text-amber-900 dark:text-amber-100' : 'text-brand-900 dark:text-brand-100')}>{title}</div>
+        <div className={cn('text-xs leading-snug', amber ? 'text-amber-800/90 dark:text-amber-200/90' : 'text-brand-800/90 dark:text-brand-200/90')}>{text}</div>
+      </div>
+      <button type="button" onClick={onAction}
+        className={cn('inline-flex shrink-0 items-center gap-1.5 rounded-full border bg-white px-3.5 py-1.5 text-[13px] font-semibold shadow-sm transition max-sm:ml-12 dark:bg-slate-900',
+          amber ? 'border-amber-300 text-amber-800 hover:border-amber-400 hover:bg-amber-50 dark:border-amber-500/40 dark:text-amber-200' : 'border-brand-300 text-brand-700 hover:bg-brand-50 dark:border-brand-500/40 dark:text-brand-200')}>
+        {action}<ArrowRight size={14} aria-hidden />
+      </button>
     </div>
   );
 }

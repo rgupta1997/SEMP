@@ -54,7 +54,7 @@ export function PlatformPlansPage() {
                 : 'Every organisation and person has every feature with no limits. The Billing & Subscription tab is hidden.'}
             </p>
           </div>
-          <Toggle checked={on} onChange={(v) => { if (!save.isPending) void flip(v); }} />
+          <Toggle label="Plans and billing" checked={on} onChange={(v) => { if (!save.isPending) void flip(v); }} />
         </div>
         {data.updated_at && (
           <p className="mt-4 text-xs text-slate-400 dark:text-slate-500">
@@ -113,7 +113,7 @@ function MatchFormatsCard() {
                     </span>
                     {f.isDefault
                       ? <span className="shrink-0 text-xs text-slate-400 dark:text-slate-500">Always offered</span>
-                      : <Toggle checked={f.shown} onChange={(v) => { if (!save.isPending) flip(f, v); }} />}
+                      : <Toggle label={`Offer ${f.name}`} checked={f.shown} onChange={(v) => { if (!save.isPending) flip(f, v); }} />}
                   </li>
                 ))}
               </ul>
@@ -171,7 +171,7 @@ function InsightsSwitch({ data }: { data: PlanSettings }) {
               : 'Career stats show the stat tiles and filters only. No insights are worked out or shown.'}
           </p>
         </div>
-        <Toggle checked={on} onChange={(v) => { if (!save.isPending) void flip(v); }} />
+        <Toggle label="Player insights" checked={on} onChange={(v) => { if (!save.isPending) void flip(v); }} />
       </div>
       {data.insights_updated_at && (
         <p className="mt-4 text-xs text-slate-400 dark:text-slate-500">

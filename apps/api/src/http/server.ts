@@ -54,6 +54,7 @@ import { makeReportsRouter } from '../modules/reports/reports.routes.js';
 import { makeBenchmarkRouter } from '../modules/reports/benchmark.routes.js';
 import { makeImpactRouter, makeImpactBuilder } from '../modules/reports/impact.routes.js';
 import { makeFixturesRouter } from '../modules/fixtures/fixtures.routes.js';
+import { makeAthleticsRouter } from '../modules/athletics/athletics.routes.js';
 import { makeScoringFormatsRouter } from '../modules/scoring/formats.routes.js';
 import { makeNotificationsRouter } from '../modules/notifications/notifications.routes.js';
 import { makeDemoRequestsRouter } from '../modules/marketing/demo-requests.routes.js';
@@ -381,6 +382,7 @@ export function buildApp(prisma: Prisma) {
 
   // ----- Phase 5: fixtures -----
   api.use('/', makeFixturesRouter(prisma));
+  api.use('/', makeAthleticsRouter(prisma));
   api.use('/', makeStandingsTablesRouter(prisma));
   api.use('/', makeScoringFormatsRouter(prisma));
 

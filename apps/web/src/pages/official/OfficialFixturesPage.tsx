@@ -2,11 +2,16 @@ import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useFilterBar, usePageFilters } from '../../lib/filters';
 import { useApi, useTableControls, fmtDateTime } from '../../lib/hooks';
-import { Button, Card, EmptyState, ListToolbar, PageHeader, Pagination, SearchInput, Spinner, StatusBadge, FilterChips } from '../../components/ui';
+import { ArrowRight } from 'lucide-react';
+import { cn, EmptyState, PageHeader, PillPagination, SearchInput, Spinner } from '../../components/ui';
+import { LiveDot, ViewTabs } from '../../features/schedule/ScheduleParts';
+import { useSportIcon } from '../../features/personal/SportFilter';
+import { PILL_BRAND, PILL_GHOST } from '../../features/personal/styles';
 import { awayTeam, disciplineLabel, eventInfo, eventLabel, homeTeam, isRankingEvent, orgLabel, sportName, teamLabel, venueLabel } from './fixtureHelpers';
 
 export function OfficialFixturesPage() {
   const navigate = useNavigate();
+  const iconOf = useSportIcon();
   const { data: fixtures = [], isLoading } = useApi<any[]>('/me/officiating');
   // Upcoming / Live / Completed (F-053). Tabs rather than a dropdown, because these
   // are three different jobs - one to prepare for, one to do now, one to look back
@@ -77,79 +82,87 @@ export function OfficialFixturesPage() {
     pageSize: 12,
   });
 
+  const counts = { live, scheduled: upcoming, completed: done };
+
   return (
-    <div>
+    <div className="space-y-4 pb-20">
       <PageHeader title="Officiating" subtitle="Matches assigned to you, and the console for the one you are on." />
-      <FilterChips
-        value={active}
-        onChange={setStatus}
-        options={TABS.map((t2) => ({
-          key: t2.key,
-          label: t2.key === 'live' && t2.count > 0
-            ? <span className="flex items-center gap-1.5"><span aria-hidden className="h-1.5 w-1.5 rounded-full bg-rose-500" />{t2.label}</span>
-            : t2.label,
-          count: t2.count,
-        }))}
-      />
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="max-w-full overflow-x-auto">
+          <ViewTabs value={active} onChange={setStatus} options={TABS.map((t2) => ({
+            value: t2.key, label: t2.label,
+            badge: isLoading ? undefined : <span className="tabular-nums opacity-70">{counts[t2.key]}</span>,
+          }))} />
+        </div>
+        {fixtures.length > 0 && (
+          <div className="w-full sm:w-72">
+            <SearchInput pill value={t.query} onChange={t.setQuery} placeholder="Search team, event, venue" className="w-full" />
+          </div>
+        )}
+      </div>
 
       {isLoading ? <Spinner /> : fixtures.length === 0 ? (
         <EmptyState icon="⚑" title="No matches assigned" description="When an organiser assigns you to a fixture, it shows up here." />
+      ) : t.total === 0 ? (
+        <EmptyState icon="⚑" title="No matching fixtures" description="Try another tab, filter or search." />
       ) : (
         <>
-          <ListToolbar>
-            <SearchInput value={t.query} onChange={t.setQuery} placeholder="Search teams, championship, venue…" className="w-full sm:w-72" />
-
-          </ListToolbar>
-          {t.total === 0 ? (
-            <EmptyState icon="⚑" title="No matching fixtures" description="Try a different search or status filter." />
-          ) : (
-            <>
-              <div className="space-y-3">
-                {t.view.map((f) => (
-                  <Card key={f.id} className="flex flex-wrap items-center justify-between gap-4 p-4">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500">
-                        <span>{disciplineLabel(f)}</span>
-                        {f.round && <span className="rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-slate-500 dark:text-slate-400">{f.round}</span>}
-                      </div>
-                      {isRankingEvent(f) ? (
-                        <div className="mt-1 flex items-center gap-2 text-lg font-bold text-slate-900 dark:text-slate-100">
-                          <span className="leading-tight">{disciplineLabel(f)}</span>
-                          <span className="rounded bg-violet-100 px-1.5 py-0.5 text-xs font-semibold text-violet-700 dark:bg-violet-500/15 dark:text-violet-300">Ranking event</span>
-                        </div>
-                      ) : (
-                        <div className="mt-1 flex items-center gap-2 text-lg font-bold text-slate-900 dark:text-slate-100">
-                          <span className="flex flex-col">
-                            <span className="leading-tight">{teamLabel(homeTeam(f))}</span>
-                            {orgLabel(homeTeam(f)) && <span className="text-xs font-normal leading-tight text-slate-400 dark:text-slate-500">{orgLabel(homeTeam(f))}</span>}
-                          </span>
-                          <span className="text-slate-300 dark:text-slate-600">vs</span>
-                          <span className="flex flex-col">
-                            <span className="leading-tight">{teamLabel(awayTeam(f))}</span>
-                            {orgLabel(awayTeam(f)) && <span className="text-xs font-normal leading-tight text-slate-400 dark:text-slate-500">{orgLabel(awayTeam(f))}</span>}
-                          </span>
-                        </div>
-                      )}
-                      <div className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">{eventLabel(f)} · {venueLabel(f)} · {fmtDateTime(f.scheduled_at)}</div>
-                    </div>
-                    <div className="flex items-center gap-3">
-                      {f.scorecard_status === 'locked' ? (
-                        <span className="rounded-full bg-slate-100 px-2.5 py-1 font-mono text-[9.5px] font-bold uppercase tracking-[0.1em] text-slate-500 dark:bg-slate-800 dark:text-slate-400">
-                          Locked
-                        </span>
-                      ) : <StatusBadge status={f.status} />}
-                      <Button variant={f.status === 'completed' ? 'ghost' : 'primary'} onClick={() => navigate(`/score/${f.id}`)}>
-                        {f.status === 'completed' ? 'View scorecard' : 'Open console →'}
-                      </Button>
-                    </div>
-                  </Card>
-                ))}
-              </div>
-              <Pagination page={t.page} pageCount={t.pageCount} total={t.total} pageSize={t.pageSize} onPage={t.setPage} />
-            </>
-          )}
+          <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+            {t.view.map((f) => <AssignmentRow key={f.id} f={f} icon={iconOf(sportName(f))} onOpen={() => navigate(`/score/${f.id}`, { state: f.athletics_heats ? { athletics: true } : undefined })} />)}
+          </section>
+          <PillPagination page={t.page} pageCount={t.pageCount} total={t.total} pageSize={t.pageSize} onPage={t.setPage} noun="match" plural="matches" />
         </>
       )}
+    </div>
+  );
+}
+
+/** Status the way the schedule shows it; a locked result reads Official. */
+function StatusPill({ f }: { f: any }) {
+  const look = f.scorecard_status === 'locked'
+    ? { label: 'Official', cls: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300' }
+    : f.status === 'live' ? { label: 'Live', cls: 'bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300' }
+      : f.status === 'completed' ? { label: 'Awaiting lock', cls: 'bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300' }
+        : { label: 'Upcoming', cls: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300' };
+  return (
+    <span className={cn('inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-black uppercase tracking-wider', look.cls)}>
+      {f.status === 'live' && f.scorecard_status !== 'locked' && <LiveDot className="h-1.5 w-1.5" />}{look.label}
+    </span>
+  );
+}
+
+function AssignmentRow({ f, icon, onOpen }: { f: any; icon: string; onOpen: () => void }) {
+  const done = f.status === 'completed';
+  return (
+    <div className="flex flex-wrap items-center gap-3 border-t border-slate-100 px-4 py-3 first:border-t-0 dark:border-slate-800 sm:flex-nowrap">
+      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-slate-50 text-xl dark:bg-slate-800/60" aria-hidden>{icon}</span>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2 text-[11px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
+          <span className="truncate">{disciplineLabel(f)}</span>
+          {f.round && <span className="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 dark:bg-slate-800">{f.round}</span>}
+        </div>
+        {isRankingEvent(f) ? (
+          <div className="mt-0.5 flex items-center gap-2 text-sm font-black text-slate-900 dark:text-slate-100">
+            <span className="truncate">{f.tournament_disciplines?.disciplines?.name ?? disciplineLabel(f)}</span>
+            <span className="shrink-0 rounded-md bg-violet-100 px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-violet-800 dark:bg-violet-500/15 dark:text-violet-200">{f.athletics_heats ? 'Race' : 'Ranking event'}</span>
+          </div>
+        ) : (
+          <div className="mt-0.5 truncate text-sm font-black text-slate-900 dark:text-slate-100">
+            {teamLabel(homeTeam(f))} <span className="font-semibold text-slate-400">vs</span> {teamLabel(awayTeam(f))}
+            {(orgLabel(homeTeam(f)) || orgLabel(awayTeam(f))) && (
+              <span className="ml-2 text-xs font-normal text-slate-400">{[orgLabel(homeTeam(f)), orgLabel(awayTeam(f))].filter(Boolean).join(' · ')}</span>
+            )}
+          </div>
+        )}
+        <div className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">{[eventLabel(f), venueLabel(f), f.scheduled_at ? fmtDateTime(f.scheduled_at) : 'Time TBC'].filter(Boolean).join(' · ')}</div>
+      </div>
+      <div className="flex w-full items-center justify-end gap-2 sm:w-auto">
+        <StatusPill f={f} />
+        <button type="button" onClick={onOpen} className={done ? PILL_GHOST : PILL_BRAND}>
+          {done ? (f.athletics_heats ? 'View results' : 'View scorecard') : <>Open console<ArrowRight size={14} aria-hidden /></>}
+        </button>
+      </div>
     </div>
   );
 }

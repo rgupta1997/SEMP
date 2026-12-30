@@ -1,5 +1,7 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { resolveFixtureParticipants } from './participants.js';
+
+vi.mock('../athletics/participants.js', () => ({ athleticsParticipants: async () => null }));
 
 // A fixtures/team_members/users stand-in. The raw phone query is answered the way
 // Postgres would: match on the last 10 digits, ignoring formatting.

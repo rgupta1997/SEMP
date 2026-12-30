@@ -13,16 +13,21 @@ import { useApi } from '../../lib/hooks';
 import {
   Button, Card, EmptyState, Modal, Segmented, Select, Spinner, cn, confirmDialog, toast,
 } from '../../components/ui';
-import { MODAL_BTN_DANGER, MODAL_BTN_GHOST, MODAL_TEXTAREA } from '../../components/ui';
+import { UnlockModal } from '../../components/UnlockModal';
+import { CardAction as IconAction } from '../../components/CardAction';
+import { AthleticsInlineResults, athleticsResultsPath } from '../../features/athletics/AthleticsResultsModal';
 import { GroupTables, TallyTieBadge } from '../../components/GroupTables';
 import { EventTallyTable, TitleTallyCard, hasTally as sportHasTally, titleTallyPath, type TitleTallyResponse } from '../../components/TitleTally';
 import { useUrlState, usePreserveScroll } from '../../components/primitives';
 import { BackToTop } from '../../components/BackToTop';
 import { BannerSkeleton, LiveStrip, MatchCard, SportSectionSkeleton, ProgressRing, refreshWhileLive, sortByCategory, ViewTabs, PulseBanner, SportChips, TeamChips, type CardSide, type PulseTile, type TeamSide } from '../../features/schedule/ScheduleParts';
 import { SLOT_CHANGED_NOTE } from '../../lib/stageTree';
+import { withoutDraftRaces } from '../../features/athletics/draftRaces';
 
 // A flattened fixture row from GET /championships/:id/fixtures.
 interface ResultRow {
+  /** Set on an athletics race (no two sides). */
+  athletics?: { round_type: string; round_status: string; under_review: boolean } | null;
   /** Catalogue sport - which organisers may act on this match. */
   sport_id?: string | null;
   /** The draw (sport discipline) this match belongs to. */
@@ -101,65 +106,6 @@ const teamLabel = (t: Side | null) =>
  * was laying out "Northfield Institute of Technology B.Tech 2024" twice and a score,
  * which cannot be done in 390px, so it was made draggable instead of made to fit.
  */
-/**
- * A square, thumb-sized action carrying a glyph instead of a word.
- *
- * The phone row had three text buttons - Lock, Unlock, "Record →" - spending most of
- * a 390px line on labels for actions whose glyphs are unambiguous, on a row that did
- * not fit anyway. 40px is above the touch floor, and `label` becomes both the
- * accessible name and the tooltip, so the meaning is available to anybody reading
- * with a screen reader or hovering on a tablet.
- */
-function IconAction({
-  label, short, children, onClick, disabled, busy, tone, expressive,
-}: {
-  /** The accessible name and the tooltip. Always present. */
-  label: string;
-  /** The word shown beside the glyph where there is room. */
-  short?: string;
-  children: ReactNode;
-  onClick: () => void;
-  disabled?: boolean;
-  busy?: boolean;
-  tone?: 'primary' | 'warn';
-  /**
-   * Show the word from sm up.
-   *
-   * A phone has room for a glyph and nothing else, so there it stays square. A
-   * tablet and a desktop have the width, and a glyph plus its word is simply
-   * clearer than a glyph alone - there is no reason to make a mouse user hover to
-   * find out what a button does when the label fits.
-   */
-  expressive?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      disabled={disabled}
-      onClick={(e) => { e.stopPropagation(); onClick(); }}
-      className={cn(
-        // 36px square by default: these sit in a row of three at the top of a card
-        // that is itself a tap target for the common action, so the surrounding
-        // surface carries the reach.
-        'inline-grid h-9 shrink-0 place-items-center rounded-lg transition-colors active:scale-95 disabled:opacity-40',
-        expressive && short
-          ? 'w-9 sm:flex sm:w-auto sm:items-center sm:gap-1.5 sm:px-3 sm:text-[13px] sm:font-semibold'
-          : 'w-9',
-        tone === 'primary'
-          ? 'bg-brand-600 text-white hover:bg-brand-700'
-          : tone === 'warn'
-            ? 'border border-amber-300 text-amber-700 hover:bg-amber-50 dark:border-amber-500/40 dark:text-amber-300 dark:hover:bg-amber-500/10'
-            : 'border border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800',
-        busy && 'animate-pulse',
-      )}
-    >
-      {children}
-      {expressive && short && <span className="hidden sm:inline">{short}</span>}
-    </button>
-  );
-}
 
 /**
  * The statuses this page is about: being played, or played.
@@ -180,54 +126,6 @@ const PHONE_FILL = 'min-w-0 max-sm:[&>div]:w-full max-sm:[&_select]:w-full';
 const teamShort = (t: Side | null) =>
   t?.short_name || t?.org_units?.code || t?.organizations?.short_name || teamLabel(t);
 
-/**
- * Unlocking is a correction, and a correction has to say what it is correcting.
- *
- * A plain confirm would not do: the server refuses a reason under five characters
- * because the audit trail is the only reason unlocking is allowed at all, and a
- * dialog that cannot collect one would just relay a rejection the user could not act
- * on.
- */
-function UnlockModal({ label, busy, onClose, onConfirm }: {
-  label: string;
-  busy: boolean;
-  onClose: () => void;
-  onConfirm: (reason: string) => void;
-}) {
-  const [reason, setReason] = useState('');
-  const tooShort = reason.trim().length < 5;
-  return (
-    <Modal
-      title="Unlock this result?"
-      onClose={onClose}
-      banner={<span className="text-lg font-bold text-white">Unlock this result?</span>}
-      footer={(
-        <div className="flex justify-end gap-2">
-          <button type="button" className={MODAL_BTN_GHOST} onClick={onClose}>Cancel</button>
-          <button type="button" className={MODAL_BTN_DANGER} disabled={busy || tooShort} onClick={() => onConfirm(reason.trim())}>
-            {busy ? 'Unlocking…' : 'Unlock'}
-          </button>
-        </div>
-      )}
-    >
-      <p className="mb-3 text-sm text-slate-600 dark:text-slate-300">
-        {label} is official. Unlocking takes it back to submitted, recomputes the standings, and
-        supersedes the records and certificates it produced. Your reason is recorded against the result.
-      </p>
-      <textarea
-        autoFocus
-        rows={3}
-        value={reason}
-        onChange={(e) => setReason(e.target.value)}
-        aria-label="Reason"
-        className={MODAL_TEXTAREA}
-        placeholder="e.g. Away score was entered against the wrong side"
-      />
-      {tooShort && <p className="mt-2 text-xs text-slate-400">Give at least a few words - this goes on the record.</p>}
-    </Modal>
-  );
-}
-
 export function ResultsPage() {
   const { eventId, organises, canManageSport, championship } = useEvent();
   const { ctx } = useAuth();
@@ -235,7 +133,8 @@ export function ResultsPage() {
   // Archived: results stay visible, but none can be rescored, locked or reopened -
   // the server refuses it too, so the controls are off rather than failing on click.
   const archived = !!championship.archived_at;
-  const { data: fixtures = [], isLoading, isFetching } = useApi<ResultRow[]>(`/championships/${eventId}/fixtures`, true, { refetchInterval: refreshWhileLive });
+  const { data: rawFixtures = [], isLoading, isFetching } = useApi<ResultRow[]>(`/championships/${eventId}/fixtures`, true, { refetchInterval: refreshWhileLive });
+  const fixtures = useMemo(() => withoutDraftRaces(rawFixtures), [rawFixtures]);
   const { data: board } = useApi<AwardsBoardData>(`/championships/${eventId}/awards/board`);
   const awardsByFixture = useMemo(() => {
     const m = new Map<string, BoardMatchAward[]>();
@@ -368,6 +267,9 @@ export function ResultsPage() {
   const preserveScroll = usePreserveScroll();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [unlocking, setUnlocking] = useState<ResultRow | null>(null);
+  // Athletics races open their results under the card (they have no score to show on it).
+  const [raceOpen, setRaceOpen] = useState<Set<string>>(new Set());
+  const toggleRace = (id: string) => setRaceOpen((cur) => { const next = new Set(cur); if (next.has(id)) next.delete(id); else next.add(id); return next; });
 
   /**
    * WHAT ACTUALLY CHANGED, AND NOTHING ELSE.
@@ -400,7 +302,7 @@ export function ResultsPage() {
   // or a ranking event (whose completeness only the server can judge, from marks).
   const lockable = (f: ResultRow) => !locked(f) && (
     f.status === 'walkover' || f.status === 'bye'
-    || (f.round === 'Event' && !f.home && !f.away)
+    || ((f.round === 'Event' || !!f.athletics) && !f.home && !f.away)
     || ((f.status === 'completed' || f.status === 'confirmed') && f.home_score != null && f.away_score != null)
   );
   /**
@@ -539,10 +441,10 @@ export function ResultsPage() {
     } finally { setBusyId(null); }
   };
 
-  const unlockOne = async (f: ResultRow, reason: string) => {
+  const unlockOne = async (f: ResultRow, reason: string, revoke: boolean) => {
     setBusyId(f.id);
     try {
-      await api('POST', `/fixtures/${f.id}/unlock`, { reason });
+      await api('POST', `/fixtures/${f.id}/unlock`, { reason, revoke_certificates: revoke });
       patchFixture([f.id], { scorecard_status: 'submitted' });
       setUnlocking(null);
       toast.success('Result unlocked', 'It is back to submitted and can be corrected.');
@@ -612,7 +514,8 @@ export function ResultsPage() {
   }, [fixtures, tournamentId, pickedSide]);
 
   // The live strip (moved here from Schedule): matches in play, within the current filters.
-  const stripItems = rows.filter((f) => f.status === 'live').map((f) => ({
+  // Races and ranking events have no two sides to show live, so they stay off the strip.
+  const stripItems = rows.filter((f) => f.status === 'live' && (f.home || f.away)).map((f) => ({
     f, sport: f.sport ?? 'Sport', icon: f.sport_icon, draw: f.discipline ?? '',
     home: teamLabel(f.home) || TBD_LABEL, away: teamLabel(f.away) || TBD_LABEL, homeShort: teamCode(f.home), awayShort: teamCode(f.away),
   }));
@@ -811,7 +714,7 @@ export function ResultsPage() {
                         {g.rows.map((f) => {
                           // Ranking events (swimming/powerlifting) have no head-to-head:
                           // one team-less fixture with round 'Event'.
-                          const rankingEvent = f.round === 'Event' && !f.home && !f.away;
+                          const rankingEvent = (f.round === 'Event' || !!f.athletics) && !f.home && !f.away;
                           const walkover = f.status === 'walkover';
                           const completed = f.status === 'completed' || f.status === 'confirmed' || walkover;
                           const isLocked = locked(f);
@@ -837,14 +740,28 @@ export function ResultsPage() {
                               </>
                             );
                           };
-                          const footer = (khoEnd || summary || pens || awardsByFixture.has(f.id)) ? (
+                          const raceResults = f.athletics && f.tournament_discipline_id ? (
+                            <div className="mt-1.5">
+                              <button type="button" aria-expanded={raceOpen.has(f.id)}
+                                onClick={(e) => { e.stopPropagation(); toggleRace(f.id); }}
+                                className="text-xs font-bold text-brand-600 hover:underline dark:text-brand-300">
+                                {isLocked ? 'Results' : 'Start list'}{raceOpen.has(f.id) ? ' ▴' : ' ▾'}
+                              </button>
+                              {raceOpen.has(f.id) && (
+                                <div className="mt-2" onClick={(e) => e.stopPropagation()}>
+                                  <AthleticsInlineResults path={athleticsResultsPath(f.tournament_discipline_id)} fixtureId={f.id} />
+                                </div>
+                              )}
+                            </div>
+                          ) : null;
+                          const footer = raceResults ?? ((khoEnd || summary || pens || awardsByFixture.has(f.id)) ? (
                             <div className="mt-1 space-y-0.5 text-[11px]">
                               {pens && <div className="font-semibold text-brand-600 dark:text-brand-400">{shootoutLabel(pens.home, pens.away, f.sport)}</div>}
                               {khoEnd && <div className="font-semibold text-brand-600 dark:text-brand-400">{teamLabel(khoEnd.winner === 'A' ? f.home : f.away)} {KHO_END_LABEL[khoEnd.reason]}</div>}
                               {summary && <div className="tabular-nums text-slate-500 dark:text-slate-400">{summary}</div>}
                               {awardsByFixture.has(f.id) && <MatchAwardsLine awards={awardsByFixture.get(f.id)!} />}
                             </div>
-                          ) : null;
+                          ) : null);
                           const badge = isLocked
                             ? <span className="ml-1 inline-flex items-center gap-1 rounded-full bg-emerald-50 px-1.5 py-px text-[10px] font-bold uppercase tracking-wide text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300"><ShieldCheck size={11} aria-hidden />Official</span>
                             : lockable(f)
@@ -853,10 +770,11 @@ export function ResultsPage() {
                           return (
                             <MatchCard
                               key={f.id}
-                              f={f}
+                              // An athletics race leads with its heat ("Heat 1"); the event name takes the small label.
+                              f={f.athletics ? { ...f, round: f.discipline ?? f.round } : f}
                               home={rankingEvent ? undefined : cardSide(f.home, slotChangedFor(f.live_state, 'home'))}
                               away={rankingEvent ? undefined : cardSide(f.away, slotChangedFor(f.live_state, 'away'))}
-                              eventTitle={rankingEvent ? (f.discipline ?? f.sport ?? 'Event') : undefined}
+                              eventTitle={rankingEvent ? (f.athletics ? (f.round ?? f.discipline ?? 'Race') : (f.discipline ?? f.sport ?? 'Event')) : undefined}
                               sportName={f.sport ?? undefined}
                               ground={venueLabel(f.ground) || null}
                               canManage={manages(f)}
@@ -905,8 +823,9 @@ export function ResultsPage() {
         <UnlockModal
           label={matchLabel(unlocking)}
           busy={busyId === unlocking.id}
+          fixtureId={unlocking.id}
           onClose={() => setUnlocking(null)}
-          onConfirm={(reason) => void unlockOne(unlocking, reason)}
+          onConfirm={(reason, revoke) => void unlockOne(unlocking, reason, revoke)}
         />
       )}
     </div>

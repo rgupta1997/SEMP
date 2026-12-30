@@ -790,7 +790,10 @@ export function makeEventsRouter(prisma: Prisma): Router {
     } catch (err) {
       console.error(`[auto-lock] sweep failed for championship ${req.params.id}:`, err);
     }
-    res.json(await listChampionshipFixtures(prisma, req.params.id));
+    const u = req.user!;
+    res.json(await listChampionshipFixtures(prisma, req.params.id, {
+      canSeeDrafts: async (sportId) => u.isSuperAdmin || guards.managesSport(u.id, req.params.id, sportId),
+    }));
   }));
 
   // All grounds across the championship's venues - used to schedule fixtures to a ground.

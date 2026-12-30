@@ -12,7 +12,7 @@ import { TieLayoutEditor, type TieLayoutValue } from '../../../features/scoring/
 import { usePermissions } from '../../../lib/permissions';
 import { isPoolShapedFormat, titleCase } from '../../../lib/format';
 import { eventTemplateFor } from '../../../features/scoring/templates';
-import { Button, cn, confirmDialog, EmptyState, Field, Input, Modal, PILL_PICK, SearchInput, Select, Spinner, StatusBadge, toast } from '../../../components/ui';
+import { Button, cn, confirmDialog, EmptyState, Field, Input, Modal, PILL_INPUT, PILL_PICK, SearchInput, Select, Spinner, StatusBadge, toast } from '../../../components/ui';
 import { PickList } from '../../../components/PickList';
 import { ChoiceCards, MODAL_BTN_DELETE, MODAL_BTN_GHOST, MODAL_BTN_PRIMARY, MODAL_FIELD, MODAL_HINT, MODAL_LABEL, ModalBox } from '../../../features/organization/ModalParts';
 import { IconAction } from '../../../components/CrewPanel';
@@ -432,51 +432,46 @@ function AddDisciplineModal({ tournamentSport, sportName, existing = [], venues,
 
       {creatingDisc ? (
         <div className="mt-3 rounded-xl border border-slate-200 p-3 dark:border-slate-800">
-          <div className="mb-2 flex items-center justify-between">
-            <span className="text-sm font-semibold text-slate-700 dark:text-slate-300">New discipline</span>
-            <button type="button" onClick={() => setCreatingDisc(false)} className="text-sm text-slate-500 hover:underline dark:text-slate-400">cancel</button>
-          </div>
-          <div className="grid gap-2 sm:grid-cols-[1fr_130px_80px_80px_auto] sm:items-end">
+          <div className="mb-3 text-sm font-semibold text-slate-700 dark:text-slate-300">New discipline</div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-[1fr_150px_90px_90px]">
+            <label className="col-span-2 block sm:col-span-1">
+              <span className={MODAL_LABEL}>Name</span>
+              <Input value={dName} onChange={(e) => setDName(e.target.value)} placeholder="e.g. U-19, Women's" className={PILL_INPUT} />
+            </label>
+            <div className="col-span-2 sm:col-span-1">
+              <span className={MODAL_LABEL}>Entry</span>
+              <PickList value={dEntry} onChange={onDEntryChange} ariaLabel="Entry" className={PILL_PICK}
+                options={ENTRY_TYPE.map((t) => ({ value: t, label: titleCase(t) }))} />
+            </div>
             <label className="block">
-              <span className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">Name</span>
-              <Input value={dName} onChange={(e) => setDName(e.target.value)} placeholder="e.g. U-19, Women's" />
+              <span className={MODAL_LABEL}>Min</span>
+              <Input type="number" min={1} value={dMin} disabled={dSquadFixed} onChange={(e) => setDMin(e.target.value)} className={PILL_INPUT} />
             </label>
             <label className="block">
-              <span className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">Entry</span>
-              <Select value={dEntry} onChange={(e) => onDEntryChange(e.target.value)} className="w-full">
-                {ENTRY_TYPE.map((t) => <option key={t} value={t}>{titleCase(t)}</option>)}
-              </Select>
+              <span className={MODAL_LABEL}>Max</span>
+              <Input type="number" min={1} value={dMax} disabled={dSquadFixed} onChange={(e) => setDMax(e.target.value)} className={PILL_INPUT} />
             </label>
-            <label className="block">
-              <span className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">Min</span>
-              <Input type="number" min={1} value={dMin} disabled={dSquadFixed} onChange={(e) => setDMin(e.target.value)} />
-            </label>
-            <label className="block">
-              <span className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">Max</span>
-              <Input type="number" min={1} value={dMax} disabled={dSquadFixed} onChange={(e) => setDMax(e.target.value)} />
-            </label>
-            <Button variant="outline" onClick={addNewDiscipline} disabled={createDiscipline.isPending}>{createDiscipline.isPending ? 'Adding…' : 'Create'}</Button>
           </div>
           {ranking && (
-            <div className="mt-2 grid gap-2 sm:grid-cols-2">
-              <label className="block">
-                <span className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">Gender</span>
-                <Select value={dGender} onChange={(e) => setDGender(e.target.value as DisciplineGender | '')} className="w-full" data-qa="new-discipline-gender">
-                  <option value="">Generic (any)</option>
-                  {DISCIPLINE_GENDERS.map((g) => <option key={g} value={g}>{DISCIPLINE_GENDER_LABEL[g]}</option>)}
-                </Select>
-              </label>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <div data-qa="new-discipline-gender">
+                <span className={MODAL_LABEL}>Gender</span>
+                <PickList value={dGender} onChange={(v) => setDGender(v as DisciplineGender | '')} ariaLabel="Gender" className={PILL_PICK}
+                  options={[{ value: '', label: 'Generic (any)' }, ...DISCIPLINE_GENDERS.map((g) => ({ value: g, label: DISCIPLINE_GENDER_LABEL[g] }))]} />
+              </div>
               {asksResult && (
-                <label className="block">
-                  <span className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">Ranked by</span>
-                  <Select value={dResult} onChange={(e) => setDResult(e.target.value as DisciplineResultType | '')} className="w-full" data-qa="new-discipline-result">
-                    <option value="">Choose…</option>
-                    {DISCIPLINE_RESULT_TYPES.filter((t) => t !== 'weight').map((t) => <option key={t} value={t}>{DISCIPLINE_RESULT_TYPE_LABEL[t]}</option>)}
-                  </Select>
-                </label>
+                <div data-qa="new-discipline-result">
+                  <span className={MODAL_LABEL}>Ranked by</span>
+                  <PickList value={dResult} onChange={(v) => setDResult(v as DisciplineResultType | '')} ariaLabel="Ranked by" placeholder="Choose..." className={PILL_PICK}
+                    options={DISCIPLINE_RESULT_TYPES.filter((t) => t !== 'weight').map((t) => ({ value: t, label: DISCIPLINE_RESULT_TYPE_LABEL[t] }))} />
+                </div>
               )}
             </div>
           )}
+          <div className="mt-4 flex justify-end gap-2">
+            <button type="button" className={MODAL_BTN_GHOST} onClick={() => setCreatingDisc(false)}>Cancel</button>
+            <button type="button" className={MODAL_BTN_PRIMARY} onClick={addNewDiscipline} disabled={createDiscipline.isPending}>{createDiscipline.isPending ? 'Adding...' : 'Create'}</button>
+          </div>
         </div>
       ) : (
         <button type="button" onClick={() => setCreatingDisc(true)} className="mt-2 text-sm font-medium text-brand-600 hover:underline dark:text-brand-300">+ Create a new discipline</button>

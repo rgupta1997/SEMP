@@ -15,6 +15,8 @@ export interface DisciplineRow {
 export interface GridFixture {
   id: string;
   tournament_discipline_id: string;
+  /** Names a team-less race or ranking event. */
+  discipline?: string | null;
   status: string;
   round?: string | null;
   bracket_position?: number | null;
@@ -67,12 +69,13 @@ const fixtureDuration = (f: GridFixture) => (f.duration_minutes && f.duration_mi
 const sideShort = (t?: TimelineTeam | null) => t?.organizations?.short_name || t?.name || TBD_LABEL;
 function cardLabel(f: GridFixture): string {
   if (f.home || f.away) return `${sideShort(f.home)} v ${sideShort(f.away)}`;
-  return f.round || 'Match';
+  // A race or ranking event: "100m Sprint · Heat 1".
+  return [f.discipline, f.round].filter(Boolean).join(' · ') || 'Match';
 }
 
 function matchLabel(f: GridFixture): string {
   if (f.home || f.away) return `${f.home?.name ?? TBD_LABEL} v ${f.away?.name ?? TBD_LABEL}`;
-  return f.round || 'Match';
+  return [f.discipline, f.round].filter(Boolean).join(' · ') || 'Match';
 }
 
 // Same as matchLabel but appends each team's organisation in parentheses, so the

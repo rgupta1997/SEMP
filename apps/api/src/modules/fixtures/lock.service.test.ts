@@ -46,6 +46,9 @@ vi.mock('../iam/audit.service.js', async (importOriginal) => ({
   audit: (...a: any[]) => auditFn(...a as []),
   auditSystem: (...a: any[]) => auditSystemFn(...a as []),
 }));
+// Not athletics races: the athletics branch is covered by its own engine tests.
+vi.mock('../athletics/progression.service.js', () => ({ athleticsHeatOf: async () => null, lockAthleticsHeat: vi.fn(), reopenAthleticsHeat: vi.fn() }));
+vi.mock('../athletics/after-lock.js', () => ({ afterAthleticsLock: vi.fn(), afterAthleticsReopen: vi.fn() }));
 vi.mock('./participants.js', () => ({ resolveFixtureParticipants: (...a: any[]) => resolveParticipants(...a as []) }));
 // Participants are told in one batch (createNotifications), so `notify` receives the
 // prisma client and the array of rows - one per participant.

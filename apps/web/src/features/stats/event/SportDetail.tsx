@@ -391,10 +391,13 @@ function StillToPlay({ s }: { s: SportStats }) {
             <li key={m.fixture_id} className="flex items-center gap-3 border-t border-slate-100 px-4 py-2.5 first:border-t-0 dark:border-slate-800">
               <span className="min-w-0 flex-1">
                 <span className="flex items-center gap-2">
-                  <span className="truncate text-sm font-semibold text-slate-800 dark:text-slate-100">{m.home} <span className="font-normal text-slate-400">vs</span> {m.away}</span>
+                  <span className="truncate text-sm font-semibold text-slate-800 dark:text-slate-100">
+                    {/* A race has no two sides: "100m Sprint · Heat 1". */}
+                    {m.away ? <>{m.home} <span className="font-normal text-slate-400">vs</span> {m.away}</> : [m.draw, m.home].filter(Boolean).join(' · ')}
+                  </span>
                   {m.live && <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700 dark:bg-rose-500/15 dark:text-rose-300"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-rose-500" />Live{m.score ? ` ${m.score}` : ''}</span>}
                 </span>
-                <span className={cn('block truncate', MUTED)}>{[m.draw, m.round, m.ground].filter(Boolean).join(' · ')}</span>
+                <span className={cn('block truncate', MUTED)}>{(m.away ? [m.draw, m.round, m.ground] : [m.ground]).filter(Boolean).join(' · ')}</span>
               </span>
               <span className="shrink-0 text-right text-[11px] font-semibold text-slate-500">{m.at ? fmtTime(m.at) : 'Time TBC'}</span>
             </li>
