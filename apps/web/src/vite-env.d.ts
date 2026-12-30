@@ -21,6 +21,8 @@ interface ImportMetaEnv {
   /** Android app builds only: the public website origin that share/verify links
    *  point at (inside the APK the page origin is https://localhost). */
   readonly VITE_PUBLIC_WEB_URL?: string;
+  /** YouTube link (or id) of the platform explainer on My Game. Unset uses the default; empty hides it. */
+  readonly VITE_EXPLAINER_VIDEO?: string;
 }
 
 interface ImportMeta {
