@@ -22,7 +22,7 @@ function CardHead({ action = false }: { action?: boolean }) {
   );
 }
 
-export function MyGameSkeleton() {
+export function MyGameSkeleton({ explainer = false }: { explainer?: boolean }) {
   return (
     <div className="space-y-5 pb-16" role="status" aria-label="Loading My Game">
       {/* Hero: badge and greeting, the fixture card, the stat band. */}
@@ -61,6 +61,14 @@ export function MyGameSkeleton() {
           </div>
         </div>
       </section>
+
+      {/* The explainer card, only when it is about to show. */}
+      {explainer && (
+        <div className={cn(CARD, 'flex flex-col sm:flex-row sm:items-center')}>
+          <span className="aspect-video w-full shrink-0 animate-pulse bg-slate-200 sm:w-64 dark:bg-slate-800" />
+          <div className="space-y-2.5 p-4 sm:px-6"><Bar className="h-2.5 w-20" /><Bar className="h-4 w-52" /><Bar className="h-3 w-60 max-w-full" /><Bar className="h-8 w-28 bg-[var(--accent)]/30" /></div>
+        </div>
+      )}
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
         {/* Recent results: date tile, two scoreline rows, result tag. */}

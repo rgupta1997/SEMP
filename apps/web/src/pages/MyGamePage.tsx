@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowRight, CalendarClock, ChevronRight, ClipboardPen, Compass, Medal, Trophy, Users, type LucideIcon } from 'lucide-react';
+import { ArrowRight, CalendarClock, ChevronRight, ClipboardPen, Compass, Medal, Play, Trophy, Users, type LucideIcon } from 'lucide-react';
 import { type MyRace, KHO_END_LABEL, KHO_END_SHORT } from '@semp/shared';
 import { useApi } from '../lib/hooks';
 import { useAuth } from '../lib/auth';
@@ -8,6 +8,7 @@ import { usePageTitle } from '../lib/pageTitle';
 import { EmptyState, cn } from '../components/ui';
 import { LiveDot, TeamAvatar } from '../features/schedule/ScheduleParts';
 import { PILL_GHOST, PILL_TEAL, TEAL_TILE } from '../features/personal/styles';
+import { ExplainerCard, ExplainerPlayer, useExplainer } from '../features/personal/ExplainerVideo';
 import { MyGameSkeleton } from '../features/personal/MyGameSkeleton';
 import { PlayerBadge } from '../features/personal/PlayerBadge';
 import { DayTile, MatchMeta, matchHref, RaceBlock, RESULT_TAG, Scoreline, score } from '../features/personal/MatchParts';
@@ -250,6 +251,7 @@ export function MyGamePage() {
   const nav = useNavigate();
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const toggle = (k: string) => setExpanded((e) => ({ ...e, [k]: !e[k] }));
+  const explainer = useExplainer();
   // The title lives in the top bar, as on the organisation pages.
   usePageTitle('My Game');
 
@@ -261,7 +263,7 @@ export function MyGamePage() {
   const first = ctx?.user?.name?.split(' ')[0];
   const today = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
 
-  if (isLoading) return <MyGameSkeleton />;
+  if (isLoading) return <MyGameSkeleton explainer={explainer.showCard} />;
   const d = data ?? { next: null, live: [], pending: [], recent: [], teams: [], stats: { games: 0, events: 0, sports: 0, wins: 0 } };
   // Over decided matches (W + D + L), as on the profile: a ranking event has no result to win.
   const decided = d.stats.wins + (d.stats.draws ?? 0) + (d.stats.losses ?? 0);
@@ -288,6 +290,13 @@ export function MyGamePage() {
                   <span key={c} className="rounded-full bg-white/10 px-2.5 py-0.5 ring-1 ring-white/15">{c}</span>
                 ))}
                 {liveTotal > 0 && <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-500 px-2.5 py-0.5 font-bold text-white"><LiveDot className="h-1.5 w-1.5" />{liveTotal} live</span>}
+                {/* Once the card is hidden, the video stays one tap away. */}
+                {explainer.available && !explainer.showCard && (
+                  <button type="button" onClick={explainer.play}
+                    className="inline-flex items-center gap-1 rounded-full bg-[var(--accent)]/15 px-2.5 py-0.5 text-[var(--accent)] ring-1 ring-[var(--accent)]/40 transition hover:bg-[var(--accent)]/25 focus:outline-none focus-visible:ring-2">
+                    <Play size={10} className="fill-current" aria-hidden />How it works
+                  </button>
+                )}
               </div>
             </div>
           </div>
@@ -299,6 +308,9 @@ export function MyGamePage() {
         </div>
         <SeasonBand stats={d.stats} winRate={winRate} teams={d.teams.length} form={form} />
       </section>
+
+      {explainer.showCard && <ExplainerCard onPlay={explainer.play} onHide={explainer.hide} />}
+      {explainer.playing && <ExplainerPlayer onClose={explainer.stop} />}
 
       {/* Right now: only when something is live or waiting on you. Both cards show
           together, an empty one with a placeholder, so the row never sits half blank. */}
